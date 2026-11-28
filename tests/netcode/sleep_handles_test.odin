@@ -8,32 +8,62 @@ import "core:thread"
 
 import "unified:netcode"
 
-// A thread that slept and ends with netcode.sleep_end leaves no OS handle behind.
+// A thread that slept and ends with netcode.sleep_end leaves no OS handle behind: its own timer's handle is closed.
+// Counted on the timer object itself (through a duplicate the test holds), so other tests' handles never reach it.
 @(test)
 a_thread_that_slept_leaves_no_handle :: proc(t: ^testing.T) {
-	THREADS :: 64
-	before := process_handles()
-	for _ in 0 ..< THREADS {
-		worker := thread.create_and_start(proc() {
-			netcode.sleep_until(netcode.now_us() + 100)
-			netcode.sleep_end()
-		})
-		thread.join(worker)
-		thread.destroy(worker)
+	Seen :: struct {
+		timer_held, ended: bool,
+		while_held, after: u32, // handles to the timer object, the test's duplicate included
 	}
-	after := process_handles()
-	testing.expectf(t, after < before + THREADS / 2, "%d handles before %d threads, %d after", before, THREADS, after)
+	seen: Seen
+	worker := thread.create_and_start_with_data(&seen, proc(data: rawptr) {
+		seen := (^Seen)(data)
+		netcode.sleep_until(netcode.now_us() + 100)
+		timer := netcode.sleep_timer_handle()
+		self := win.GetCurrentProcess()
+		duplicate: win.HANDLE
+		if timer == nil || !win.DuplicateHandle(self, timer, self, &duplicate, 0, false, win.DUPLICATE_SAME_ACCESS) {
+			netcode.sleep_end()
+			return
+		}
+		defer win.CloseHandle(duplicate)
+		seen.timer_held = true
+		seen.while_held = object_handles(duplicate)
+		netcode.sleep_end()
+		seen.ended = netcode.sleep_timer_handle() == nil
+		seen.after = object_handles(duplicate)
+	})
+	thread.join(worker)
+	thread.destroy(worker)
+	testing.expect(t, seen.timer_held, "sleep_until made no timer to duplicate")
+	testing.expect(t, seen.ended, "sleep_end left the thread's timer set")
+	testing.expectf(
+		t,
+		seen.while_held == 2 && seen.after == 1,
+		"handles to the timer: %d while the thread held it (want 2), %d after sleep_end (want 1)",
+		seen.while_held,
+		seen.after,
+	)
 }
 
-foreign import kernel32 "system:Kernel32.lib"
+foreign import ntdll "system:ntdll.lib"
 @(default_calling_convention = "system")
-foreign kernel32 {
-	GetProcessHandleCount :: proc(process: win.HANDLE, count: ^u32) -> win.BOOL ---
+foreign ntdll {
+	NtQueryObject :: proc(handle: win.HANDLE, class: u32, info: rawptr, length: u32, returned: ^u32) -> i32 ---
 }
 
-// How many handles this process holds.
-process_handles :: proc() -> int {
-	count: u32
-	GetProcessHandleCount(win.GetCurrentProcess(), &count)
-	return int(count)
+// winternl.h's PUBLIC_OBJECT_BASIC_INFORMATION (class ObjectBasicInformation, 0).
+Object_Basic_Information :: struct {
+	attributes, granted_access, handle_count, pointer_count: u32,
+	reserved:                                                [10]u32,
+}
+
+// How many handles refer to the object `handle` refers to (0 if the query fails).
+object_handles :: proc(handle: win.HANDLE) -> u32 {
+	info: Object_Basic_Information
+	if NtQueryObject(handle, 0, &info, size_of(info), nil) < 0 {
+		return 0
+	}
+	return info.handle_count
 }

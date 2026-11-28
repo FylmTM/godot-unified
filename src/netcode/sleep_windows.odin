@@ -39,3 +39,9 @@ sleep_end :: proc() {
 		sleep_timer = nil
 	}
 }
+
+// This thread's sleep timer: nil before its first sleep_until and after sleep_end. Windows only; public for tests
+// (that sleep_end closes this very handle).
+sleep_timer_handle :: proc() -> win.HANDLE {
+	return sleep_timer
+}
