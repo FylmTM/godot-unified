@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- NativeAOT when published with -p:PublishAot=true (README.md, Running it). -->
+    <OptimizationPreference>Speed</OptimizationPreference>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Horde/Horde.csproj" />
+  </ItemGroup>
+  <!-- `-p:AotDisasm=<method>` prints NativeAOT's code for a method at publish: what the compiler inlined and folded. -->
+  <ItemGroup Condition="'$(AotDisasm)' != ''">
+    <IlcArg Include="--codegenopt:JitDisasm=$(AotDisasm)" />
+  </ItemGroup>
+</Project>

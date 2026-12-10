@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Horde.Bench/Horde.Bench.csproj" />
+  <Project Path="Horde/Horde.csproj" />
+  <Project Path="Unified.Tests/Unified.Tests.csproj" />
+  <Project Path="Unified/Unified.csproj" />
+</Solution>
