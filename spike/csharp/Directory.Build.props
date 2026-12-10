@@ -1,0 +1,20 @@
+<Project>
+  <!-- The spike's build settings, for every project. `-p:Numbers=F32` builds the f32 control instead of fixed point
+       (README.md, Numbers); each variant builds into its own .out/<Numbers>/ so both can sit side by side. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <Numbers Condition="'$(Numbers)' == ''">FP</Numbers>
+    <DefineConstants Condition="'$(Numbers)' == 'F32'">$(DefineConstants);NUMBERS_F32</DefineConstants>
+    <ArtifactsPath>$(MSBuildThisFileDirectory).out/$(Numbers)</ArtifactsPath>
+  </PropertyGroup>
+  <Target Name="CheckNumbers" BeforeTargets="Restore;Build" Condition="'$(Numbers)' != 'FP' and '$(Numbers)' != 'F32'">
+    <Error Text="Numbers must be FP (fixed point, the default) or F32 (the f32 control), not '$(Numbers)'." />
+  </Target>
+</Project>
