@@ -71,9 +71,10 @@ public static class Enemies
         Grid grid = t.World.Grid;
         Span<FPVector2> newVel = t.World.NewVel;
         EnemyStats[] stats = Tuning.Enemy;
+        Span<Enemy> enemies = state.Enemies.Items;
         foreach (Handle<Enemy> handle in state.Enemies.Live())
         {
-            ref Enemy enemy = ref state.Enemies[handle];
+            ref Enemy enemy = ref enemies[(int)handle.Index];
             ref readonly EnemyStats kind = ref stats[(int)enemy.Kind];
             FPVector2 desired = default;
             if (Heroes.NearestPos(ref t, enemy.Pos, out FPVector2 heroPos))
@@ -82,10 +83,11 @@ public static class Enemies
             }
             FPVector2 separation = default;
             int index = (int)handle.Index;
-            foreach (int otherIndex in grid.Near(enemy.Pos))
+            foreach (ReadOnlySpan<int> row in grid.Near(enemy.Pos))
+            foreach (int otherIndex in row)
             {
                 if (otherIndex == index) continue;
-                ref Enemy other = ref state.Enemies[otherIndex];
+                ref Enemy other = ref enemies[otherIndex];
                 FPVector2 away = enemy.Pos - other.Pos;
                 FP distanceSq = FPMath.LengthSq(away);
                 FP reach = kind.Radius + stats[(int)other.Kind].Radius;
@@ -152,7 +154,8 @@ public static class Enemies
         ref State state = ref t.State;
         int best = -1;
         FP bestSq = range * range;
-        foreach (int index in t.World.Grid.Box(pos - range, pos + range))
+        foreach (ReadOnlySpan<int> row in t.World.Grid.Box(pos - range, pos + range))
+        foreach (int index in row)
         {
             ref Enemy enemy = ref state.Enemies[index];
             if (enemy.Hp <= 0 || skip.Contains(index)) continue;

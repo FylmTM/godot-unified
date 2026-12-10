@@ -1,6 +1,7 @@
 <Project>
-  <!-- The spike's build settings, for every project. `-p:Numbers=F32` builds the f32 control instead of fixed point
-       (README.md, Numbers); each variant builds into its own .out/<Numbers>/ so both can sit side by side. -->
+  <!-- The spike's build settings, for every project. `-p:Numbers=` picks the number type (README.md, Numbers): FP,
+       Q48.16 fixed point in a long (the default); Fixed32, the same arithmetic stored in an int (Q16.16); F32, the f32
+       control. Each variant builds into its own .out/<Numbers>/ so they can sit side by side. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>
@@ -12,9 +13,10 @@
     <Deterministic>true</Deterministic>
     <Numbers Condition="'$(Numbers)' == ''">FP</Numbers>
     <DefineConstants Condition="'$(Numbers)' == 'F32'">$(DefineConstants);NUMBERS_F32</DefineConstants>
+    <DefineConstants Condition="'$(Numbers)' == 'Fixed32'">$(DefineConstants);NUMBERS_FIXED32</DefineConstants>
     <ArtifactsPath>$(MSBuildThisFileDirectory).out/$(Numbers)</ArtifactsPath>
   </PropertyGroup>
-  <Target Name="CheckNumbers" BeforeTargets="Restore;Build" Condition="'$(Numbers)' != 'FP' and '$(Numbers)' != 'F32'">
-    <Error Text="Numbers must be FP (fixed point, the default) or F32 (the f32 control), not '$(Numbers)'." />
+  <Target Name="CheckNumbers" BeforeTargets="Restore;Build" Condition="'$(Numbers)' != 'FP' and '$(Numbers)' != 'Fixed32' and '$(Numbers)' != 'F32'">
+    <Error Text="Numbers must be FP (Q48.16 fixed point, the default), Fixed32 (Q16.16 in an int) or F32 (the f32 control), not '$(Numbers)'." />
   </Target>
 </Project>

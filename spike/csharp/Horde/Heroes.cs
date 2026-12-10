@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Horde;
 
@@ -189,7 +190,8 @@ public static class Heroes
     private static int TouchingDamage(ref Tick t, FPVector2 pos)
     {
         ref State state = ref t.State;
-        foreach (int index in t.World.Grid.Near(pos))
+        foreach (ReadOnlySpan<int> row in t.World.Grid.Near(pos))
+        foreach (int index in row)
         {
             ref Enemy enemy = ref state.Enemies[index];
             FP reach = Tuning.HeroRadius + Tuning.Enemy[(int)enemy.Kind].Radius;
@@ -213,6 +215,7 @@ public static class Heroes
     }
 
     /// <summary>The position of the nearest alive present hero to pos (false: none), the lowest slot on ties.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool NearestPos(ref Tick t, FPVector2 pos, out FPVector2 nearest)
     {
         bool found = false;
@@ -257,7 +260,7 @@ public static class Heroes
                     t.Start(ref state.OverHold, Tuning.OverHoldS);
                     t.Emit(new EventMatchOver
                     {
-                        DurationS = (FP)(int)(t.Time - state.MatchTick) * t.Dt, Wave = state.Wave, Kills = state.Kills,
+                        DurationS = t.Dt * (int)(t.Time - state.MatchTick), // exact: no whole-tick count as an FP Wave = state.Wave, Kills = state.Kills,
                     });
                 }
                 break;

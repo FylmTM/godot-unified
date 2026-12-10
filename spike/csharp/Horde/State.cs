@@ -17,7 +17,7 @@ public struct State : IGameState<State, Hero, Input>
     public uint Wave; // 0-based wave of the current match
     public uint BenchHold; // the bench's population: the waves refill to it; 0: play
     public uint Kills; // enemies killed this match
-#if !NUMBERS_F32
+#if !NUMBERS_F32 && !NUMBERS_FIXED32
     private uint _pad3;
 #endif
     public Players<Hero, Input> Players;
@@ -86,7 +86,7 @@ public struct Enemy
     public GameTime HitTick; // the last tick it took damage (0: never)
     public EnemyKind Kind;
     private byte _pad0, _pad1, _pad2;
-#if !NUMBERS_F32
+#if !NUMBERS_F32 && !NUMBERS_FIXED32
     private uint _pad3;
 #endif
 }
@@ -102,7 +102,7 @@ public struct Bolt
     public byte Pierce; // enemies it may still hit
     public byte Slot; // the hero's slot when fired, for its colour
     private byte _pad0, _pad1;
-#if !NUMBERS_F32
+#if !NUMBERS_F32 && !NUMBERS_FIXED32
     private uint _pad2;
 #endif
 }
@@ -117,7 +117,7 @@ public struct Bomb
     public FP Radius;
     public byte Slot;
     private byte _pad0, _pad1, _pad2;
-#if !NUMBERS_F32
+#if !NUMBERS_F32 && !NUMBERS_FIXED32
     private uint _pad3;
 #endif
 }
@@ -131,7 +131,7 @@ public struct Blast
     public Timer Show; // gone when it runs out
     public byte Slot;
     private byte _pad0, _pad1, _pad2;
-#if !NUMBERS_F32
+#if !NUMBERS_F32 && !NUMBERS_FIXED32
     private uint _pad3;
 #endif
 }

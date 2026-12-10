@@ -38,7 +38,7 @@ public sealed class Sim<TGame, TState, TWorld, TInput, THero, TCommand>
     public ZoneClock? Zones { get; set; }
 
     private readonly RingSlot[] _ring;
-    private readonly byte[] _hashBuffer = new byte[sizeof(uint) + Unsafe.SizeOf<TState>()];
+    private readonly XxHash3 _hasher = new();
 
     private sealed class RingSlot
     {
@@ -55,6 +55,7 @@ public sealed class Sim<TGame, TState, TWorld, TInput, THero, TCommand>
         World = TGame.CreateWorld();
         _ring = new RingSlot[RingSize];
         for (int i = 0; i < _ring.Length; i++) _ring[i] = new RingSlot();
+        Save(); // tick 0, so the first ticks can roll back to the start
     }
 
     /// <summary>The ring keeps about 250 ms of ticks: 16 at 64 Hz.</summary>
@@ -129,13 +130,15 @@ public sealed class Sim<TGame, TState, TWorld, TInput, THero, TCommand>
         return slot.Valid && slot.Tick == tick ? slot.Events.Items : default;
     }
 
-    /// <summary>XXH3-64 (seed 0) over the tick (u32, little-endian) and the block's bytes.</summary>
+    /// <summary>XXH3-64 (seed 0) over the tick (u32, little-endian) and the block's bytes, streamed: no copy.</summary>
     public ulong Checksum()
     {
-        Span<byte> buffer = _hashBuffer;
-        BinaryPrimitives.WriteUInt32LittleEndian(buffer, Tick);
-        MemoryMarshal.AsBytes(new ReadOnlySpan<TState>(in State)).CopyTo(buffer[sizeof(uint)..]);
-        return XxHash3.HashToUInt64(buffer);
+        Span<byte> tick = stackalloc byte[sizeof(uint)];
+        BinaryPrimitives.WriteUInt32LittleEndian(tick, Tick);
+        _hasher.Reset();
+        _hasher.Append(tick);
+        _hasher.Append(MemoryMarshal.AsBytes(new ReadOnlySpan<TState>(in State)));
+        return _hasher.GetCurrentHashAsUInt64();
     }
 
     // Applies the tick's presence and join records to the State's Players before the game's tick: leaves first (a

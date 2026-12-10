@@ -84,10 +84,12 @@ public sealed class Grid
     }
 
     /// <summary>
-    /// The ids in the 3 × 3 cells around pos's cell, row by row from the smallest y. With a cell size at least a
-    /// query's reach, these are all the candidates within it.
+    /// The ids in the 3 × 3 cells around pos's cell, a run of ids per row, rows from the smallest y:
+    /// <c>foreach (ReadOnlySpan&lt;int&gt; row in grid.Near(pos)) foreach (int id in row)</c>. With a cell size at least
+    /// a query's reach, these are all the candidates within it.
     /// </summary>
-    public Walk Near(FPVector2 pos)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Rows Near(FPVector2 pos)
     {
         Debug.Assert(_sorted, "Grid.Near: call End first");
         (int column, int row) = Cell(pos);
@@ -95,8 +97,9 @@ public sealed class Grid
         return new(_ids, _cellStart, _columns, first, last, Math.Max(row - 1, 0), Math.Min(row + 1, _rows - 1));
     }
 
-    /// <summary>The ids in the cells the box between corners low and high touches (clamped to the grid), row by row.</summary>
-    public Walk Box(FPVector2 low, FPVector2 high)
+    /// <summary>The ids in the cells the box between corners low and high touches (clamped to the grid), a run per row.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Rows Box(FPVector2 low, FPVector2 high)
     {
         Debug.Assert(_sorted, "Grid.Box: call End first");
         (int firstColumn, int firstRow) = Cell(low);
@@ -106,16 +109,20 @@ public sealed class Grid
         return new(_ids, _cellStart, _columns, firstColumn, lastColumn, firstRow, lastRow);
     }
 
-    /// <summary>A walk over the ids of a block of cells: <c>foreach (int id in grid.Near(pos))</c>.</summary>
-    public ref struct Walk
+    /// <summary>
+    /// The rows of a block of cells, each the run of ids its cells hold (a row's cells are adjacent in the sorted ids),
+    /// so the inner loop is a plain span walk.
+    /// </summary>
+    public ref struct Rows
     {
         private readonly ReadOnlySpan<int> _ids;
         private readonly ReadOnlySpan<int> _cellStart;
         private readonly int _columns, _firstColumn, _lastColumn, _lastRow;
-        private int _row; // the row after the current run's
-        private int _at, _end; // the current run: _ids[_at .. _end]
+        private int _row; // the next row
+        private ReadOnlySpan<int> _current;
 
-        internal Walk(int[] ids, int[] cellStart, int columns, int firstColumn, int lastColumn, int firstRow, int lastRow)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal Rows(int[] ids, int[] cellStart, int columns, int firstColumn, int lastColumn, int firstRow, int lastRow)
         {
             _ids = ids;
             _cellStart = cellStart;
@@ -124,31 +131,23 @@ public sealed class Grid
             _lastColumn = lastColumn;
             _lastRow = lastRow;
             _row = firstRow;
-            _at = -1;
-            _end = 0;
         }
 
-        public readonly Walk GetEnumerator() => this;
+        public readonly Rows GetEnumerator() => this;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool MoveNext()
         {
-            if (++_at < _end) return true;
-            while (_row <= _lastRow)
-            {
-                int rowBase = _row * _columns;
-                _row++;
-                _at = _cellStart[rowBase + _firstColumn];
-                _end = _cellStart[rowBase + _lastColumn + 1];
-                if (_at < _end) return true;
-            }
-            return false;
+            if (_row > _lastRow) return false;
+            int rowBase = _row++ * _columns;
+            _current = _ids[_cellStart[rowBase + _firstColumn].._cellStart[rowBase + _lastColumn + 1]];
+            return true;
         }
 
-        public readonly int Current
+        public readonly ReadOnlySpan<int> Current
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _ids[_at];
+            get => _current;
         }
     }
 }

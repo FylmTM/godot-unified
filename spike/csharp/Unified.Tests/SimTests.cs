@@ -34,9 +34,12 @@ public sealed class SimTests
     {
 #if NUMBERS_F32
         Assert.AreEqual(0x35d69889bafe03e8UL, Play(3000));
+#elif NUMBERS_FIXED32
+        ulong checksum = Play(3000);
+        Assert.AreEqual(0x8f1e5cd2b08d945bUL, checksum, $"{checksum:x16}");
 #else
         ulong checksum = Play(3000);
-        Assert.AreEqual(0x1604ab7d57889501UL, checksum, $"{checksum:x16}");
+        Assert.AreEqual(0x38973f423ff0f13eUL, checksum, $"{checksum:x16}");
 #endif
     }
 
@@ -51,6 +54,7 @@ public sealed class SimTests
     public void RestoreBringsBackTheSavedStateAndItsEvents()
     {
         var sim = new HordeSim(5);
+        Assert.IsTrue(sim.Restore(0), "a new sim holds tick 0");
         var recorded = new List<Inputs<Input, Command>>();
         for (uint tick = 1; tick <= 120; tick++)
         {
@@ -109,7 +113,8 @@ public sealed class SimTests
         var query = new FPVector2(FP.FromDouble(4.5), FP.FromDouble(5.2));
         var found = new HashSet<int>();
         int previousCell = -1;
-        foreach (int id in grid.Near(query))
+        foreach (ReadOnlySpan<int> row in grid.Near(query))
+        foreach (int id in row)
         {
             Assert.IsTrue(found.Add(id));
             int cell = points[id].Y.ToIntClamped(0, 9) * 10 + points[id].X.ToIntClamped(0, 9);

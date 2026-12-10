@@ -114,7 +114,8 @@ public static class Weapons
     private static int BoltHit(ref Tick t, ref readonly Bolt bolt)
     {
         ref State state = ref t.State;
-        foreach (int index in t.World.Grid.Near(bolt.Pos))
+        foreach (ReadOnlySpan<int> row in t.World.Grid.Near(bolt.Pos))
+        foreach (int index in row)
         {
             ref Enemy enemy = ref state.Enemies[index];
             if (index == bolt.LastHit || enemy.Hp <= 0) continue;
@@ -136,7 +137,8 @@ public static class Weapons
             FP radius = bomb.Radius;
             byte slot = bomb.Slot;
             state.Bombs.Despawn(handle);
-            foreach (int index in t.World.Grid.Box(pos - radius, pos + radius))
+            foreach (ReadOnlySpan<int> row in t.World.Grid.Box(pos - radius, pos + radius))
+            foreach (int index in row)
             {
                 ref Enemy enemy = ref state.Enemies[index];
                 FP reach = radius + Tuning.Enemy[(int)enemy.Kind].Radius;

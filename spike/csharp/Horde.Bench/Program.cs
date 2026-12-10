@@ -47,8 +47,10 @@ for (int i = 1; i < args.Length; i++)
 string runtime = RuntimeFeature.IsDynamicCodeCompiled ? "jit" : "aot";
 #if NUMBERS_F32
 const string numbers = "f32";
+#elif NUMBERS_FIXED32
+const string numbers = "fixed32";
 #else
-const string numbers = "fixed";
+const string numbers = "fixed64";
 #endif
 string platform =
     $"{RuntimeInformation.OSDescription.Split(' ')[0].ToLowerInvariant()}-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}";
@@ -74,7 +76,7 @@ int Bench()
     for (int round = 1; round <= rounds; round++)
     {
         result = HordeBench.Run(entities, window, ticks, seed, players);
-        Print(result, rounds > 1 ? $"round {round}: " : "");
+        Print(result, rounds > 1 ? $"round {round}: " : "", round == 1);
         if (result.Mismatches != 0) return 1;
     }
     if (json != null && result != null) File.WriteAllText(json, Json(result));
@@ -147,7 +149,7 @@ bool NoneLeft()
     return options.Count == 0;
 }
 
-void Print(BenchResult r, string prefix)
+void Print(BenchResult r, string prefix, bool first)
 {
     double frame = r.Step.P99 + r.Restore.P99 + r.Resim.P99 + r.ChecksumDeep.P99;
     Console.WriteLine(
@@ -156,7 +158,7 @@ void Print(BenchResult r, string prefix)
     foreach ((string name, Stat stat) in r.Zones) zones.Append($"{(zones.Length > 0 ? ", " : "")}{name} {stat.Mean:F1}");
     Console.WriteLine($"      zones (us per step, mean): {zones}");
     Console.WriteLine(
-        $"      cold: the first {r.Warmup} forward steps {r.ColdStep.Mean:F0} us mean ({r.ColdStep.P99:F0} p99); timed loop allocated {r.AllocatedBytes} bytes, {r.Gen0Collections}/{r.Gen1Collections}/{r.Gen2Collections} gen0/1/2 GCs; {r.Mismatches} mismatches; final checksum {r.FinalChecksum:x16}; {Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s since start");
+        $"      {(first ? "cold" : "warm-up, not cold")}: the first {r.Warmup} forward steps {r.ColdStep.Mean:F0} us mean ({r.ColdStep.P99:F0} p99); timed loop allocated {r.AllocatedBytes} bytes, {r.Gen0Collections}/{r.Gen1Collections}/{r.Gen2Collections} gen0/1/2 GCs; {r.Mismatches} mismatches; final checksum {r.FinalChecksum:x16}; {Stopwatch.GetElapsedTime(started).TotalSeconds:F2} s since start");
 }
 
 string Json(BenchResult r)

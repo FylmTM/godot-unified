@@ -15,8 +15,9 @@ public sealed class FixedPointTests
     [TestMethod]
     public void ArithmeticRoundsAsDocumented()
     {
-        Assert.AreEqual(FP.FromRaw(3), FP.FromRaw(7) * FP.Half); // 3.5 raw units, toward negative infinity
-        Assert.AreEqual(FP.FromRaw(-4), FP.FromRaw(-7) * FP.Half);
+        Assert.AreEqual(FP.FromRaw(4), FP.FromRaw(7) * FP.Half); // 3.5 raw units, to nearest, a half up
+        Assert.AreEqual(FP.FromRaw(-3), FP.FromRaw(-7) * FP.Half);
+        Assert.AreEqual(FP.FromRaw(-4), FP.FromRaw(-9) * FP.Half);
         Assert.AreEqual(FP.FromRaw(21845), FP.One / 3); // toward zero
         Assert.AreEqual(FP.FromRaw(-21845), -FP.One / 3);
         Assert.AreEqual((FP)6, (FP)2 * 3);
@@ -30,7 +31,8 @@ public sealed class FixedPointTests
     [TestMethod]
     public void ISqrtIsExactFloor()
     {
-        ulong[] edges = [0, 1, 2, 3, 4, 15, 16, 17, (1UL << 32) - 1, 1UL << 32, (1UL << 62) - 1, 1UL << 62, (1UL << 63) - 1];
+        ulong[] edges = [0, 1, 2, 3, 4, 15, 16, 17, (1UL << 32) - 1, 1UL << 32, (1UL << 62) - 1, 1UL << 62, (1UL << 63) - 1, 1UL << 63,
+            (ulong)uint.MaxValue * uint.MaxValue - 1, (ulong)uint.MaxValue * uint.MaxValue, ulong.MaxValue - 1, ulong.MaxValue];
         foreach (ulong n in edges) AssertFloorRoot(n);
         for (ulong r = 1; r < 1UL << 31; r = r * 3 + 1)
         {
@@ -39,13 +41,13 @@ public sealed class FixedPointTests
             AssertFloorRoot(r * r + 1);
         }
         var random = new Random(1);
-        for (int i = 0; i < 100_000; i++) AssertFloorRoot((ulong)random.NextInt64(long.MaxValue));
+        for (int i = 0; i < 100_000; i++) AssertFloorRoot((ulong)random.NextInt64(long.MaxValue) * 2 + (ulong)(i & 1));
     }
 
     private static void AssertFloorRoot(ulong n)
     {
         ulong r = FPMath.ISqrt(n);
-        Assert.IsTrue(r * r <= n && (r + 1) * (r + 1) > n, $"ISqrt({n}) = {r}");
+        Assert.IsTrue((UInt128)r * r <= n && (UInt128)(r + 1) * (r + 1) > n, $"ISqrt({n}) = {r}");
     }
 
     [TestMethod]
@@ -73,6 +75,19 @@ public sealed class FixedPointTests
             else Assert.AreEqual(v, clamped);
         }
         Assert.AreEqual(FPVector2.Zero, FPMath.Normalize(new(FP.FromRaw(4), FP.FromRaw(-3)))); // length 5 raw < eps
+    }
+
+    [TestMethod]
+    public void NormalizeAndClampLengthAreMirrorSymmetric()
+    {
+        var random = new Random(5);
+        for (int i = 0; i < 100_000; i++)
+        {
+            var v = new FPVector2(FP.FromRaw(random.NextInt64(-(30L << 16), 30L << 16)),
+                FP.FromRaw(random.NextInt64(-(30L << 16), 30L << 16)));
+            Assert.AreEqual(-FPMath.Normalize(v), FPMath.Normalize(-v), $"{v}");
+            Assert.AreEqual(-FPMath.ClampLength(v, FP.FromDouble(2.24)), FPMath.ClampLength(-v, FP.FromDouble(2.24)), $"{v}");
+        }
     }
 
     [TestMethod]
@@ -114,7 +129,7 @@ public sealed class FixedPointTests
             bits[at++] = (x / FPMath.Max(FPMath.Abs(y), FP.One)).Raw ^ (x * y).Raw << 24;
         }
         ulong hash = XxHash3.HashToUInt64(MemoryMarshal.AsBytes(bits.AsSpan()));
-        Assert.AreEqual(0xbfc8795a9ba760f9UL, hash, $"the sweep's bits changed: {hash:x16}");
+        Assert.AreEqual(0xe7372ec5eb1b8296UL, hash, $"the sweep's bits changed: {hash:x16}");
     }
 }
 #endif

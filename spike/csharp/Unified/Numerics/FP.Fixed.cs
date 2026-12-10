@@ -1,12 +1,15 @@
 #if !NUMBERS_F32
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace Unified.Numerics;
 
 /// <summary>
-/// The sim's number: Q48.16 fixed point in a <see cref="long"/> (<see cref="Raw"/> is the value times 2^16). Every
+/// The sim's number: fixed point with 16 fraction bits (<see cref="Raw"/> is the value times 2^16), stored in a
+/// <see cref="long"/> (Q48.16), or with NUMBERS_FIXED32 in an <see cref="int"/> (Q16.16: half the state, the same
+/// arithmetic, every operation on the long <see cref="Raw"/>; a value outside ±32768 wraps when stored). Every
 /// operation is integer arithmetic, so the same inputs give the same bits on every CPU, runtime and code generator
 /// (JIT tiers, ReadyToRun, NativeAOT, Mono): determinism holds by construction, with nothing for a compiler to fuse
 /// or reorder. Overflow wraps silently, like <see cref="long"/>: the sim keeps its values far below the limits each
@@ -20,11 +23,29 @@ public readonly struct FP : IEquatable<FP>, IComparable<FP>
     /// <summary>The raw value of 1.</summary>
     public const long OneRaw = 1L << FractionBits;
 
+#if NUMBERS_FIXED32
+    private readonly int _raw;
+
+    /// <summary>The value times 2^16: what the state block, the checksum and a snapshot hold.</summary>
+    public long Raw
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _raw;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private FP(long raw)
+    {
+        Debug.Assert(raw == (int)raw, $"FP: {raw / 65536.0} is outside Q16.16's range");
+        _raw = (int)raw;
+    }
+#else
     /// <summary>The value times 2^16: what the state block, the checksum and a snapshot hold.</summary>
     public readonly long Raw;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private FP(long raw) => Raw = raw;
+#endif
 
     /// <summary>0.</summary>
     public static FP Zero => default;
@@ -46,10 +67,11 @@ public readonly struct FP : IEquatable<FP>, IComparable<FP>
     /// <summary>
     /// The nearest number to a constant (a half rounds away from zero). For tuning constants, initialised once:
     /// scaling by 2^16 is exact in a double and the rounding is IEEE's, so every platform gets the same raw value. Never
-    /// for a value computed in a tick.
+    /// for a value computed in a tick. Plain arithmetic, so NativeAOT can run a class's initialiser of these at compile
+    /// time and read the results as data, with no initialisation check where they are used.
     /// </summary>
     public static FP FromDouble(double value) =>
-        new((long)Math.Round(value * OneRaw, MidpointRounding.AwayFromZero));
+        new(value >= 0 ? (long)(value * OneRaw + 0.5) : -(long)(-value * OneRaw + 0.5));
 
     /// <summary>A uniform number in [0, 1) from the top 16 of 64 random bits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -59,9 +81,8 @@ public readonly struct FP : IEquatable<FP>, IComparable<FP>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ToIntClamped(int lo, int hi)
     {
-        if (this <= lo) return lo;
-        if (this >= hi) return hi;
-        return (int)(Raw >= 0 ? Raw >> FractionBits : -(-Raw >> FractionBits));
+        long whole = Raw >= 0 ? Raw >> FractionBits : -(-Raw >> FractionBits); // clamped as integers: no bound wraps
+        return (int)Math.Clamp(whole, lo, hi);
     }
 
     /// <summary>The value as a float: for views, logs and tests only, never back into the sim.</summary>
@@ -76,9 +97,9 @@ public readonly struct FP : IEquatable<FP>, IComparable<FP>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FP operator -(FP a) => new(-a.Raw);
 
-    /// <summary>The product, rounded toward negative infinity. |a·b| below 2^31.</summary>
+    /// <summary>The product, rounded to nearest (a half up). |a·b| below 2^31.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static FP operator *(FP a, FP b) => new((a.Raw * b.Raw) >> FractionBits);
+    public static FP operator *(FP a, FP b) => new((a.Raw * b.Raw + (OneRaw >> 1)) >> FractionBits);
 
     /// <summary>The product with a whole number, exactly.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
