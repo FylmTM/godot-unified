@@ -113,6 +113,30 @@ copied per save mattered more than the backing memory. Preallocated managed
 arrays incurred no observed hot-loop allocations. This leaves growth costs,
 host GC pressure, physics and more complex queries untested.
 
+## Pool and collection capacity
+
+Both capacity policies are open.
+
+Separate the number of inventories in the world from the number of slots
+in one inventory. A game can give every player eight slots and still let
+the library grow the pool when another player joins.
+
+For component pools, compare a required upfront capacity with automatic
+growth and an optional reservation during setup. A fixed pool has predictable
+memory cost but can run out during a burst of removals and additions.
+Automatic growth needs a way to preserve live references and can allocate
+during a tick. A reservation would be a performance hint. Test a discarded
+prediction that grows a pool, then replay with fewer entities. Extra space
+must have no effect on entity IDs, query order or gameplay outcomes.
+
+For collections inside a component, try inline storage when a feature has
+a natural limit. A variable-length collection needs a separate ownership
+and rollback policy. Copying a struct containing a `List<T>` would leave
+predicted and verified inventories sharing the same items. One option is
+a typed handle resolved against each frame's own collection storage.
+Test that changing or freeing the predicted list leaves verified reads
+intact and that restore recovers the original contents and order.
+
 ## Remaining comparisons
 
 Try a sparse set as the general-purpose baseline and direct indexing as the

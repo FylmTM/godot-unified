@@ -59,14 +59,8 @@ its indicator can show the answer using the same function. The action must
 check again when it executes because another player may have acted first.
 
 The proposed default for physics is to expose ordered contact and trigger
-results after the step. Decide separately whether any interactions require a
-callback during the step.
-
-Immediate ECS changes do not guarantee that the physics solver can accept
-the same edit mid-step. For example, releasing a grab during contact handling
-may require disabling a joint and removing it after the solver finishes.
-If views can query physics after a tick, verify that end-of-tick cleanup
-leaves those queries valid.
+results after the step. See [Physics](Physics.md) for when a callback might
+be necessary and how to test changes made during a step.
 
 ## Open questions
 

@@ -9,7 +9,8 @@ same gameplay result. The session owns prediction, correction and replay.
 When an input differs from its prediction, restore the state before the first
 affected tick and replay with corrected inputs. Preserve everything that can
 affect later ticks, including entity identity, collection order, timers and
-any persistent physics state. Rebuild or invalidate derived scratch data.
+any [persistent physics state](Physics.md#what-survives-rollback).
+Rebuild or invalidate derived scratch data.
 
 Views need read access to predicted and verified state. A view can use the
 responsive predicted position of a character and the verified result of a
@@ -20,7 +21,8 @@ reward. The lifetime of those reads is an API decision.
 - Most entities keep their initial composition. Runtime additions and removals
   still matter for effects, grouping and goals.
 - Fixed-capacity collections are acceptable. Choosing a capacity makes the
-  cost visible up front. How to declare it and what happens when full are open.
+  cost visible up front. [Pool growth](Storage.md#pool-and-collection-capacity)
+  is a separate choice.
 - Arbitrary historical reads and speculative forks have no current gameplay
   requirement. For a card preview, first try sharing a damage calculation
   between the preview and the action. Revisit forking if a real feature needs it.
