@@ -15,8 +15,8 @@ apply during replay. No manual flush or system registration is required.
 | Add | The component is immediately accessible |
 | Get or add | A mutable reference to the existing or newly added component |
 | Remove or destroy | Membership or existence checks immediately report absence |
-| Start a query | See the world as it is now, including changes earlier in the same method |
-| Continue a query | Exclude new matches and skip entities that no longer match before their turn. Read current values |
+| Start a query | Only entities matching at the start of this query are candidates |
+| Continue a query | Visit each candidate once if the same entity still exists and matches at its turn. Read current values |
 
 Keep handles across ticks. Resolve them against the current frame to get
 short-lived component references. Unrelated changes, including pool growth,
@@ -69,15 +69,43 @@ and position, the new component would need to be accessible before the row
 moves at cleanup. The payoff depends on how much time games spend streaming
 several components together and how often the combinations change.
 
-## Open implementation questions
+## Agreed query behavior
 
-Check the hard cases before settling the design. Adding a second required
-component to an existing entity can make it eligible without extending the
-pool being scanned. Removing and re-adding a component must leave the new
-value intact after cleanup. Specify whether the replacement can appear in
-an already running query. Test nested queries, growth and repeated turnover
-at capacity. Compare the cost of tracking membership with collecting matching
-handles into reusable scratch space when a query starts.
+Suppose a loop over poisoned enemies processes A before B. A helper called
+for A changes B. A nested query started after the change sees the current
+world and has its own candidates.
+
+| What the helper does | What the original loop sees at B's turn |
+|---|---|
+| Edits B's poison | B with the updated value |
+| Removes B's poison and adds another | B once with the replacement, even after several replacements |
+| Removes B's poison and leaves it absent | Skip B |
+| Applies poison to a previously unpoisoned B | Skip B because it did not match at the start |
+| Destroys B and creates a poisoned enemy in the same slot | Skip both. The new entity has a different generation |
+
+Replacing poison invalidates the old component reference. The loop resolves
+the current component when it visits B. Replacing it after B's turn never
+gives B a second turn. If poison should first deal damage on the next tick,
+store its application tick and check it in the damage rule.
+
+### Regression case for a query with two required components
+
+Give A both poison and health, B only health and C only poison. Query
+for both components. While processing A, add poison to B. Only A should
+appear in the original loop. A nested query should see both A and B.
+Repeat with the component arguments reversed and with extra entities
+that have only one component. The outcome must stay the same.
+
+Limiting the scan to the original length of the health pool is insufficient.
+B already occupied a health row when the query started. Looking up B's
+poison only when the loop reaches that row would incorrectly include B.
+
+### Open implementation question
+
+Compare tracking membership changes with collecting matching entity handles
+into reusable scratch space when a query starts. Include nested queries,
+pool growth and repeated replacement. Verify that cleanup preserves the
+last replacement and that replay visits the same entities in the same order.
 
 ## What must a rollback preserve?
 

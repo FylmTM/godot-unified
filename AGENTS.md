@@ -16,6 +16,9 @@ the architect and the primary user of the toolkit.
 - Keep assumptions from earlier implementations out of the design unless we
   explicitly adopt them. Use the reference checkouts to answer specific
   questions and verify claims independently.
+- Keep external comparisons and research notes local. In tracked files and
+  commit messages, explain decisions through Unified's own gameplay examples,
+  tradeoffs and tests.
 
 ## Work on the rewrite
 
