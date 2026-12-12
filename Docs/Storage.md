@@ -56,18 +56,32 @@ player occupied the last row of a packed health pool, removing the enemy can
 move the player into the gap. A write through the old reference can succeed
 without changing the player's health.
 
-The preferred query behavior is to exclude new matches from a running loop.
-One proposal is to make edits to existing values visible immediately and
-queue creation, destruction and component additions or removals. Apply them
-in request order between explicit groups of system calls and at tick end,
-before saving. Reacquire references after applying changes. A helper inside
-a group must never apply changes behind its caller's back.
+### Proposal — immediate access, delayed storage reuse
 
-Test the tradeoff with a pickup. Queuing its destruction leaves it visible
-to a second player until changes apply. An immediate claim on the existing
-pickup component can settle ownership. Compare this with applying changes
-after each system or only at tick end. Decide who controls the boundary,
-when a new entity can be used, and how conflicting requests are handled.
+Queuing all changes until a system returns makes common operations awkward.
+A spawner configures a prototype's components and hands the entity to another
+helper immediately. A status effect may need to be added and updated inside
+an existing loop. A transfer removes the old holder and sets the new one
+before an ownership check. None should require a manual flush.
+
+- Make creation and addition visible to direct reads and fresh queries
+  immediately. Consider a typed `GetOrAdd<T>` for optional state.
+- Make removal and destruction immediately visible to membership and
+  existence checks. Treat a reference to the removed value as expired.
+- Defer moving surviving rows and recycling slots until no gameplay code
+  can still be using them. Growth must also preserve existing references.
+  Evaluate the end of the tick before saving as the first cleanup boundary.
+- A running query should exclude new matches and skip entities that stop
+  matching before their turn. A fresh query in the same method sees the
+  changed world. This concerns membership. Values remain live.
+
+Check the hard cases before settling the design. Adding a second required
+component to an existing entity can make it eligible without extending the
+pool being scanned. Removing and re-adding a component must leave the new
+value intact after cleanup. Specify whether the replacement can appear in
+an already running query. Test nested queries, growth and repeated turnover
+at capacity. Compare the cost of tracking membership with collecting matching
+handles into reusable scratch space when a query starts.
 
 ## What must a rollback preserve?
 

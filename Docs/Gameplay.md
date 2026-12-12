@@ -45,6 +45,11 @@ handling, which can award experience and drop loot in a visible order.
 The initial design has no general signal bus. Typed events carry effects to
 presentation. Their behavior under correction is covered in [Authoring](Authoring.md).
 
+Consider exposing the same read-only frame access to gameplay predicates
+and views. For example, a station can decide whether to accept an item and
+its indicator can show the answer using the same function. The action must
+check again when it executes because another player may have acted first.
+
 The proposed default for physics is to expose ordered contact and trigger
 results after the step. Decide separately whether any interactions require a
 callback during the step.
@@ -54,8 +59,7 @@ callback during the step.
 - Which query and component access syntax works best in practice? Try C#
   references first and compare pointers where they materially help. Keep one
   default for game code.
-- What happens to active queries and borrowed component references when
-  entities or components are added or removed? Specify this before relying on
-  structural changes inside a loop.
+- [Component storage](Storage.md) discusses what happens to active queries
+  and borrowed references during structural changes.
 - How should continuous input and discrete commands be declared, ordered and
   validated? Both need to replay through the same gameplay path.
