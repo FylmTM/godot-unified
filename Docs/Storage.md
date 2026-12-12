@@ -43,6 +43,32 @@ too. Table lookup, moving rows, updating locations and handling active queries
 add complexity. The payoff depends on how much time games spend streaming
 several components together and how often the combinations change.
 
+## Open decision — when do structural changes take effect?
+
+Keep identity separate from access. A homing projectile can remember its
+target's entity handle and resolve it against the current frame. The proposed
+API gives a system a short-lived C# `ref` to edit the resolved value in place.
+There is no use case for storing that reference in gameplay state or a view.
+
+Even a local reference needs a lifetime rule. Suppose a helper destroys an
+enemy while its caller holds a reference to the player's health. If the
+player occupied the last row of a packed health pool, removing the enemy can
+move the player into the gap. A write through the old reference can succeed
+without changing the player's health.
+
+The preferred query behavior is to exclude new matches from a running loop.
+One proposal is to make edits to existing values visible immediately and
+queue creation, destruction and component additions or removals. Apply them
+in request order between explicit groups of system calls and at tick end,
+before saving. Reacquire references after applying changes. A helper inside
+a group must never apply changes behind its caller's back.
+
+Test the tradeoff with a pickup. Queuing its destruction leaves it visible
+to a second player until changes apply. An immediate claim on the existing
+pickup component can settle ownership. Compare this with applying changes
+after each system or only at tick end. Decide who controls the boundary,
+when a new entity can be used, and how conflicting requests are handled.
+
 ## What must a rollback preserve?
 
 The live layout and the snapshot layout are separate choices. Direct pools
