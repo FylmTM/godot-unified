@@ -22,6 +22,14 @@ the architect and the primary user of the toolkit.
   commit messages, explain decisions through Unified's own gameplay examples,
   tradeoffs and tests.
 
+## C# wrapping
+
+Use a soft limit of 140 characters. For multiline parameter and argument
+lists, break after `(`, put one item per line and start the closing `)`
+at the indentation of the opening line. Use `) {` for a method body and
+`);` for a standalone call. Apply this to constructors too. Write these
+breaks by hand because `dotnet format` preserves existing wrapping.
+
 ## Work on the rewrite
 
 - Work directly on `v2`. Commit and push coherent changes there as we go.

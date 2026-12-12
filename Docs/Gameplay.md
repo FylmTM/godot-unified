@@ -19,14 +19,12 @@ home. A feature can grow without acquiring a separate system for every step.
 An illustrative game could look like this. The names and signatures are open.
 
 ```csharp
-public static void Initialize(Frame f)
-{
+public static void Initialize(Frame f) {
     Match.Initialize(f);
     Players.Spawn(f);
 }
 
-public static void Update(Frame f)
-{
+public static void Update(Frame f) {
     Movement.Update(f);
     f.Physics.Step();
     Pickups.Collect(f);
