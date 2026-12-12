@@ -12,6 +12,10 @@ logic and tests. Systems are ordinary static methods. The game calls them
 directly, so a reader can follow execution order, conditions and module
 boundaries through normal C# calls. Systems retain no mutable gameplay state.
 
+Start with the feature's update method and keep related helpers together.
+Split out a rule when it needs a second caller, a focused test or a clearer
+home. A feature can grow without acquiring a separate system for every step.
+
 An illustrative game could look like this. The names and signatures are open.
 
 ```csharp
@@ -32,6 +36,8 @@ public static void Update(Frame f)
 
 Initialization establishes a new game's state once. Restoring a saved tick
 resumes from that state. A card game can omit the physics step entirely.
+The [mutation rules](Storage.md#agreed-gameplay-semantics) apply across
+ordinary calls, including helpers inside a query.
 
 Start with sequential execution. If profiling justifies parallelism, split a
 specific workload inside a system. Preserve deterministic results, including
@@ -42,7 +48,9 @@ initial design.
 
 Use explicit calls for gameplay actions. A damage operation can invoke death
 handling, which can award experience and drop loot in a visible order.
-The initial design has no general signal bus. Typed events carry effects to
+Keep that order in the calling code whenever one step depends on another.
+Consider a signal only when independent listeners have a concrete reason to
+subscribe. The initial design has no general signal bus. Typed events carry effects to
 presentation. Their behavior under correction is covered in [Authoring](Authoring.md).
 
 Consider exposing the same read-only frame access to gameplay predicates
@@ -59,7 +67,5 @@ callback during the step.
 - Which query and component access syntax works best in practice? Try C#
   references first and compare pointers where they materially help. Keep one
   default for game code.
-- [Component storage](Storage.md) discusses what happens to active queries
-  and borrowed references during structural changes.
 - How should continuous input and discrete commands be declared, ordered and
   validated? Both need to replay through the same gameplay path.
