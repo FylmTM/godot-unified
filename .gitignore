@@ -1,0 +1,10 @@
+# Local settings and tools
+.env
+/.toolchains/
+/.claude/worktrees/
+
+# Build products and editor caches
+.out/
+bin/
+obj/
+.godot/

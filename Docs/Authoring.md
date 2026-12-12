@@ -1,0 +1,43 @@
+# Authoring and views
+
+## Working direction
+
+Use C# across gameplay, presentation and tests. Keep simulation independent
+of the host so a gameplay test can run without opening Godot. Integrate the
+authoring and presentation layers closely with Godot's scenes, resources,
+inspector and ordinary nodes. Keep library source separate from game source.
+
+Declare gameplay types in ordinary C#. Use automatic source generation for
+infrastructure when it eliminates meaningful boilerplate. Generated files
+stay out of version control. Avoid a separate declaration language, manual
+generation commands and a collection of required configuration files.
+Use compiler diagnostics or analyzers for mistakes that can be detected early.
+
+## Assets and levels
+
+Typed assets hold configuration shared across frames. Gameplay refers to an
+asset by identity. Its contents must remain stable during play and agree
+across participants. Mutable per-instance values belong in the frame.
+
+An author should be able to place a pressure plate and a door in a scene,
+edit the required player count, link the door, then run a headless test of
+the same interaction. If converting the scene to simulation data requires
+baking, make that step automatic and ensure stale data is detectable.
+
+Open questions include how to identify assets, express polymorphic behavior,
+turn scene references into simulation references and validate content.
+
+## Presentation
+
+Use ordinary Godot nodes for entity views and UI. A view reads the frame
+appropriate to the effect. The intended boundary prevents presentation code
+from mutating gameplay state. UI actions enter the simulation through inputs
+or commands.
+
+Favor library defaults for entity view lifetime, transform interpolation and
+correction smoothing. Keep a way to customize individual effects.
+
+Distinguish persistent state from one-shot effects. A door's pose follows
+its current state. Its opening sound needs a policy for prediction, replay
+and cancellation. Decide how to identify and reconcile events, when to wait
+for verification, and how much of that policy the library can hide.

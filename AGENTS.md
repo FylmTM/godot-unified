@@ -1,0 +1,34 @@
+# Working on Unified
+
+Start with [Docs](Docs/README.md). This is a fresh C# design. The developer is
+the architect and the primary user of the toolkit.
+
+## Design together
+
+- Discuss one consequential decision at a time in chat. Explain the tradeoffs
+  with a gameplay example, recommend an option and ask before settling it.
+- Keep design in `Docs/`. Update the relevant page as decisions are made.
+  Distinguish agreements, proposals and open questions. Replace superseded
+  guidance in place. Git keeps the history.
+- Design the experience of writing and testing a feature first. Prefer one
+  obvious way to do it, ordinary C# and execution order visible in source.
+  Most gameplay will be written by agents. Make mistakes easy to diagnose.
+- Keep assumptions from earlier implementations out of the design unless we
+  explicitly adopt them. Use the reference checkouts to answer specific
+  questions and verify claims independently.
+
+## Work on the rewrite
+
+- Work directly on `chsarp` (intentional spelling). Commit coherent changes
+  freely as we go. Keep the rewrite on its own branch and never merge without
+  the developer's approval. End commits with a co-author trailer.
+- Leave `main` and `spike/csharp-horde` intact. The nearby
+  `../godot-unified-main` checkout is for reference. Use Git to inspect the spike.
+- Keep generated files, local settings and experiments out of commits. Use
+  `.out/` for scratch work. Preserve other worktrees and local files.
+- Run relevant checks before committing. Keep benchmarks short and report the
+  workload, environment and limits of the evidence. Document real build and
+  test commands here when they exist.
+- Never take over the developer's screen or keyboard. Keep checks headless.
+  If a game window is needed, start it muted on the leftmost display without
+  focus. Open the editor only on request.
