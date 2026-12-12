@@ -13,6 +13,12 @@ stay out of version control. Avoid a separate declaration language, manual
 generation commands and a collection of required configuration files.
 Use compiler diagnostics or analyzers for mistakes that can be detected early.
 
+Evaluate integration through a small game that depends on the library.
+Try binding a scene node to a typed view, editing an asset in the inspector
+and starting a headless test of the same feature. Check what the author
+must configure, how a renamed node fails and how long a small edit takes
+to compile. Compare any proposed generator with ordinary Godot C# code.
+
 ## Assets and levels
 
 Typed assets hold configuration shared across frames. Gameplay refers to an

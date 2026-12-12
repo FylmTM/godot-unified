@@ -7,28 +7,37 @@ the architect and the primary user of the toolkit.
 
 - Discuss one consequential decision at a time in chat. Explain the tradeoffs
   with a gameplay example, recommend an option and ask before settling it.
+  Clarify ambiguous intent early. Show what changed with before and after
+  examples when useful. Test practical alternatives before recommending
+  one and distinguish measurements from theory.
 - Keep design in `Docs/`. Update the relevant page as decisions are made.
   Distinguish agreements, proposals and open questions. Replace superseded
   guidance in place. Git keeps the history.
 - Design the experience of writing and testing a feature first. Prefer one
   obvious way to do it, ordinary C# and execution order visible in source.
   Most gameplay will be written by agents. Make mistakes easy to diagnose.
-- Keep assumptions from earlier implementations out of the design unless we
-  explicitly adopt them. Use the reference checkouts to answer specific
-  questions and verify claims independently.
+- Design and implement v2 from scratch. Consult older checkouts only to
+  understand prior behavior, costs and mistakes. Verify claims independently.
 - Keep external comparisons and research notes local. In tracked files and
   commit messages, explain decisions through Unified's own gameplay examples,
   tradeoffs and tests.
 
 ## Work on the rewrite
 
-- Work directly on `chsarp` (intentional spelling). Commit and push coherent
-  changes there as we go. Keep the work on this branch without opening pull
-  requests or merging. End commits with a co-author trailer.
+- Work directly on `v2`. Commit and push coherent changes there as we go.
+  Keep the work on this branch without opening pull requests or merging.
+  End commits with a co-author trailer.
 - Leave `main` and `spike/csharp-horde` intact. The nearby
   `../godot-unified-main` checkout is for reference. Use Git to inspect the spike.
 - Keep generated files, local settings and experiments out of commits. Use
   `.out/` for scratch work. Preserve other worktrees and local files.
+- Use the built-in .NET formatter for C#. Keep iteration fast. Measure
+  compilation time when adding build steps, analyzers or generators.
+  Add a dependency only for a demonstrated need. Review its alternatives,
+  license, maintenance, transitive costs and impact on game builds first.
+- Test observable behavior and failure cases. Include replay and correction
+  when a change can affect simulation results or presentation events.
+  Keep documentation and tooling small enough to maintain alongside code.
 - Run relevant checks before committing. Keep benchmarks short and report the
   workload, environment and limits of the evidence. Document real build and
   test commands here when they exist.
