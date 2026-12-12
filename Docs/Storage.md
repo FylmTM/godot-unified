@@ -93,7 +93,27 @@ example, two players reach the same pickup. Packed order can change after
 an unrelated removal. Decide whether the API promises an order and give
 contested actions an explicit tie-break when that order matters to the rules.
 
-## Proposal to evaluate
+## Proposal — managed arrays for component storage
+
+Keep the component values free of managed references. Let the library own
+typed C# arrays and reuse them across ticks. Save the contents and the
+metadata needed for rollback. Array identity and addresses have no gameplay
+meaning. This keeps local access through ordinary C# references possible.
+
+Preallocate flat arrays when capacity is known. If a pool must grow during
+an update, one option is to append fixed-size arrays of values and grow only
+the directory of arrays. A reference into an existing page survives that
+change. Decide separately how to reserve pages and handle exhaustion. A
+pool needs room for additions before the tick's removed rows can be reused.
+
+A short headless experiment compared managed arrays, separate native buffers
+and a contiguous native arena with the same sparse sets and span-based loops.
+For movement, status turnover and four large inventories, changing the bytes
+copied per save mattered more than the backing memory. Preallocated managed
+arrays incurred no observed hot-loop allocations. This leaves growth costs,
+host GC pressure, physics and more complex queries untested.
+
+## Remaining comparisons
 
 Try a sparse set as the general-purpose baseline and direct indexing as the
 simple comparison. Keep the implementation behind the same gameplay API.

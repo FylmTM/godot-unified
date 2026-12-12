@@ -62,6 +62,12 @@ The proposed default for physics is to expose ordered contact and trigger
 results after the step. Decide separately whether any interactions require a
 callback during the step.
 
+Immediate ECS changes do not guarantee that the physics solver can accept
+the same edit mid-step. For example, releasing a grab during contact handling
+may require disabling a joint and removing it after the solver finishes.
+If views can query physics after a tick, verify that end-of-tick cleanup
+leaves those queries valid.
+
 ## Open questions
 
 - Which query and component access syntax works best in practice? Try C#

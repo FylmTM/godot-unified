@@ -44,6 +44,20 @@ The numeric representation, ECS layout, snapshot format and physics backend
 remain open. Deterministic arithmetic also needs useful range and overflow
 behavior for timers, distances and intermediate calculations.
 
+## Open decision — how much prediction history to keep
+
+With one verified state, correction copies that state and replays the
+prediction window. Saving each predicted tick costs more on the forward path
+but lets a late correction start just before the first wrong input. Compare
+both the cost of a single correction and the total cost of advancing the
+session with realistic input timing. A fast full-window replay alone cannot
+choose between them.
+
+For sparse sets, retaining just the occupied rows and their owners lets
+restore reconstruct the lookup maps. This saves repeated copies but leaves
+an archived tick without efficient entity lookup until its maps are rebuilt.
+Account for verified reads separately when deciding what remains live.
+
 ## How to prove it
 
 Make it easy to create a headless frame, add components, invoke a feature
