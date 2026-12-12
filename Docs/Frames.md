@@ -20,9 +20,9 @@ reward. The lifetime of those reads is an API decision.
 
 - Most entities keep their initial composition. Runtime additions and removals
   still matter for effects, grouping and goals.
-- Fixed-capacity collections are acceptable. Choosing a capacity makes the
-  cost visible up front. [Pool growth](Storage.md#pool-and-collection-capacity)
-  is a separate choice.
+- [Component pools](Storage.md#pool-and-collection-capacity) grow
+  automatically with optional reservations. Collections inside components
+  initially have fixed capacity.
 - Arbitrary historical reads and speculative forks have no current gameplay
   requirement. For a card preview, first try sharing a damage calculation
   between the preview and the action. Revisit forking if a real feature needs it.

@@ -103,8 +103,8 @@ meaning. This keeps local access through ordinary C# references possible.
 Preallocate flat arrays when capacity is known. If a pool must grow during
 an update, one option is to append fixed-size arrays of values and grow only
 the directory of arrays. A reference into an existing page survives that
-change. Decide separately how to reserve pages and handle exhaustion. A
-pool needs room for additions before the tick's removed rows can be reused.
+change. Allow room for additions before the tick's removed rows can be
+reused. The page size and growth strategy remain open.
 
 A short headless experiment compared managed arrays, separate native buffers
 and a contiguous native arena with the same sparse sets and span-based loops.
@@ -115,27 +115,26 @@ host GC pressure, physics and more complex queries untested.
 
 ## Pool and collection capacity
 
-Both capacity policies are open.
+**Agreed.** Component pools grow automatically. Games can reserve space
+during setup to reduce allocations during play. The pool can grow beyond
+the reservation while preserving references to surviving components.
 
-Separate the number of inventories in the world from the number of slots
-in one inventory. A game can give every player eight slots and still let
-the library grow the pool when another player joins.
+Collections inside components initially have fixed capacity. For example,
+when a new player joins, the inventory pool can grow to accommodate them.
+Each player's inventory still has eight slots. How the collection API
+reports a full inventory remains open.
 
-For component pools, compare a required upfront capacity with automatic
-growth and an optional reservation during setup. A fixed pool has predictable
-memory cost but can run out during a burst of removals and additions.
-Automatic growth needs a way to preserve live references and can allocate
-during a tick. A reservation would be a performance hint. Test a discarded
-prediction that grows a pool, then replay with fewer entities. Extra space
-must have no effect on entity IDs, query order or gameplay outcomes.
+Test a prediction that grows a pool, then correct it and replay with fewer
+entities. Compare with a clean run both with and without a reservation.
+Extra space must have no effect on entity IDs, query order or gameplay
+outcomes.
 
-For collections inside a component, try inline storage when a feature has
-a natural limit. A variable-length collection needs a separate ownership
-and rollback policy. Copying a struct containing a `List<T>` would leave
-predicted and verified inventories sharing the same items. One option is
-a typed handle resolved against each frame's own collection storage.
-Test that changing or freeing the predicted list leaves verified reads
-intact and that restore recovers the original contents and order.
+**Deferred.** Revisit growable collections and a general-purpose frame
+heap when a feature needs them. Copying a struct containing a `List<T>`
+would leave predicted and verified inventories sharing the same items.
+One option is a typed handle resolved against each frame's own collection
+storage. Test that changing or freeing the predicted list leaves verified
+reads intact and that restore recovers the original contents and order.
 
 ## Remaining comparisons
 
