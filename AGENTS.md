@@ -19,9 +19,9 @@ the architect and the primary user of the toolkit.
 
 ## Work on the rewrite
 
-- Work directly on `chsarp` (intentional spelling). Commit coherent changes
-  freely as we go. Keep the rewrite on its own branch and never merge without
-  the developer's approval. End commits with a co-author trailer.
+- Work directly on `chsarp` (intentional spelling). Commit and push coherent
+  changes there as we go. Keep the work on this branch without opening pull
+  requests or merging. End commits with a co-author trailer.
 - Leave `main` and `spike/csharp-horde` intact. The nearby
   `../godot-unified-main` checkout is for reference. Use Git to inspect the spike.
 - Keep generated files, local settings and experiments out of commits. Use

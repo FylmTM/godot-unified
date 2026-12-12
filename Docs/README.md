@@ -26,6 +26,7 @@ from an empty tree.
 
 - [Gameplay](Gameplay.md) covers components, systems, execution order and communication.
 - [Frames and rollback](Frames.md) covers state, session behavior, testing and open storage decisions.
+- [Component storage](Storage.md) compares layouts and their consequences for gameplay and rollback.
 - [Authoring and views](Authoring.md) covers assets, the editor, rendering and presentation events.
 
 The working direction is modern C# with close Godot .NET integration and a
