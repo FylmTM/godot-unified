@@ -18,6 +18,11 @@ the architect and the primary user of the toolkit.
   Most gameplay will be written by agents. Make mistakes easy to diagnose.
 - Design and implement v2 from scratch. Consult older checkouts only to
   understand prior behavior, costs and mistakes. Verify claims independently.
+- Before recommending a design, trace relevant behavior through the reference
+  implementation, official samples, real games and v1 consumers. Use the local
+  index in `.out/References.md` when available. Explain in chat what the
+  examples establish, what remains an inference and why we would follow or
+  depart from them. Test assumptions that affect the decision.
 - Keep external comparisons and research notes local. In tracked files and
   commit messages, explain decisions through Unified's own gameplay examples,
   tradeoffs and tests.
