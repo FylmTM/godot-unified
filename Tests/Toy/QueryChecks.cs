@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Unified;
 using static Toy.Program;
 
@@ -6,6 +7,11 @@ namespace Toy;
 internal static partial class QueryChecks {
     private readonly struct Blocked;
     private readonly record struct Poison(int Damage);
+
+    [InlineArray(64)]
+    private struct Bag {
+        private int _first;
+    }
 
     [Filter]
     private ref partial struct Target {
@@ -20,6 +26,7 @@ internal static partial class QueryChecks {
         Lifetimes();
         GrowthAndRestore(0);
         GrowthAndRestore(256);
+        InventoryCopies();
         ReferenceComparison();
     }
 
@@ -196,6 +203,32 @@ internal static partial class QueryChecks {
             visits++;
         }
         Check(visits == 1);
+    }
+
+    private static void InventoryCopies() {
+        using var frame = new Frame();
+        using var copy = new Frame();
+        var players = Enumerable.Range(0, 130).Select(_ => frame.Create()).ToArray();
+        foreach (int count in new[] { 1, 8, 9, 64, 0, 4 }) {
+            foreach (var e in players) {
+                if ((e.Index & 63) >= 64 - count) {
+                    ref var bag = ref frame.GetOrAdd<Bag>(e);
+                    bag[0] = count;
+                    bag[63] = e.Index;
+                } else {
+                    frame.Remove<Bag>(e);
+                }
+            }
+            frame.CopyTo(copy);
+            foreach (var e in players) {
+                Check(copy.Has<Bag>(e) == frame.Has<Bag>(e));
+                if (frame.Has<Bag>(e)) {
+                    frame.Edit<Bag>(e)[63] = -1;
+                    Check(copy.Read<Bag>(e)[0] == count && copy.Read<Bag>(e)[63] == e.Index);
+                }
+            }
+            copy.CopyTo(frame);
+        }
     }
 
     private static void ReferenceComparison() {

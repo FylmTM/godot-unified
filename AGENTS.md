@@ -58,5 +58,10 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   `dotnet run --project Tests/Toy -c Release --no-build` and
   `dotnet format Unified.slnx --no-restore --verify-no-changes`.
   Toy is a headless executable. A failed check exits with an error.
+- Run `dotnet run --project Tests/Benchmarks -c Release --no-build` for the
+  short ECS and session workloads. Only this executable disables JIT tiering.
+  It prints median and p95 batch averages and total current-thread managed
+  allocations during the timed batches. The correction timer excludes the
+  original prediction and input submission. Check normal game builds too.
 - Use Godot 4.8 stable .NET for host checks. Use `--headless --audio-driver Dummy`.
   Check both local and packaged consumption when changing project wiring.

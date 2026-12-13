@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace Unified;
 
 // Each membership word covers one page. Growing the directory leaves existing refs intact.
@@ -58,13 +61,25 @@ internal sealed class Components<T> : Components where T : unmanaged {
     internal override void CopyTo(Frame destination) {
         var target = destination.Pool<T>();
         for (int i = 0; i < Members.Length; i++) {
-            if (Members[i] == 0) {
+            ulong mask = Members[i];
+            if (mask == 0) {
                 continue;
             }
 
             target.Grow(i + 1);
-            target.Members[i] = Members[i];
-            _pages[i]!.CopyTo(target._pages[i] ??= new T[64], 0);
+            target.Members[i] = mask;
+            var source = _pages[i]!;
+            var values = target._pages[i] ??= new T[64];
+            // Avoid copying a whole page of inventories when only a few players have one.
+            if (Unsafe.SizeOf<T>() >= 32 && BitOperations.PopCount(mask) <= 8) {
+                while (mask != 0) {
+                    int slot = BitOperations.TrailingZeroCount(mask);
+                    values[slot] = source[slot];
+                    mask &= mask - 1;
+                }
+            } else {
+                source.AsSpan().CopyTo(values);
+            }
         }
     }
 }

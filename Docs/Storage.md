@@ -4,6 +4,8 @@ The first implementation uses managed pages of 64 values indexed by entity
 slot, allocated on first use. A membership word covers one page. Query
 iteration uses reusable candidate bits in ascending slot order. Copying a
 frame copies occupied pages and keeps the destination's spare capacity.
+For large components on sparsely populated pages the copy visits only
+occupied slots. This reduces copying while retaining the page allocation.
 These are implementation choices. Game authors can add a status effect
 without choosing a storage strategy.
 
@@ -49,8 +51,8 @@ The same index accesses both values. No other entity moves.
 
 This makes iteration order and reference stability easy to explain. A removed
 component, a reused slot or a restored frame can still invalidate a reference.
-Every possible entity reserves room for every component type. A large
-inventory carried by four players can dominate a world full of small objects.
+Even one component on a page reserves room for 64 values. Four players with
+large inventories can occupy four pages if their entity slots are far apart.
 
 ### Sparse sets
 
