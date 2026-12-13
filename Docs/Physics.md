@@ -90,6 +90,12 @@ joint generations, active pair owners and queued exits. Only the live
 world needs workers. Fresh checkpoints are data until a world is requested.
 Treat the format as private to the pinned solver revision and process.
 
+Budget for the retained capacity of each checkpoint. The solver also
+rebuilds internal arrays during restore, including the lists of bodies
+and contacts in each island. A zero managed allocation count can hide
+thousands of native allocations. Measure restores separately from ordinary
+steps and check the whole correction before optimizing either.
+
 The serializer uses private solver APIs, including the keyframe writer
 in [terrain.c](../Native/terrain.c). Immutable terrain is reference counted
 across checkpoints. Saves refer to existing geometry without hashing or

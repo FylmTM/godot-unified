@@ -16,7 +16,18 @@ public partial class Main {
                 throw new InvalidOperationException("Restart did not clear the round.");
             }
             if (benchmark) {
-                Measure();
+                Measure("Early");
+                // Give tiered compilation time to optimize the hot path, then repeat the same round.
+                long start = Stopwatch.GetTimestamp();
+                do {
+                    if (_session.Predicted.Tick >= _rules.Ticks) {
+                        Restart();
+                    }
+                    int tick = _session.Predicted.Tick + 1;
+                    Step(Pulse(tick), Cross(tick));
+                } while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < 400);
+                Restart();
+                Measure("After 400 ms");
             }
             GetTree().Quit();
         } catch (Exception error) {
@@ -58,7 +69,7 @@ public partial class Main {
         GD.Print($"Swarm passed. {count} drones, {team.Total} hits, {actual.Count} volleys, {_session.ReplayedTicks} ticks replayed.");
     }
 
-    private void Measure() {
+    private void Measure(string stage) {
         for (int tick = 1; tick <= 180; tick++) {
             Step(Pulse(tick), Cross(tick));
         }
@@ -75,7 +86,7 @@ public partial class Main {
         }
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
         Array.Sort(samples);
-        GD.Print($"Simulation only, 5 x 60 ticks plus {_session.ReplayedTicks - before} replays. " +
+        GD.Print($"{stage}. Simulation only, 5 x 60 ticks plus {_session.ReplayedTicks - before} replays. " +
             $"Median {samples[2]:F1} us/tick, {allocated} managed bytes on the calling thread.");
     }
 }
