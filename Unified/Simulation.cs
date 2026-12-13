@@ -53,6 +53,7 @@ public readonly struct ReadOnlyFrame {
     public bool Exists(Entity entity) => _frame.Exists(entity);
     public bool Has<T>(Entity entity) where T : unmanaged => _frame.Has<T>(entity);
     public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref _frame.Read<T>(entity);
+    public ref readonly T Singleton<T>() where T : unmanaged => ref _frame.Singleton<T>();
     public bool TryRead<T>(Entity entity, out T value) where T : unmanaged => _frame.TryRead(entity, out value);
     public Query<Entity> Query() => _frame.Query();
 }

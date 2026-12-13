@@ -4,7 +4,7 @@ namespace Deckbuilder;
 
 public partial class Main {
     public override void _Draw() {
-        var state = Encounter.Read(_session.Verified);
+        var state = _session.Verified.Singleton<Encounter>();
         var gold = new Color("ffd889");
         var quiet = new Color("acb8d5");
         var mint = new Color("60e3c4");
@@ -22,7 +22,7 @@ public partial class Main {
 
         Line("EMBERWATCH", 0, 52, 1280, 30, gold);
         bool pending = _waiting > 0;
-        var live = pending ? Encounter.Read(_session.Predicted) : state;
+        var live = pending ? _session.Predicted.Singleton<Encounter>() : state;
         Life("KEEP", 60, live.Keep, Encounter.MaxKeep, mint);
         Life("FROST", 852, live.Frost, Encounter.MaxFrost, coral);
         Line($"ROUND   {state.Round - (state.Finished ? 1 : 0):00}", 440, 104, 400, 21, Colors.White);

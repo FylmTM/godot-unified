@@ -22,7 +22,8 @@ internal static partial class Program {
     }
 
     private static void Main() {
-        Console.WriteLine($"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.RuntimeIdentifier}, batch median and p95 in us/op");
+        string runtime = $"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.RuntimeIdentifier}";
+        Console.WriteLine($"{runtime}, batch median and p95 in us/op");
         foreach (int count in new[] { 2048, 16384 }) {
             Console.WriteLine($"{count} entities");
             Storage(count);

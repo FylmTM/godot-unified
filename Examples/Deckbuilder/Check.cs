@@ -17,7 +17,7 @@ public partial class Main {
     }
 
     private void CheckCommands() {
-        var state = Encounter.Read(_session.Verified);
+        var state = _session.Verified.Singleton<Encounter>();
         var first = state.Resolve(new Play(1, 1), new Play(1, 2));
         if (first.Right != ActionResult.OutOfFocus || state.Right[1] != Card.Forge) {
             throw new InvalidOperationException("P2 must keep the unaffordable card.");
@@ -45,22 +45,22 @@ public partial class Main {
                 Select(right + 2);
             }
             int tick = clean.Verified.Tick + 1;
-            var preview = Encounter.Read(clean.Verified);
+            var preview = clean.Verified.Singleton<Encounter>();
             var outcome = preview.Resolve(_plays[0], _plays[1]);
             clean.Submit(tick, 0, _plays[0]);
             clean.Submit(tick, 1, _plays[1]);
             clean.Advance();
             Resolve();
-            if (tick == 4 && Encounter.Read(_session.Predicted).Keep != 0) {
+            if (tick == 4 && _session.Predicted.Singleton<Encounter>().Keep != 0) {
                 throw new InvalidOperationException("A missing final strike should predict defeat.");
             }
             _Process(1);
-            var state = Encounter.Read(_session.Verified);
+            var state = _session.Verified.Singleton<Encounter>();
             if (state.Keep != preview.Keep || state.Frost != preview.Frost || outcome != actual[^1].Value) {
                 throw new InvalidOperationException($"Preview diverged on round {tick}.");
             }
         }
-        if (Encounter.Read(_session.Verified).Frost != 0 || !actual.SequenceEqual(expected) || _session.ReplayedTicks != 3) {
+        if (_session.Verified.Singleton<Encounter>().Frost != 0 || !actual.SequenceEqual(expected) || _session.ReplayedTicks != 3) {
             throw new InvalidOperationException("The late winning strike failed to correct the encounter.");
         }
     }

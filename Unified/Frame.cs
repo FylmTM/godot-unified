@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Unified;
@@ -141,6 +142,22 @@ public partial class Frame {
     }
 
     public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Edit<T>(entity);
+
+    /// <summary>Resolve the only component of this type. Missing or duplicate instances are game setup errors.</summary>
+    public ref T Singleton<T>() where T : unmanaged {
+        ThrowIfDisposed();
+        var pool = Find<T>();
+        var words = (pool?.Members).AsSpan();
+        int page = words.IndexOfAnyExcept(0UL);
+        if (page < 0) {
+            throw new InvalidOperationException($"Expected one {typeof(T).Name}, found none.");
+        }
+        ulong mask = words[page];
+        if (!BitOperations.IsPow2(mask) || words[(page + 1)..].ContainsAnyExcept(0UL)) {
+            throw new InvalidOperationException($"Expected one {typeof(T).Name}, found multiple.");
+        }
+        return ref pool!.At((page << 6) + BitOperations.TrailingZeroCount(mask));
+    }
 
     public bool TryRead<T>(Entity entity, out T value) where T : unmanaged {
         if (Exists(entity) && Find<T>() is { } pool && pool.Contains(entity.Index)) {

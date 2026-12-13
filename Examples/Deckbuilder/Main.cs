@@ -72,7 +72,7 @@ public partial class Main : Control {
         }
         ref var choice = ref _plays[index / 3];
         int slot = index % 3 + 1;
-        choice = choice.Slot == slot ? default : new Play(Encounter.Read(_session.Verified).Round, slot);
+        choice = choice.Slot == slot ? default : new Play(_session.Verified.Singleton<Encounter>().Round, slot);
         ShowTurn();
     }
 
@@ -108,7 +108,7 @@ public partial class Main : Control {
     }
 
     private void ShowTurn() {
-        var state = Encounter.Read(_session.Verified);
+        var state = _session.Verified.Singleton<Encounter>();
         bool pending = _waiting > 0;
         _resolve.Disabled = pending || state.Finished;
         _delay.Disabled = pending;

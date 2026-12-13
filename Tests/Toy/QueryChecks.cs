@@ -27,6 +27,7 @@ internal static partial class QueryChecks {
         GrowthAndRestore(0);
         GrowthAndRestore(256);
         InventoryCopies();
+        Singletons();
         ReferenceComparison();
     }
 
@@ -203,6 +204,28 @@ internal static partial class QueryChecks {
             visits++;
         }
         Check(visits == 1);
+    }
+
+    private static void Singletons() {
+        using var frame = new Frame();
+        using var copy = new Frame();
+        Throws<InvalidOperationException>(() => frame.Singleton<Score>());
+        var entities = Enumerable.Range(0, 130).Select(_ => frame.Create()).ToArray();
+        var last = entities[^1];
+        frame.Add(last, new Score(41));
+        frame.Singleton<Score>().Points++;
+        frame.CopyTo(copy);
+        foreach (var other in new[] { entities[0], entities[^2] }) {
+            frame.Add<Score>(other);
+            Throws<InvalidOperationException>(() => frame.Singleton<Score>());
+            frame.Remove<Score>(other);
+        }
+        frame.Destroy(last);
+        Throws<InvalidOperationException>(() => frame.Singleton<Score>());
+        copy.CopyTo(frame);
+        Check(frame.Singleton<Score>().Points == 42);
+        frame.Dispose();
+        Throws<ObjectDisposedException>(() => frame.Singleton<Score>());
     }
 
     private static void InventoryCopies() {

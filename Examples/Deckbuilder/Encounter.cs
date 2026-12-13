@@ -108,18 +108,9 @@ internal struct Encounter {
     }
 
     private static void Update(Frame<Play, Outcome> frame) {
-        foreach (var entity in frame.Query().With<Encounter>()) {
-            ref var state = ref frame.Edit<Encounter>(entity);
-            if (!state.Finished) {
-                frame.Emit(state.Resolve(frame.Input(0), frame.Input(1)));
-            }
+        ref var state = ref frame.Singleton<Encounter>();
+        if (!state.Finished) {
+            frame.Emit(state.Resolve(frame.Input(0), frame.Input(1)));
         }
-    }
-
-    public static Encounter Read(ReadOnlyFrame frame) {
-        foreach (var entity in frame.Query().With<Encounter>()) {
-            return frame.Read<Encounter>(entity);
-        }
-        throw new InvalidOperationException("No encounter in this frame.");
     }
 }
