@@ -5,6 +5,18 @@ and a game that awards a shard to the wrong player. The [test](../Tests/Toy/Prog
 only supplies the late input. The [session](../Packages/Unified/Source/Session.cs) restores
 the preceding state, replays the affected ticks and corrects the winner.
 
+## Ownership
+
+Unified is a deterministic simulation library. Gameplay uses entities and
+components through the frame. Supporting a standalone ECS is outside the
+design goals.
+
+The host drives the session. In [Minimal](../Examples/Minimal/View/Main.cs),
+`Step` submits input and advances the session. `Present` reads the result.
+An entity view or HUD needs only the current read-only frame or values
+copied from it. Keep values such as a displayed pose between render updates
+and reacquire the frame when reading simulation state again.
+
 ## Driving a session
 
 1. Construct `Session<TInput, TEvent>` with a fixed player count and two game
