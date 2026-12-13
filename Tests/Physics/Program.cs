@@ -7,6 +7,7 @@ namespace PhysicsTests;
 internal static class Program {
     private static void Main(string[] args) {
         SessionCorrection();
+        MixedReplay.Run();
         SpatialQueries();
         PlaneMotion();
         BodyLifecycle();

@@ -106,6 +106,13 @@ re-grab, slot reuse, sleeping bodies, terrain replacement, fresh worlds,
 in-place restoration and corrected presentation events. Include a matching
 uninterrupted run with each new rollback case.
 
+[Mixed replay](../Tests/Physics/MixedReplay.cs) compares each verified tick
+of a delayed four-worker game against an on-time one-worker game. Compare
+the printed digest across builds of the same revision. It uses explicit
+float bits, entity identities and ordered events. A match covers this
+workload only. A compiler can replay its own results exactly and still
+disagree with another build, so check both local replay and the digest.
+
 ### Pending exits across a save
 
 Test a body overlapping a trigger. Repeat with two bodies in physical
@@ -144,7 +151,6 @@ distance, entity and collider key while visiting all ties. Returning the
 first hit or clipping off equal hits can change the winner. Compare stable
 asset IDs and logical results across worlds. Local catalog indices and
 addresses may differ.
-
 
 ### Future interaction tests
 
