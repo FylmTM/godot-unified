@@ -164,7 +164,11 @@ public partial class Frame {
             return;
         }
 
-        destination.Reserve(_next);
+        // A growing match revisits each history slot with a slightly larger world.
+        // Reserving exactly _next on every visit would reallocate three arrays per tick.
+        if (_next > destination._generations.Length) {
+            destination.Reserve(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
+        }
         destination.Tick = Tick;
         destination._next = _next;
         destination._freeCount = _freeCount;

@@ -28,6 +28,17 @@ internal static partial class Program {
             Storage(count);
             Simulation(count);
         }
+        Console.WriteLine("Growing history");
+        Measure("4096 ticks, one spawn each", 1, Grow);
+    }
+
+    private static void Grow() {
+        using var session = new Session<int, int>(1, _ => { }, f => f.Add(f.Create(), f.Tick));
+        for (int tick = 1; tick <= 4096; tick++) {
+            session.Submit(tick, 0, tick);
+            Require(session.Advance());
+        }
+        Require(session.Verified.Count == 4096 && session.Verified.Read<int>(new Entity(4095, 1)) == 4096);
     }
 
     private static void Spawn(Frame frame, int count) {
