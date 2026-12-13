@@ -1,6 +1,6 @@
 using System.Numerics;
 using Unified;
-using static PhysicsTests.Program;
+using static Unified.Tests.Assertions;
 
 namespace PhysicsTests;
 

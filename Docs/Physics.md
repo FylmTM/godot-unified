@@ -106,10 +106,11 @@ are the tradeoffs.
 
 ## Regression cases
 
-The [physics checks](../Tests/Physics/Program.cs) exercise grab, release and
-re-grab, slot reuse, sleeping bodies, terrain replacement, fresh worlds,
-in-place restoration and corrected presentation events. Include a matching
-uninterrupted run with each new rollback case.
+Start with the [gate correction](../Tests/Physics/Program.cs). The other
+checks cover [body and contact lifetimes](../Tests/Physics/BodyChecks.cs),
+[grabs and releases](../Tests/Physics/JointChecks.cs) and
+[queries and terrain replacement](../Tests/Physics/SpatialChecks.cs).
+Include a matching uninterrupted run with each new rollback case.
 
 [Mixed replay](../Tests/Physics/MixedReplay.cs) compares each verified tick
 of a delayed four-worker game against an on-time one-worker game. Compare

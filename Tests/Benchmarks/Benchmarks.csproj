@@ -9,5 +9,8 @@
     <!-- Keep short runs from switching JIT tiers halfway through a sample. -->
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assertions.cs" />
+  </ItemGroup>
   <Import Project="../../Unified.props" />
 </Project>

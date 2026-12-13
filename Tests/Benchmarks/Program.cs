@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using static Unified.Tests.Assertions;
 
 namespace Benchmarks;
 
@@ -8,7 +8,7 @@ internal static partial class Program {
     private const int Warmup = 12;
     private const int Samples = 41;
 
-    private static void Main() {
+    private static int Main() => RunChecks(() => {
         string runtime = $"{RuntimeInformation.FrameworkDescription} {RuntimeInformation.RuntimeIdentifier}";
         Console.WriteLine($"{runtime}, {Warmup} warmup + {Samples} timed batches, median and p95 in us/op");
         foreach (int count in new[] { 2048, 16384 }) {
@@ -23,7 +23,7 @@ internal static partial class Program {
         Events(speculative: true);
         Console.WriteLine("Growing history");
         Measure("4096 ticks, one spawn each", 1, Grow);
-    }
+    });
 
     private static int Measure(string label, int batch, Action run, Action? prepare = null) {
         Span<double> elapsed = stackalloc double[Samples];
@@ -46,11 +46,5 @@ internal static partial class Program {
         int p95 = (int)Math.Ceiling(Samples * 0.95) - 1;
         Console.WriteLine($"  {label,-30} {elapsed[Samples / 2],9:F2} {elapsed[p95],9:F2}    {bytes,10:F2} B/op  {allocated} B total");
         return (Warmup + elapsed.Length) * batch;
-    }
-
-    private static void Require(bool condition, [CallerArgumentExpression(nameof(condition))] string? check = null) {
-        if (!condition) {
-            throw new InvalidOperationException($"Benchmark check failed for {check}.");
-        }
     }
 }

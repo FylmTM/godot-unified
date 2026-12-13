@@ -8,5 +8,8 @@
     <IsPackable>false</IsPackable>
     <UnifiedPhysics>true</UnifiedPhysics>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assertions.cs" />
+  </ItemGroup>
   <Import Project="../../Unified.props" />
 </Project>

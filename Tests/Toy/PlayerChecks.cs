@@ -1,5 +1,5 @@
 using Unified;
-using static Toy.Program;
+using static Unified.Tests.Assertions;
 
 namespace Toy;
 

@@ -1,13 +1,11 @@
 using System.Runtime.CompilerServices;
 using Unified;
-using static Toy.Program;
+using static Unified.Tests.Assertions;
 
 namespace Toy;
 
 internal static class SessionChecks {
     public static void Run() {
-        OwnershipChecks.Run();
-        PlayerChecks.Run();
         CompoundInput();
         WindowAndDuplicates();
         EventChanges();

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Unified;
+using static Unified.Tests.Assertions;
 
 namespace Benchmarks;
 
@@ -58,7 +59,7 @@ internal static partial class Program {
                 hits++;
             }
         });
-        Require(hits == rare * (count / 64));
+        Check(hits == rare * (count / 64));
         Measure("remove + add 1 in 64", batch * 4, () => {
             foreach (var e in frame.Query().With<Frozen>()) {
                 frame.Remove<Frozen>(e);
@@ -73,15 +74,15 @@ internal static partial class Program {
         Measure("save with sparse 256 B bags", batch, () => frame.CopyTo(copy));
         Verify(copy, count, named + ids);
         foreach (var e in frame.Query().With<Frozen>()) {
-            Require(copy.Read<Bag>(e)[63] == e.Index + 1);
+            Check(copy.Read<Bag>(e)[63] == e.Index + 1);
         }
     }
 
     private static void Verify(Frame frame, int count, int moves) {
-        Require(frame.Count == count);
+        Check(frame.Count == count);
         foreach (var e in frame.Query()) {
             int steps = e.Index % 64 == 0 ? 0 : moves;
-            Require(frame.Read<Position>(e) == new Position(e.Index + (e.Index % 5 + 1) * steps, steps * 2));
+            Check(frame.Read<Position>(e) == new Position(e.Index + (e.Index % 5 + 1) * steps, steps * 2));
         }
     }
 }

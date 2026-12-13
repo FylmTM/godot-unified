@@ -1,30 +1,18 @@
-using System.Runtime.CompilerServices;
 using Unified;
+using static Unified.Tests.Assertions;
 
 namespace Toy;
 
 internal static class Program {
-    private static void Main() {
+    private static int Main() => RunChecks(() => {
         Correction();
+        ComponentChecks.Run();
         QueryChecks.Run();
+        OwnershipChecks.Run();
+        PlayerChecks.Run();
         SessionChecks.Run();
         Console.WriteLine("Toy passed. Corrected pickups, ordered events, queries, storage and frame copies agree.");
-    }
-
-    internal static void Check(bool condition, [CallerArgumentExpression(nameof(condition))] string? expression = null) {
-        if (!condition) {
-            throw new InvalidOperationException($"Failed: {expression}");
-        }
-    }
-
-    internal static void Throws<T>(Action action) where T : Exception {
-        try {
-            action();
-        } catch (T) {
-            return;
-        }
-        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
-    }
+    });
 
     private static void Correction() {
         using var clean = ShardRace.Start();
