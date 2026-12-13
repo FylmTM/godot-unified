@@ -92,6 +92,25 @@ package privately. Pinning the compiler API keeps the generator compatible
 with compiler hosts without depending on the SDK installation layout. Its compiler
 and support packages are build inputs and stay out of the game's output.
 
+### Export checks
+
+Keep a [solution](../Examples/Minimal/Minimal.slnx) next to the Godot
+project with the same base name as its C# assembly. Godot 4.8 uses it to
+find the managed project during export. A direct `dotnet build` can pass
+without it. The exporter can even write an executable and return zero
+after a managed build error.
+
+When building a solution, include locally referenced projects in it.
+Otherwise MSBuild can silently build dependencies in Debug during an
+`ExportRelease` build. If the checkout is optional, build the host
+`.csproj` directly for performance tests and check the dependency paths.
+
+Use the matching .NET export templates and a preset for the target.
+Check the export log for errors, then run the exported game with
+`--headless --audio-driver Dummy -- --check` and check its success message.
+For a physics game, also verify the native library and license in the
+exported files.
+
 ## Assets and levels
 
 Typed assets hold configuration shared across frames. Gameplay refers to an

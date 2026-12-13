@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="ExportDebug" />
+    <BuildType Name="ExportRelease" />
+  </Configurations>
+  <Project Path="Minimal.csproj" />
+  <Project Path="../../Unified/Unified.csproj" />
+  <Project Path="../../Unified.Generators/Unified.Generators.csproj" />
+</Solution>
