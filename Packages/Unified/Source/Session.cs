@@ -211,10 +211,13 @@ public sealed class Session<TInput, TEvent> : IDisposable
     }
 
     private void ResolveInputs(Checkpoint previous, Checkpoint next) {
+        // Stage changes in the unpublished checkpoint. A predictor can fail or inspect
+        // the previous tick, which must keep its original occupants until this step starts.
+        var roster = next.State.Roster;
         for (int slot = 0; slot < SlotCount; slot++) {
             if (next.Received[slot]) {
                 if (next.Owners != null) {
-                    _live.Roster[slot] = next.Owners[slot];
+                    roster[slot] = next.Owners[slot];
                 }
                 continue;
             }
@@ -222,24 +225,28 @@ public sealed class Session<TInput, TEvent> : IDisposable
                 var member = previous.State.Roster[slot];
                 // A confirmed move to another slot overrides a prediction in this one.
                 if (member == default || (next.Known > 0 && next.Owners.AsSpan().Contains(member))) {
-                    _live.Roster[slot] = default;
+                    roster[slot] = default;
                     next.Inputs[slot] = default;
                     continue;
                 }
+                roster[slot] = member;
             }
             var last = previous.Inputs[slot];
             next.Inputs[slot] = _predict == null ? last : _predict(last);
+        }
+        if (next.Owners != null) {
+            roster.AsSpan().CopyTo(_live.Roster);
         }
     }
 
     private void Step() {
         var next = At(checked(_live.Tick + 1));
+        next.State.InvalidateBorrows();
         ResolveInputs(At(_live.Tick), next);
 
         (_previous, next.Events) = (next.Events, _previous);
         next.Events.Clear();
         _live.Step(_update, next.Inputs, next.Events);
-        next.State.InvalidateBorrows();
         _live.CopyTo(next.State);
 
         // Confirmations read the checkpoint directly. Only speculative listeners need a diff.

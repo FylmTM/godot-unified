@@ -12,6 +12,7 @@ internal static class PlayerChecks {
         ValidateAssignments();
         CorrectOwner();
         MoveBeforeVacancy();
+        InterruptedPrediction();
         foreach (int window in new[] { 1, 2, 8 }) {
             ShuffledInputs(window);
         }
@@ -133,6 +134,23 @@ internal static class PlayerChecks {
         session.Submit(2, 0, default, 0);
         session.Reconcile();
         Check(session.Verified.Tick == 2 && session.ReplayedTicks == 0);
+    }
+
+    private static void InterruptedPrediction() {
+        // Predicting slot 1 fails after a replacement was submitted for slot 0.
+        // No update ran, so the session must not expose the new owner at tick zero.
+        using var session = new Session<int, int>(
+            [Alice, Bob],
+            _ => { },
+            _ => throw new InvalidOperationException("The update should not have started."),
+            predict: _ => throw new OperationCanceledException()
+        );
+        session.Submit(1, 0, new PlayerRef(99), 4);
+        Throws<OperationCanceledException>(() => session.Advance());
+        var predicted = session.Predicted;
+        Check(predicted.Tick == 0 && predicted.PlayerAt(0) == Alice && predicted.PlayerAt(1) == Bob);
+        Check(session.Verified.Tick == 0 && session.Verified.PlayerAt(0) == Alice);
+        Throws<InvalidOperationException>(session.Reconcile);
     }
 
     private readonly record struct Assignment(int Tick, int Slot, PlayerRef Member, int Input);
