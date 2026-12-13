@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Unified;
 using static Toy.Program;
 
@@ -5,6 +6,7 @@ namespace Toy;
 
 internal static class SessionChecks {
     public static void Run() {
+        CompoundInput();
         WindowAndDuplicates();
         EventChanges();
         Extensions();
@@ -12,6 +14,37 @@ internal static class SessionChecks {
         foreach (int window in new[] { 1, 2, 8, 24 }) {
             DelayedInputs(window);
         }
+    }
+
+    [InlineArray(2)]
+    private struct Slots {
+        private int _first;
+    }
+
+    private readonly record struct ArrayCommand(Slots Cards);
+    private readonly record struct Play(int First, int Second);
+
+    private static void CompoundInput() {
+        bool initialized = false;
+        Throws<InvalidOperationException>(() => new Session<ArrayCommand, int>(1, _ => initialized = true, _ => { }));
+        Throws<InvalidOperationException>(() => new Session<int, ArrayCommand>(1, _ => initialized = true, _ => { }));
+        Check(!initialized);
+
+        using var session = new Session<Play, int>(
+            1,
+            _ => { },
+            f => {
+                f.Emit(f.Input(0).First);
+                f.Emit(f.Input(0).Second);
+            }
+        );
+        var confirmed = new List<int>();
+        session.Confirmed += notice => confirmed.Add(notice.Value);
+        session.Submit(1, 0, new Play(2, 3));
+        Check(session.Advance() && session.Advance());
+        session.Submit(2, 0, new Play(2, 4));
+        session.Reconcile();
+        Check(session.ReplayedTicks == 1 && confirmed.SequenceEqual([2, 3, 2, 4]));
     }
 
     private static void WindowAndDuplicates() {

@@ -42,6 +42,8 @@ public sealed class Session<TInput, TEvent> : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(predictionWindow);
         ArgumentNullException.ThrowIfNull(initialize);
         ArgumentNullException.ThrowIfNull(update);
+        ValidateEquality<TInput>();
+        ValidateEquality<TEvent>();
         _live = new Frame<TInput, TEvent>(playerCount);
         _update = update;
         _predict = predict;
@@ -69,6 +71,20 @@ public sealed class Session<TInput, TEvent> : IDisposable
     public event Action<TickEvent<TEvent>>? Emitted;
     public event Action<TickEvent<TEvent>>? Retracted;
     public event Action<TickEvent<TEvent>>? Confirmed;
+
+    // A fully local game can run without ever comparing two predictions.
+    private static void ValidateEquality<T>() where T : unmanaged, IEquatable<T> {
+        try {
+            if (!default(T).Equals(default(T))) {
+                throw new InvalidOperationException($"The default value of {typeof(T)} must compare equal to itself.");
+            }
+        } catch (NotSupportedException error) {
+            throw new InvalidOperationException(
+                $"Rollback requires value equality for {typeof(T)}. Use named fields or implement equality for inline arrays.",
+                error
+            );
+        }
+    }
 
     private Slot At(int tick) => _history[tick % _history.Length];
 

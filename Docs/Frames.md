@@ -37,6 +37,14 @@ compare equal must have identical gameplay effects. Use integer ticks for
 timers. Validate ranges and contested actions in the update, including on
 replay. A player can request a dash even when it is on cooldown.
 
+The session checks that default inputs and events compare equal to themselves
+before initialization. This catches records containing inline arrays without
+custom equality. For two plays in a tick, try
+`readonly record struct Play(int First, int Second)` and resolve them in order.
+Inline arrays are fine for ordinary components. Prefer quantized integer axes
+for inputs. Float equality treats positive and negative zero as equal even
+when a gameplay calculation could distinguish them.
+
 The default predictor repeats the last value, starting from `default`.
 For a mix of continuous and edge-triggered actions, explicitly clear the
 one-shot fields. For example, `predict: last => new Input(last.Move)`
@@ -45,8 +53,7 @@ keeps moving without repeating Dash. A turn-based game can predict
 a play names a round and a hand slot. A stale selection cannot spend a
 newly drawn card. Players share a pool of focus, so gameplay defines which
 player gets first pick. Preview runs the same rule on a copy of the encounter.
-A separate command queue remains
-open until a game needs independent delivery or multiple actions per tick.
+Consider a separate command queue if actions need independent delivery.
 
 ## Events
 
