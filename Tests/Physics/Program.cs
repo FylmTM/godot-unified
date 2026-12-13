@@ -54,6 +54,11 @@ internal static class Program {
     }
 
     private static void WorldLifetime() {
+        PhysicsWorld missing = default;
+        Throws<InvalidOperationException>(() => missing.Step());
+        Throws<InvalidOperationException>(() => missing.Add(default, Body.Sphere(Vector3.Zero, 1)));
+        Throws<ArgumentNullException>(() => PhysicsExtensions.Physics(null!));
+
         Frame saved = null!;
         PhysicsWorld previous = default;
         using var session = new Session<int, int>(

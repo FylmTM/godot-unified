@@ -162,12 +162,15 @@ internal static class StackReplay {
             history[i] = new OwnedFrame();
         }
 
-        void Correct() {
+        long Correct() {
+            long start = Stopwatch.GetTimestamp();
             saved.CopyTo(live);
+            long restore = Stopwatch.GetTimestamp() - start;
             for (int tick = 0; tick < Ticks; tick++) {
                 step(live, tick);
                 live.CopyTo(history[tick]);
             }
+            return restore;
         }
 
         try {
@@ -175,19 +178,26 @@ internal static class StackReplay {
                 Correct();
             }
 
-            var samples = new double[15];
+            const int sampleCount = 15;
+            var totals = new double[sampleCount];
+            var restores = new double[sampleCount];
             long start = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < samples.Length; i++) {
+            for (int i = 0; i < sampleCount; i++) {
+                long restoreTicks = 0;
                 long timer = Stopwatch.GetTimestamp();
                 for (int j = 0; j < passes; j++) {
-                    Correct();
+                    restoreTicks += Correct();
                 }
-                samples[i] = Stopwatch.GetElapsedTime(timer).TotalMicroseconds / passes;
+                totals[i] = Stopwatch.GetElapsedTime(timer).TotalMicroseconds / passes;
+                restores[i] = restoreTicks * 1e6 / Stopwatch.Frequency / passes;
             }
             long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
-            Array.Sort(samples);
-            string allocations = $"{bytes} managed B/{passes * samples.Length} runs";
-            Console.WriteLine($"{scene}, restore + 8 steps + 8 saves, {samples[7]:F1} us median, {allocations}.");
+            Array.Sort(totals);
+            Array.Sort(restores);
+            int middle = sampleCount / 2;
+            string allocations = $"{bytes} managed B/{passes * sampleCount} runs";
+            Console.WriteLine($"{scene}, restore + {Ticks} steps + {Ticks} saves, {totals[middle]:F1} us median, " +
+                $"restore alone {restores[middle]:F1} us median, {allocations}.");
         } finally {
             foreach (var frame in history) {
                 frame.Dispose();

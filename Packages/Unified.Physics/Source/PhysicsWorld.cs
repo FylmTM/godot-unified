@@ -20,6 +20,7 @@ public static class PhysicsExtensions {
     }
 
     public static PhysicsWorld Physics(this Frame frame) {
+        ArgumentNullException.ThrowIfNull(frame);
         frame.RequireWrite();
         return new PhysicsWorld(frame, frame.Extension<PhysicsState>());
     }
@@ -39,6 +40,9 @@ public readonly struct PhysicsWorld {
 
     private PhysicsState State {
         get {
+            if (_frame == null) {
+                throw new InvalidOperationException("Acquire the physics world from the current frame before using it.");
+            }
             _frame.ValidateRevision(_revision);
             return _state;
         }
@@ -72,7 +76,7 @@ public readonly struct PhysicsWorld {
     }
 
     private void ValidateBody(Entity entity, Vector3 position, Quaternion rotation, float friction, float restitution) {
-        if (!_frame.Exists(entity) || Has(entity)) {
+        if (Has(entity) || !_frame.Exists(entity)) {
             throw new InvalidOperationException($"Expected a live entity without a body, got {entity}.");
         }
         Validate(position);
