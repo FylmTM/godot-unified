@@ -19,6 +19,13 @@ and starting a headless test of the same feature. Check what the author
 must configure, how a renamed node fails and how long a small edit takes
 to compile. Compare any proposed generator with ordinary Godot C# code.
 
+Test a single library package in both a console game and a Godot game.
+Build any generator against the oldest supported compiler and check that
+newer SDKs can load it. Keep inspector exports in handwritten C# for now.
+In a build test, a property generated from a game type compiled but was
+missing from Godot's property and serialization metadata. Check that the
+editor can save and reload an exported value before relying on it.
+
 ## Assets and levels
 
 Typed assets hold configuration shared across frames. Gameplay refers to an

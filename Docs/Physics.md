@@ -68,3 +68,10 @@ and clear stale output buffers on restore. Check which entity owned each
 shape even if a slot has since been reused. Compare ordered payloads with
 an uninterrupted run. A matching pose and velocity checksum can miss both
 errors. Test restoring in place separately from loading a fresh world.
+
+**Destroy the visitor as well as testing trigger destruction.** An exit
+may first be discovered on the next step from the previous overlap, even
+when no exit was queued at save time. Reuse the visitor's slot immediately.
+The exit must identify the old visitor and the enter must identify the new
+one. Keep the old shape's owner and generation available through event
+delivery and restore that mapping along with the solver state.
