@@ -64,4 +64,6 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   allocations during the timed batches. The correction timer excludes the
   original prediction and input submission. Check normal game builds too.
 - Use Godot 4.8 stable .NET for host checks. Use `--headless --audio-driver Dummy`.
+  Build `dotnet build Examples/Minimal -warnaserror` and run the Godot console
+  executable with `--headless --audio-driver Dummy --path Examples/Minimal -- --check`.
   Check both local and packaged consumption when changing project wiring.

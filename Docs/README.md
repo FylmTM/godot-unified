@@ -19,6 +19,14 @@ verifies the winner. The test drives it directly without a transport.
 See [local development](Authoring.md#developing-a-game-alongside-unified)
 to build a separate game against a checkout.
 
+## Playing in Godot
+
+Build `dotnet build Examples/Minimal` and run the project with Godot 4.8
+stable .NET. Move with WASD and the arrow keys. Press R to restart.
+First to five shards wins. Both players are local. The [host](../Examples/Minimal/Main.cs)
+delays the second player's inputs by six ticks to demonstrate prediction.
+Movement follows predicted state. The reward and HUD wait for confirmation.
+
 ## Priorities
 
 1. Make writing, changing, testing and debugging gameplay simple for a solo
@@ -42,14 +50,14 @@ its tests independently of any external game.
 | Project | What it should demonstrate or test |
 |---|---|
 | `Tests/Toy` | Fast headless checks of gameplay, commands, events, rollback and replay |
-| `Examples/Minimal` | A complete small 3D Godot game with input, entity views and multiplayer |
-| `Examples/Deckbuilder` | A UI-driven cooperative card encounter using commands without a physics world |
-| `Examples/Horde` | A 2D crowd game with a repeatable headless performance workload |
+| `Tests/Benchmarks` | Repeatable movement, turnover, checkpoint and correction workloads |
+| `Examples/Minimal` | A small 3D Godot game with two local players and delayed input |
+| `Examples/Deckbuilder` (planned) | A UI-driven cooperative card encounter using commands without a physics world |
+| `Examples/Horde` (planned) | A 2D crowd game with a repeatable headless performance workload |
 | `Tools/Playground` | Selectable physics scenes for testing interactions and corrections |
 
-Keep the examples small, playable and easy to read. Start with Toy and
-add Minimal when connecting Godot. Add the other projects as their
-workloads become useful. Reuse headless test scenarios across games.
+Keep the examples small, playable and easy to read. Add the other projects
+as their workloads become useful. Reuse headless test scenarios across games.
 
 ## Design notes
 
