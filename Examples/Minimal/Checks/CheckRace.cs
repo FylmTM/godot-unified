@@ -28,11 +28,49 @@ public partial class Main {
             if (_session.Predicted.Tick != 0 || _crystal.Position.Z != 0 || _pulse.Visible) {
                 throw new InvalidOperationException("The restart left stale state.");
             }
-            GD.Print("Shard Race passed: late input corrected the winner, verified pickup shown once, restart clean.");
+            CheckFinish(0);
+            StartRace();
+            CheckFinish(1);
+            StartRace();
+            if (!_crystal.Visible || _pulse.Visible || _remote.Count != 0 || _session.Verified.Tick != 0) {
+                throw new InvalidOperationException("Restart after a win left the race in progress.");
+            }
+            GD.Print("Shard Race passed. Corrected pickup, both winners, final score and restart agree.");
             GetTree().Quit();
         } catch (Exception error) {
             GD.PushError(error.ToString());
             GetTree().Quit(1);
+        }
+    }
+
+    private void CheckFinish(int slot) {
+        var owner = _session.Verified.PlayerAt(slot);
+        int pickups = 0;
+        _session.Confirmed += notice => {
+            if (notice.Value.Winner != owner) {
+                throw new InvalidOperationException("The stationary runner won a shard.");
+            }
+            pickups++;
+        };
+
+        // Follow the visible shard until the confirmed win. Bound the run in case the route breaks.
+        for (int tick = 0; tick < 1000 && _crystal.Visible; tick++) {
+            var delta = _crystal.Position - _pilots[slot].Position;
+            var move = new Controls(Math.Sign(delta.X), Math.Sign(delta.Z));
+            Step(slot == 0 ? move : default, slot == 1 ? move : default);
+        }
+
+        int end = _session.Verified.Tick;
+        Step(new Controls(1, 0), new Controls(-1, 0));
+        if (_crystal.Visible || pickups != Game.Target || _session.Verified.Tick != end || _remote.Count != 0) {
+            throw new InvalidOperationException($"P{slot + 1} should finish the race once and stop taking inputs.");
+        }
+        var verified = _session.Verified;
+        foreach (var entity in verified.Query().With<Player>()) {
+            var player = verified.Read<Player>(entity);
+            if (player.Score != (player.Owner == owner ? Game.Target : 0)) {
+                throw new InvalidOperationException("The final scoreboard disagrees with confirmed pickups.");
+            }
         }
     }
 }

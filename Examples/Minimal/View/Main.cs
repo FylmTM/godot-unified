@@ -13,6 +13,7 @@ public partial class Main : Node3D {
     private MeshInstance3D _pulse = null!;
     private Tween? _celebration;
     private Hud _hud = null!;
+    private bool _finished;
 
     public override void _Ready() {
         Arena.Build(this);
@@ -27,6 +28,7 @@ public partial class Main : Node3D {
     }
 
     private void StartRace() {
+        _finished = false;
         _celebration?.Kill();
         _remote.Clear();
         _session?.Dispose();
@@ -55,6 +57,9 @@ public partial class Main : Node3D {
     }
 
     private void Step(Controls first, Controls second) {
+        if (_finished) {
+            return;
+        }
         int tick = _session.Predicted.Tick + 1;
         _session.Submit(tick, 0, first);
         // Only player two travels over the simulated connection. The session predicts missing inputs.
@@ -63,6 +68,11 @@ public partial class Main : Node3D {
             _session.Submit(tick - Delay, 1, _remote.Dequeue());
         }
         _session.Advance();
+        // A predicted win can still be reversed by a late input.
+        if (Game.Finished(_session.Verified)) {
+            _finished = true;
+            _remote.Clear();
+        }
         Present();
     }
 

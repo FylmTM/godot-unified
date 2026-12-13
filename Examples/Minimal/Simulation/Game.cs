@@ -45,6 +45,15 @@ internal static partial class Game {
         frame.Add(shard, Route[0]);
     }
 
+    public static bool Finished(ReadOnlyFrame frame) {
+        foreach (var runner in frame.Query().With<Player>()) {
+            if (frame.Read<Player>(runner).Score == Target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void Update(GameFrame frame) {
         foreach (var shard in frame.Query().With<Shard>()) {
             ref var target = ref frame.Edit<Position>(shard);

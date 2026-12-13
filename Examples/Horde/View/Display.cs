@@ -64,7 +64,7 @@ public partial class Main {
 
         Text("NEON SWARM", 175, 54, 25, Colors.White);
         Text($"Cleared   {score} / {_rules.Goal}", 640, 54, 27, Colors.White);
-        Text($"{remaining / 60f:0.0} s", 1110, 54, 26, quiet);
+        Text($"{(float)remaining / Swarm.TicksPerSecond:0.0} s", 1110, 54, 26, quiet);
         DrawRect(new Rect2(40, 80, 1200, 6), new Color("23304d"));
         DrawRect(new Rect2(40, 80, 1200 * Math.Min(1, (float)score / _rules.Goal), 6), mint);
         Text($"WASD    Pulse    +{_last.PulseHits}", 202, 665, 22, mint);

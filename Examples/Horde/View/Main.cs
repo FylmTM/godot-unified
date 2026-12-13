@@ -59,6 +59,15 @@ public partial class Main : Node2D {
     }
 
     private void Step(Move pulse, Move cross) {
+        if (_session.Predicted.Tick == _rules.Ticks) {
+            // The clock has stopped. Deliver the remaining inputs without predicting another tick.
+            if (_remote.TryDequeue(out var pending)) {
+                _session.Submit(_session.Verified.Tick + 1, 1, pending);
+                _session.Reconcile();
+            }
+            return;
+        }
+
         int tick = _session.Predicted.Tick + 1;
         _session.Submit(tick, 0, pulse);
         _remote.Enqueue(cross);

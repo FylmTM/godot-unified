@@ -12,9 +12,13 @@ internal record struct Team(Point Pulse, Point Cross, int Total);
 internal static partial class Swarm {
     public const int Width = 1200;
     public const int Height = 500;
-    public const int Interval = 30;
+    public const int TicksPerSecond = 60;
+    public const int Interval = TicksPerSecond / 2;
     public const int Radius = 105;
     public const int Beam = 10;
+    private const int CrossMargin = 16;
+    private const int StraightStep = 6;
+    private const int DiagonalStep = 4;
 
     [Filter]
     private ref partial struct Drone {
@@ -49,7 +53,7 @@ internal static partial class Swarm {
     }
 
     private static Point Walk(Point point, Move input, int margin) {
-        int speed = input.X != 0 && input.Y != 0 ? 4 : 6;
+        int speed = input.X != 0 && input.Y != 0 ? DiagonalStep : StraightStep;
         int x = Math.Clamp(point.X + Math.Sign(input.X) * speed, margin, Width - margin);
         int y = Math.Clamp(point.Y + Math.Sign(input.Y) * speed, margin, Height - margin);
         return new Point(x, y);
@@ -62,7 +66,7 @@ internal static partial class Swarm {
         ref var team = ref frame.Singleton<Team>();
         var before = team;
         team.Pulse = Walk(team.Pulse, frame.Input(0), Radius);
-        team.Cross = Walk(team.Cross, frame.Input(1), 16);
+        team.Cross = Walk(team.Cross, frame.Input(1), CrossMargin);
         bool fire = frame.Tick % Interval == 0;
         bool pulseActive = team.Pulse != before.Pulse;
         bool crossActive = team.Cross != before.Cross;

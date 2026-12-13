@@ -37,6 +37,9 @@ public partial class Main {
     }
 
     private void CheckReplay() {
+        if (Engine.PhysicsTicksPerSecond != Swarm.TicksPerSecond) {
+            throw new InvalidOperationException("The host clock and swarm tick rate must agree.");
+        }
         using var clean = Swarm.Start(_rules);
         var expected = new List<TickEvent<Volley>>();
         var actual = new List<TickEvent<Volley>>();
@@ -52,8 +55,17 @@ public partial class Main {
         }
         Present();
         var verified = _session.Verified;
+        if (verified.Tick != _rules.Ticks || _session.Predicted.Tick != verified.Tick || _remote.Count != 0) {
+            throw new InvalidOperationException(
+                $"Round ended at {verified.Tick} verified, {_session.Predicted.Tick} predicted with {_remote.Count} pending inputs."
+            );
+        }
         var team = verified.Singleton<Team>();
-        if (team != clean.Verified.Singleton<Team>() || _session.ReplayedTicks == 0 || !actual.SequenceEqual(expected)) {
+        int volleys = _rules.Ticks / Swarm.Interval;
+        if (actual.Count != volleys || !actual.SequenceEqual(expected) || _last != expected[^1].Value) {
+            throw new InvalidOperationException("The view should receive every volley once, including the final tick.");
+        }
+        if (team != clean.Verified.Singleton<Team>() || _session.ReplayedTicks == 0) {
             throw new InvalidOperationException("The corrected run disagrees with uninterrupted play.");
         }
         int count = 0;

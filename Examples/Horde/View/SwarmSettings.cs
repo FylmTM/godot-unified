@@ -9,9 +9,13 @@ public partial class SwarmSettings : Resource {
     [Export] public int Goal { get; set; }
 
     internal Rules Freeze() {
-        if (DroneCount is < 128 or > 8192 || Seconds is < 10 or > 90 || Goal < 1 || Goal > DroneCount * Seconds * 2) {
-            throw new InvalidOperationException("Check swarm size, duration and goal in Swarm.tres.");
+        if (DroneCount is < 128 or > 8192 || Seconds is < 10 or > 90) {
+            throw new InvalidOperationException("Check swarm size and duration in Swarm.tres.");
         }
-        return new Rules(DroneCount, Seconds * 60, Goal);
+        int ticks = Seconds * Swarm.TicksPerSecond;
+        if (Goal < 1 || Goal > DroneCount * (ticks / Swarm.Interval)) {
+            throw new InvalidOperationException("The goal must be positive and within the available volleys.");
+        }
+        return new Rules(DroneCount, ticks, Goal);
     }
 }
