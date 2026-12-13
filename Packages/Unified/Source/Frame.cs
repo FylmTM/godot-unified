@@ -223,6 +223,8 @@ public abstract partial class Frame {
             }
             Roster.AsSpan().CopyTo(destination.Roster);
         }
+        int oldWords = destination.WordCount;
+        int words = WordCount;
         destination._next = _next;
         destination._freeCount = _freeCount;
         Array.Copy(_generations, destination._generations, _next);
@@ -230,16 +232,18 @@ public abstract partial class Frame {
             destination.EnsureFreeCapacity(_freeCount);
             Array.Copy(_free, destination._free, _freeCount);
         }
-        Array.Clear(destination._alive);
-        Array.Copy(_alive, destination._alive, WordCount);
+        if (oldWords > words) {
+            Array.Clear(destination._alive, words, oldWords - words);
+        }
+        Array.Copy(_alive, destination._alive, words);
 
         foreach (var pool in destination._pools) {
             if (pool != null) {
-                Array.Clear(pool.Members);
+                Array.Clear(pool.Members, 0, Math.Min(oldWords, pool.Members.Length));
             }
         }
         foreach (var pool in _pools) {
-            pool?.CopyTo(destination);
+            pool?.CopyTo(destination, words);
         }
         CopyExtensionsTo(destination);
     }

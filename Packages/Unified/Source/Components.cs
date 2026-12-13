@@ -22,7 +22,7 @@ internal abstract class Components {
         return true;
     }
 
-    internal abstract void CopyTo(Frame destination);
+    internal abstract void CopyTo(Frame destination, int wordCount);
 }
 
 internal sealed class Components<T> : Components where T : unmanaged {
@@ -58,9 +58,10 @@ internal sealed class Components<T> : Components where T : unmanaged {
         return ref component;
     }
 
-    internal override void CopyTo(Frame destination) {
+    internal override void CopyTo(Frame destination, int wordCount) {
         var target = destination.Pool<T>();
-        for (int i = 0; i < Members.Length; i++) {
+        int length = Math.Min(Members.Length, wordCount);
+        for (int i = 0; i < length; i++) {
             ulong mask = Members[i];
             if (mask == 0) {
                 continue;

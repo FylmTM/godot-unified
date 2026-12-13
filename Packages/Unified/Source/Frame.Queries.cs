@@ -65,12 +65,20 @@ public partial class Frame {
             _scratch.Add(new Candidates());
         }
         var cursor = _scratch[_depth];
-        int length = WordCount;
+        // A required component already implies a live entity. Start with its membership
+        // so an empty or short pool does not scan the rest of the world.
+        cursor.Conditions = conditions;
+        var source = _alive;
+        if (conditions is { Exclude: false }) {
+            source = conditions.Pool.Members;
+            conditions = conditions.Previous;
+        }
+        int length = Math.Min(WordCount, source.Length);
         if (cursor.Words.Length < length) {
             Array.Resize(ref cursor.Words, _alive.Length);
         }
         var words = cursor.Words.AsSpan(0, length);
-        _alive.AsSpan(0, length).CopyTo(words);
+        source.AsSpan(0, length).CopyTo(words);
         for (var term = conditions; term != null; term = term.Previous) {
             var members = term.Pool.Members;
             int common = Math.Min(length, members.Length);
@@ -89,7 +97,6 @@ public partial class Frame {
         cursor.Word = 0;
         cursor.Length = length;
         cursor.Version = _compositionVersion;
-        cursor.Conditions = conditions;
         _depth++;
         return cursor;
     }

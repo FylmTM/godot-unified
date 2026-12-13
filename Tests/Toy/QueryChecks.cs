@@ -36,6 +36,7 @@ internal static partial class QueryChecks {
         CorrectedInitialization();
         CorrectedReplacement();
         Membership();
+        SparseMembership();
         EnumBinding();
         Lifetimes();
         GrowthAndRestore(0);
@@ -239,6 +240,45 @@ internal static partial class QueryChecks {
                     }
                 }
                 Check(hits == 1);
+            }
+        }
+    }
+
+    private static void SparseMembership() {
+        using var frame = new OwnedFrame();
+        using var small = new OwnedFrame();
+        small.Reserve<Score>(4096);
+        var first = small.Create();
+        small.Add(first, new Score(10));
+        small.CopyTo(frame);
+
+        var scores = frame.Query().With<Score>();
+        var rare = frame.Query().With<Poison>();
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 1; i < 260; i++) {
+                var entity = frame.Create();
+                Check(!frame.Has<Score>(entity) && !frame.Has<Poison>(entity));
+                if (i == 129) {
+                    frame.Add(entity, new Score(20));
+                    frame.Add(entity, new Poison(1));
+                }
+            }
+
+            int visits = 0;
+            foreach (var runner in scores) {
+                Check(runner == first);
+                visits++;
+                foreach (var target in rare) {
+                    // The initial membership snapshot still contains the target. Recheck it before yielding.
+                    Check(frame.Remove<Score>(target));
+                }
+            }
+            Check(visits == 1);
+            frame.Add(frame.Create(), new Score(30));
+            small.CopyTo(frame);
+            Check(frame.Singleton<Score>().Points == 10);
+            foreach (var _ in rare) {
+                throw new InvalidOperationException("A component survived restoring a smaller checkpoint.");
             }
         }
     }
