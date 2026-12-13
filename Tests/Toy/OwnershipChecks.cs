@@ -53,6 +53,7 @@ internal static class OwnershipChecks {
     }
 
     private static void BorrowedViews() {
+        Throws<InvalidOperationException>(() => _ = default(ReadOnlyFrame).Tick);
         using var game = new Session<int, int>(
             1,
             frame => frame.Add<Score>(frame.Create()),
@@ -66,6 +67,10 @@ internal static class OwnershipChecks {
         var query = initial.Query().With<Score>();
         game.Submit(1, 0, 5);
         Check(game.Advance());
+
+        // A retired checkpoint cannot lend a new iterator, even before its next write.
+        Throws<InvalidOperationException>(() => initial.Query().GetEnumerator());
+        Throws<InvalidOperationException>(() => query.GetEnumerator());
         Check(game.Advance());
 
         // Tick two's prediction reused the checkpoint for verified tick zero.

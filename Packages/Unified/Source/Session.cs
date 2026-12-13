@@ -15,6 +15,8 @@ public sealed class Session<TInput, TEvent> : IDisposable
         internal int Known;
 
         internal void Retire() {
+            // A saved view must not start a query while this checkpoint waits for reuse.
+            State.InvalidateBorrows();
             Known = 0;
             Array.Clear(Received);
             if (Owners != null) {

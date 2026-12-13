@@ -66,6 +66,9 @@ public readonly struct ReadOnlyFrame {
 
     private Frame Source {
         get {
+            if (_frame == null) {
+                throw new InvalidOperationException("Acquire a predicted or verified frame from a session before reading it.");
+            }
             _frame.ValidateRevision(_revision);
             return _frame;
         }

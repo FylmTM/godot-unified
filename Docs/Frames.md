@@ -43,8 +43,8 @@ and reacquire the frame when reading simulation state again.
 4. Read `Predicted` for responsive movement and `Verified` for a reward.
    Both are borrowed views. Finish queries and release component references
    before advancing, reconciling or disposing. Reacquire views afterwards.
-   A view or query throws when its backing state is overwritten, including
-   a correction that lands on the same tick.
+   A verified view expires when verification moves past its tick. A predicted
+   view expires on the next step or replay, even if the tick stays the same.
    A corrected prediction can reuse an entity ID for a different object.
 5. Dispose the session when the game ends. Drive it from one thread. Do
    not reenter it from callbacks. A failed update or event handler stops
