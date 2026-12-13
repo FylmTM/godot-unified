@@ -41,7 +41,11 @@ The default predictor repeats the last value, starting from `default`.
 For a mix of continuous and edge-triggered actions, explicitly clear the
 one-shot fields. For example, `predict: last => new Input(last.Move)`
 keeps moving without repeating Dash. A turn-based game can predict
-`default` for every missing command. A separate command queue remains
+`default` for every missing command. In the [card encounter](../Examples/Deckbuilder/Encounter.cs)
+a play names a round and a hand slot. A stale selection cannot spend a
+newly drawn card. Players share a pool of focus, so gameplay defines which
+player gets first pick. Preview runs the same rule on a copy of the encounter.
+A separate command queue remains
 open until a game needs independent delivery or multiple actions per tick.
 
 ## Events
@@ -84,8 +88,11 @@ so the same read-only API works with either checkpoint or live state.
 
 ## Questions to validate in games
 
-- Measure the cost of retaining every checkpoint against replay from a
-  single verified tick at realistic input arrival rates.
+- Keep the checkpoint ring while predictions usually match. A headless
+  comparison with an independently stepped verified world favored the ring
+  when movement changed every ten ticks. With an eight-tick delay and a
+  change every tick, repeatedly saving all the replays cost more than
+  stepping the second world. Recheck with actual game inputs and memory.
 - Test cross-platform arithmetic and physics separately from local replay.
 - Add access to arbitrary history or speculative forks only for a concrete
   need. A card preview can often share a damage calculation with gameplay.

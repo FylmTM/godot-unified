@@ -31,6 +31,11 @@ Build `dotnet build Tools/Playground` to try [physics](Physics.md).
 Select the stack or gates with 1 or 2. Space launches the ball, L toggles
 eight ticks of input delay, P pauses, period steps and R restarts.
 
+Build `dotnet build Examples/Deckbuilder` to play one cooperative card
+encounter. Choose cards with A/S/D and J/K/L or click them. Select again
+to pass. Enter resolves a round. Delay P2 to see the predicted outcome
+before the second player's card arrives. R restarts.
+
 ## Priorities
 
 1. Make writing, changing, testing and debugging gameplay simple for a solo
@@ -57,7 +62,7 @@ its tests independently of any external game.
 | `Tests/Benchmarks` | Repeatable movement, turnover, checkpoint and correction workloads |
 | `Tests/Physics` | Contacts, triggers, spatial queries, grips, terrain, parallel execution and replay |
 | `Examples/Minimal` | A small 3D Godot game with two local players and delayed input |
-| `Examples/Deckbuilder` (planned) | A UI-driven cooperative card encounter using commands without a physics world |
+| `Examples/Deckbuilder` | A UI-driven cooperative card encounter using commands without a physics world |
 | `Examples/Horde` (planned) | A 2D crowd game with a repeatable headless performance workload |
 | `Tools/Playground` | Two physics scenes with delayed input, pause and single stepping |
 
