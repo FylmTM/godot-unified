@@ -5,19 +5,23 @@ public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where
     private TInput[]? _inputs;
     private List<TEvent>? _events;
 
-    internal Frame(int playerCount) {
-        PlayerCount = playerCount;
+    internal Frame(PlayerRef[] players) => Roster = players;
+
+    public ref readonly TInput Input(PlayerRef player) {
+        int slot = SlotOf(player);
+        if (slot < 0) {
+            throw new InvalidOperationException($"Player {player.Id} is absent at tick {Tick}.");
+        }
+        return ref Input(slot);
     }
 
-    public int PlayerCount { get; }
-
-    public ref readonly TInput Input(int player) {
+    public ref readonly TInput Input(int slot) {
         if (_inputs == null) {
             throw new InvalidOperationException("Inputs are available only during an update.");
         }
-        ArgumentOutOfRangeException.ThrowIfNegative(player);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(player, PlayerCount);
-        return ref _inputs[player];
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, SlotCount);
+        return ref _inputs[slot];
     }
 
     public void Emit(TEvent value) {
@@ -69,6 +73,9 @@ public readonly struct ReadOnlyFrame {
 
     public int Tick => Source.Tick;
     public int Count => Source.Count;
+    public int SlotCount => Source.SlotCount;
+    public PlayerRef PlayerAt(int slot) => Source.PlayerAt(slot);
+    public int SlotOf(PlayerRef player) => Source.SlotOf(player);
     public bool Exists(Entity entity) => Source.Exists(entity);
     public bool Has<T>(Entity entity) where T : unmanaged => Source.Has<T>(entity);
     public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Source.Read<T>(entity);

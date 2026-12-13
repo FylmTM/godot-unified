@@ -1,20 +1,25 @@
 namespace Unified;
 
-/// <summary>Runs a fixed group of players. The host supplies authoritative input and drives time.</summary>
+/// <summary>The host supplies authoritative inputs and drives a fixed number of input slots.</summary>
 public sealed class Session<TInput, TEvent> : IDisposable
     where TInput : unmanaged, IEquatable<TInput>
     where TEvent : unmanaged, IEquatable<TEvent> {
 
-    private sealed class Slot(int players) {
-        internal readonly OwnedFrame State = new();
-        internal readonly TInput[] Inputs = new TInput[players];
-        internal readonly bool[] Received = new bool[players];
+    private sealed class Checkpoint(PlayerRef[] roster, bool fixedPlayers) {
+        internal readonly OwnedFrame State = new() { Roster = fixedPlayers ? roster : new PlayerRef[roster.Length] };
+        internal readonly TInput[] Inputs = new TInput[roster.Length];
+        internal readonly bool[] Received = new bool[roster.Length];
+        // A late submission must not change a published frame until replay.
+        internal readonly PlayerRef[]? Owners = fixedPlayers ? null : new PlayerRef[roster.Length];
         internal List<TEvent> Events = [];
         internal int Known;
 
         internal void Retire() {
             Known = 0;
             Array.Clear(Received);
+            if (Owners != null) {
+                Array.Clear(Owners);
+            }
             Events.Clear();
         }
     }
@@ -22,7 +27,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
     private readonly Frame<TInput, TEvent> _live;
     private readonly Action<Frame<TInput, TEvent>> _update;
     private readonly Func<TInput, TInput>? _predict;
-    private readonly Slot[] _history;
+    private readonly Checkpoint[] _history;
     private List<TEvent> _previous = [];
     private readonly List<(bool Retract, TickEvent<TEvent> Notice)> _changes = [];
     private int _verified;
@@ -37,20 +42,37 @@ public sealed class Session<TInput, TEvent> : IDisposable
         Action<Frame<TInput, TEvent>> update,
         int predictionWindow = 8,
         Func<TInput, TInput>? predict = null
+    ) : this(PlayerRef.FixedRoster(playerCount), true, initialize, update, predictionWindow, predict) { }
+
+    /// <summary>Use host-assigned members for a changing roster. Each entry represents one input slot.</summary>
+    public Session(
+        ReadOnlySpan<PlayerRef> initialPlayers,
+        Action<Frame<TInput, TEvent>> initialize,
+        Action<Frame<TInput, TEvent>> update,
+        int predictionWindow = 8,
+        Func<TInput, TInput>? predict = null
+    ) : this(PlayerRef.CopyRoster(initialPlayers), false, initialize, update, predictionWindow, predict) { }
+
+    private Session(
+        PlayerRef[] players,
+        bool fixedPlayers,
+        Action<Frame<TInput, TEvent>> initialize,
+        Action<Frame<TInput, TEvent>> update,
+        int predictionWindow,
+        Func<TInput, TInput>? predict
     ) {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(playerCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(predictionWindow);
         ArgumentNullException.ThrowIfNull(initialize);
         ArgumentNullException.ThrowIfNull(update);
         ValidateEquality<TInput>();
         ValidateEquality<TEvent>();
-        _live = new Frame<TInput, TEvent>(playerCount);
+        _live = new Frame<TInput, TEvent>(players);
         _update = update;
         _predict = predict;
         // The last verified state must survive even when the prediction window is full.
-        _history = new Slot[checked(predictionWindow + 1)];
+        _history = new Checkpoint[checked(predictionWindow + 1)];
         for (int i = 0; i < _history.Length; i++) {
-            _history[i] = new Slot(playerCount);
+            _history[i] = new Checkpoint(players, fixedPlayers);
         }
 
         try {
@@ -62,7 +84,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    public int PlayerCount => _live.PlayerCount;
+    public int SlotCount => _live.SlotCount;
     public int PredictionWindow => _history.Length - 1;
     public int ReplayedTicks { get; private set; }
     public ReadOnlyFrame Predicted => View(_live);
@@ -91,14 +113,19 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    private Slot At(int tick) => _history[tick % _history.Length];
+    private Checkpoint At(int tick) => _history[tick % _history.Length];
 
     /// <summary>Queue one final input. Returns false for a duplicate or an already verified tick.</summary>
-    public bool Submit(int tick, int player, TInput input) {
+    public bool Submit(int tick, int slot, TInput input) => SubmitCore(tick, slot, null, input);
+
+    /// <summary>Supply the authoritative member and controls together. Use default for both when a slot is empty.</summary>
+    public bool Submit(int tick, int slot, PlayerRef player, TInput input) => SubmitCore(tick, slot, player, input);
+
+    private bool SubmitCore(int tick, int slot, PlayerRef? player, TInput input) {
         EnsureIdle();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tick);
-        ArgumentOutOfRangeException.ThrowIfNegative(player);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(player, PlayerCount);
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, SlotCount);
         if (tick <= _verified) {
             return false;
         }
@@ -106,20 +133,39 @@ public sealed class Session<TInput, TEvent> : IDisposable
             throw new ArgumentOutOfRangeException(nameof(tick), "Input is beyond the current session window.");
         }
 
-        var slot = At(tick);
-        if (slot.Received[player]) {
-            if (!slot.Inputs[player].Equals(input)) {
-                throw new InvalidOperationException($"Conflicting input for player {player} on tick {tick}.");
+        var checkpoint = At(tick);
+        var owners = checkpoint.Owners;
+        if (owners == null && player.HasValue) {
+            throw new InvalidOperationException("Submit only controls for a fixed roster.");
+        }
+        if (owners != null && !player.HasValue) {
+            throw new InvalidOperationException("Submit a PlayerRef with each input for a changing roster.");
+        }
+        if (checkpoint.Received[slot]) {
+            if (!checkpoint.Inputs[slot].Equals(input) || (owners != null && owners[slot] != player)) {
+                throw new InvalidOperationException($"Conflicting input for slot {slot} on tick {tick}.");
             }
             return false;
         }
 
-        if (tick <= _live.Tick && !slot.Inputs[player].Equals(input)) {
+        bool changedOwner = false;
+        if (owners != null) {
+            var member = player.GetValueOrDefault();
+            if (member == default && !input.Equals(default)) {
+                throw new ArgumentException("An empty slot requires default input.", nameof(input));
+            }
+            if (member != default && owners.AsSpan().Contains(member)) {
+                throw new InvalidOperationException($"Player {member.Id} already occupies a slot on tick {tick}.");
+            }
+            changedOwner = checkpoint.State.PlayerAt(slot) != member;
+            owners[slot] = member;
+        }
+        if (tick <= _live.Tick && (changedOwner || !checkpoint.Inputs[slot].Equals(input))) {
             _dirty = _dirty == 0 ? tick : Math.Min(tick, _dirty);
         }
-        slot.Inputs[player] = input;
-        slot.Received[player] = true;
-        slot.Known++;
+        checkpoint.Inputs[slot] = input;
+        checkpoint.Received[slot] = true;
+        checkpoint.Known++;
         return true;
     }
 
@@ -162,15 +208,31 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    private void Step() {
-        var previous = At(_live.Tick);
-        var next = At(checked(_live.Tick + 1));
-        for (int player = 0; player < PlayerCount; player++) {
-            if (!next.Received[player]) {
-                var last = previous.Inputs[player];
-                next.Inputs[player] = _predict == null ? last : _predict(last);
+    private void ResolveInputs(Checkpoint previous, Checkpoint next) {
+        for (int slot = 0; slot < SlotCount; slot++) {
+            if (next.Received[slot]) {
+                if (next.Owners != null) {
+                    _live.Roster[slot] = next.Owners[slot];
+                }
+                continue;
             }
+            if (next.Owners != null) {
+                var member = previous.State.Roster[slot];
+                // A confirmed move to another slot overrides a prediction in this one.
+                if (member == default || (next.Known > 0 && next.Owners.AsSpan().Contains(member))) {
+                    _live.Roster[slot] = default;
+                    next.Inputs[slot] = default;
+                    continue;
+                }
+            }
+            var last = previous.Inputs[slot];
+            next.Inputs[slot] = _predict == null ? last : _predict(last);
         }
+    }
+
+    private void Step() {
+        var next = At(checked(_live.Tick + 1));
+        ResolveInputs(At(_live.Tick), next);
 
         (_previous, next.Events) = (next.Events, _previous);
         next.Events.Clear();
@@ -201,7 +263,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
         _changes.Clear();
 
-        while (_verified < _live.Tick && At(_verified + 1).Known == PlayerCount) {
+        while (_verified < _live.Tick && At(_verified + 1).Known == SlotCount) {
             At(_verified).Retire();
             var slot = At(++_verified);
             for (int i = 0; i < slot.Events.Count; i++) {

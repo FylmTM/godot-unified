@@ -210,6 +210,12 @@ public abstract partial class Frame {
             destination.EnsureCapacity(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
         }
         destination.Tick = Tick;
+        if (Roster != destination.Roster) {
+            if (destination.Roster.Length != Roster.Length) {
+                destination.Roster = new PlayerRef[Roster.Length];
+            }
+            Roster.AsSpan().CopyTo(destination.Roster);
+        }
         destination._next = _next;
         destination._freeCount = _freeCount;
         Array.Copy(_generations, destination._generations, _next);

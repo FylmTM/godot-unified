@@ -73,8 +73,8 @@ internal static class OwnershipChecks {
         Throws<InvalidOperationException>(() => _ = initial.Tick);
         Throws<InvalidOperationException>(() => initial.Singleton<Score>());
         Throws<InvalidOperationException>(() => query.GetEnumerator());
-        Throws<InvalidOperationException>(() => query.With<Player>());
-        Throws<InvalidOperationException>(() => query.Without<Player>());
+        Throws<InvalidOperationException>(() => query.With<PlayerRef>());
+        Throws<InvalidOperationException>(() => query.Without<PlayerRef>());
 
         var prediction = game.Predicted;
         Check(prediction.Singleton<Score>().Points == 10);

@@ -28,11 +28,11 @@ and reacquire the frame when reading simulation state again.
 
 ## Driving a session
 
-1. Construct `Session<TInput, TEvent>` with a fixed player count and two game
+1. Construct `Session<TInput, TEvent>` with a fixed slot count and two game
    methods. Initialization runs once at tick zero. Each update sees a
    `Frame<TInput, TEvent>` for one tick, starting at one. Use zero-based
    player slots. The host chooses how often to advance.
-2. Submit final values with `Submit(tick, player, input)`. Batch deliveries
+2. Submit final values with `Submit(tick, slot, input)`. Batch deliveries
    in any order within the prediction window. Duplicates and already verified
    ticks return false. Conflicting final values for an unverified tick throw.
    A transport must buffer inputs beyond `Verified.Tick + PredictionWindow`.
@@ -50,13 +50,42 @@ and reacquire the frame when reading simulation state again.
    not reenter it from callbacks. A failed update or event handler stops
    the session because some effects may already have run.
 
-The current session assumes the same players for the whole match. A slot
-indexes an input stream. Giving that slot to a different person would let
-them control the previous player's character and inherit its score. The
-session has no join, leave or reconnect protocol yet.
-
 The session takes input values, independent of how they arrived. It does
 not provide a network connection, clock synchronization or peer authority.
+
+## Player identity
+
+A slot routes input. A `PlayerRef` names a member of this session. Keep the
+reference on characters and in events. In [Shard Race](../Tests/Toy/ShardRace.cs),
+the runner reads `frame.Input(runner.Player)` and the pickup names the winner.
+For a fixed group, the session assigns IDs starting at one. Use
+`frame.PlayerAt(slot)` to get a reference. Use `frame.SlotOf(player)` to
+locate a controller or HUD panel. It returns -1 for an absent member.
+
+For changing membership, supply the initial occupants in slot order.
+The host assigns positive IDs, recognizes returning members and never
+reassigns an ID to a different person. A default reference means an empty
+slot. Submit the occupant and controls together for every slot and tick.
+
+```csharp
+PlayerRef[] players = [alice, default];
+using var session = new Session<Input, Reward>(players, Initialize, Update);
+session.Submit(1, 0, bob, input);
+session.Submit(1, 1, default, default);
+session.Advance();
+```
+
+In this example Bob takes Alice's slot. Even identical controls require
+replay if the predicted owner was Alice. A missing submission predicts
+the previous occupant and their controls. Moving to a new slot vacates
+the old one during prediction. Empty slots always have default input.
+Check presence before requesting input by member if the character can
+outlive its controller. Decide in gameplay what happens to that character
+and its score. See the [handoff and reconnect tests](../Tests/Toy/PlayerChecks.cs).
+
+Use the authoritative assignment for the input's tick. Never label a late
+packet with today's occupant or trust an ID supplied by gameplay input.
+Identifying a connection and authorizing its assignments belong to the host.
 
 ## Input and commands
 

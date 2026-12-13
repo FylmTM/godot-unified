@@ -37,14 +37,13 @@ internal sealed class Hud {
         _replays = Text(1020, 646, 18, quiet);
     }
 
-    public void Score(Player player) {
-        int slot = player.Slot;
-        if (_points[slot] == player.Score) {
+    public void Score(int slot, int points) {
+        if (_points[slot] == points) {
             return;
         }
-        _points[slot] = player.Score;
-        _scores[slot].Text = $"P{slot + 1}     {player.Score:00}";
-        _objective.Text = player.Score == Game.Target ? $"P{slot + 1} wins!" : $"First to {Game.Target} shards";
+        _points[slot] = points;
+        _scores[slot].Text = $"P{slot + 1}     {points:00}";
+        _objective.Text = points == Game.Target ? $"P{slot + 1} wins!" : $"First to {Game.Target} shards";
     }
 
     public void ReplayCount(int ticks) {

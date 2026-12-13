@@ -7,6 +7,7 @@ namespace Toy;
 internal static class SessionChecks {
     public static void Run() {
         OwnershipChecks.Run();
+        PlayerChecks.Run();
         CompoundInput();
         WindowAndDuplicates();
         EventChanges();
@@ -55,7 +56,7 @@ internal static class SessionChecks {
             2,
             f => {
                 initializations++;
-                Check(f.Tick == 0 && f.PlayerCount == 2);
+                Check(f.Tick == 0 && f.SlotCount == 2);
             },
             f => {
                 updates++;
@@ -138,7 +139,7 @@ internal static class SessionChecks {
             },
             f => {
                 ref var score = ref f.Edit<Score>(counter);
-                for (int p = 0; p < f.PlayerCount; p++) {
+                for (int p = 0; p < f.SlotCount; p++) {
                     var input = f.Input(p);
                     score.Points = unchecked(31 * score.Points + input.Move);
                     if (input.Dash) {

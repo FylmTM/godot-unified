@@ -72,9 +72,13 @@ public partial class Main : Node3D {
         var predicted = _session.Predicted;
         var verified = _session.Verified;
         foreach (var entity in predicted.Query().With<Player>()) {
+            var owner = predicted.Read<Player>(entity).Owner;
+            var position = predicted.Read<Position>(entity);
+            _pilots[predicted.SlotOf(owner)].Position = World(position);
+        }
+        foreach (var entity in verified.Query().With<Player>()) {
             var player = verified.Read<Player>(entity);
-            _pilots[player.Slot].Position = World(predicted.Read<Position>(entity));
-            _hud.Score(player);
+            _hud.Score(verified.SlotOf(player.Owner), player.Score);
         }
         _hud.ReplayCount(_session.ReplayedTicks);
 

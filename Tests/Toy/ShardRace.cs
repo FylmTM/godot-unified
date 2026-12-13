@@ -4,12 +4,11 @@ using GameFrame = Unified.Frame<Toy.Input, Toy.Collected>;
 namespace Toy;
 
 internal record struct Position(int X);
-internal readonly record struct Player(int Slot);
 internal record struct Score(int Points);
 internal readonly struct Shard;
 
 internal readonly record struct Input(int Move, bool Dash = false);
-internal readonly record struct Collected(Entity Shard, int Slot);
+internal readonly record struct Collected(Entity Shard, PlayerRef Winner);
 
 internal static partial class ShardRace {
     private const int WalkDistance = 1;
@@ -19,7 +18,7 @@ internal static partial class ShardRace {
     [Filter]
     private ref partial struct Runner {
         public readonly Entity Entity;
-        public ref readonly Player Player;
+        public ref readonly PlayerRef Player;
         public ref Position Position;
     }
 
@@ -27,15 +26,15 @@ internal static partial class ShardRace {
 
     public static void Initialize(GameFrame frame) {
         // Spawn the second player first to exercise the tie-break.
-        Spawn(frame, 1, Finish);
-        Spawn(frame, 0, 0);
+        Spawn(frame, frame.PlayerAt(1), Finish);
+        Spawn(frame, frame.PlayerAt(0), 0);
         PlaceShard(frame, Finish / 2);
         PlaceShard(frame, Finish);
     }
 
-    private static void Spawn(Frame frame, int slot, int x) {
+    private static void Spawn(Frame frame, PlayerRef owner, int x) {
         var player = frame.Create();
-        frame.Add(player, new Player(slot));
+        frame.Add(player, owner);
         frame.Add(player, new Position(x));
         frame.Add<Score>(player);
     }
@@ -49,7 +48,7 @@ internal static partial class ShardRace {
 
     public static void Update(GameFrame frame) {
         foreach (var runner in frame.Query<Runner>()) {
-            var input = frame.Input(runner.Player.Slot);
+            var input = frame.Input(runner.Player);
             ref var position = ref runner.Position;
 
             int direction = Math.Sign(input.Move);
@@ -59,11 +58,12 @@ internal static partial class ShardRace {
 
         foreach (var shard in frame.Query().With<Shard, Position>()) {
             var target = frame.Read<Position>(shard);
-            int winningSlot = int.MaxValue;
+            PlayerRef collector = default;
             Entity winner = default;
             foreach (var runner in frame.Query<Runner>().With<Score>()) {
-                if (runner.Position.X == target.X && runner.Player.Slot < winningSlot) {
-                    winningSlot = runner.Player.Slot;
+                // Simultaneous pickups go to the lower member ID, independent of spawn order.
+                if (runner.Position.X == target.X && (collector == default || runner.Player.Id < collector.Id)) {
+                    collector = runner.Player;
                     winner = runner.Entity;
                 }
             }
@@ -75,7 +75,7 @@ internal static partial class ShardRace {
             ref var score = ref frame.Edit<Score>(winner);
             score.Points++;
             frame.Destroy(shard);
-            frame.Emit(new Collected(shard, winningSlot));
+            frame.Emit(new Collected(shard, collector));
         }
     }
 }

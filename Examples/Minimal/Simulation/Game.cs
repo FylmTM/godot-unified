@@ -4,9 +4,9 @@ using GameFrame = Unified.Frame<Minimal.Controls, Minimal.Pickup>;
 namespace Minimal;
 
 internal readonly record struct Controls(int X, int Z);
-internal readonly record struct Pickup(int Slot, Position Where);
+internal readonly record struct Pickup(PlayerRef Winner, Position Where);
 internal readonly record struct Position(int X, int Z);
-internal record struct Player(int Slot, int Score);
+internal record struct Player(PlayerRef Owner, int Score);
 internal record struct Shard(int Index);
 
 internal static partial class Game {
@@ -34,9 +34,9 @@ internal static partial class Game {
     }
 
     public static void Initialize(GameFrame frame) {
-        for (int slot = 0; slot < frame.PlayerCount; slot++) {
+        for (int slot = 0; slot < frame.SlotCount; slot++) {
             var runner = frame.Create();
-            frame.Add(runner, new Player(slot, 0));
+            frame.Add(runner, new Player(frame.PlayerAt(slot), 0));
             frame.Add(runner, new Position(slot == 0 ? -SpawnOffset : SpawnOffset, 0));
         }
 
@@ -50,10 +50,11 @@ internal static partial class Game {
             ref var target = ref frame.Edit<Position>(shard);
             Entity winner = default;
             int bestDistanceSquared = PickupRadius * PickupRadius;
-            int bestSlot = int.MaxValue;
+            PlayerRef collector = default;
 
             foreach (var runner in frame.Query<Runner>()) {
-                var input = frame.Input(runner.Player.Slot);
+                var owner = runner.Player.Owner;
+                var input = frame.Input(owner);
                 ref var position = ref runner.Position;
 
                 int step = input.X != 0 && input.Z != 0 ? DiagonalStep : WalkStep;
@@ -64,10 +65,11 @@ internal static partial class Game {
                 int dx = x - target.X;
                 int dz = z - target.Z;
                 int distanceSquared = dx * dx + dz * dz;
-                if (distanceSquared < bestDistanceSquared || (distanceSquared == bestDistanceSquared && runner.Player.Slot < bestSlot)) {
+                bool winsTie = distanceSquared == bestDistanceSquared && (collector == default || owner.Id < collector.Id);
+                if (distanceSquared < bestDistanceSquared || winsTie) {
                     winner = runner.Entity;
                     bestDistanceSquared = distanceSquared;
-                    bestSlot = runner.Player.Slot;
+                    collector = owner;
                 }
             }
 
@@ -76,7 +78,7 @@ internal static partial class Game {
             }
 
             ref var player = ref frame.Edit<Player>(winner);
-            frame.Emit(new Pickup(player.Slot, target));
+            frame.Emit(new Pickup(collector, target));
             player.Score++;
             if (player.Score == Target) {
                 frame.Destroy(shard);

@@ -8,8 +8,10 @@ public partial class Main {
         try {
             int revoked = 0;
             int awarded = 0;
-            _session.Retracted += notice => revoked += notice.Value.Slot == 1 ? 1 : 0;
-            _session.Confirmed += notice => awarded += notice.Value.Slot == 0 ? 1 : 0;
+            var first = _session.Verified.PlayerAt(0);
+            var second = _session.Verified.PlayerAt(1);
+            _session.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
+            _session.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
 
             // P2 stops just short of the shard. Prediction keeps moving and gives it to P2 on tick 42.
             for (int tick = 1; tick <= 50; tick++) {

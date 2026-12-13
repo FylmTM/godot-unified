@@ -29,6 +29,8 @@ internal static class Program {
     private static void Correction() {
         using var clean = ShardRace.Start();
         using var live = ShardRace.Start();
+        var first = live.Verified.PlayerAt(0);
+        var second = live.Verified.PlayerAt(1);
         var emitted = new List<TickEvent<Collected>>();
         var retracted = new List<TickEvent<Collected>>();
         var confirmed = new List<TickEvent<Collected>>();
@@ -52,7 +54,7 @@ internal static class Program {
         }
 
         Check(live.Verified.Tick == 1 && live.Predicted.Tick == 4);
-        Check(confirmed.Count == 0 && emitted is [{ Tick: 2, Value.Slot: 1 }]);
+        Check(confirmed.Count == 0 && emitted is [{ Tick: 2 }] && emitted[0].Value.Winner == second);
         var contested = emitted[0].Value.Shard;
         Check(live.Verified.Exists(contested) && !live.Predicted.Exists(contested));
 
@@ -62,10 +64,10 @@ internal static class Program {
         Check(live.ReplayedTicks == 3 && live.Verified.Tick == 4);
         Check(retracted.Count == 1 && retracted[0] == emitted[0]);
         Check(confirmed.SequenceEqual(expected) && emitted.Skip(1).SequenceEqual(expected));
-        Check(confirmed is [{ Tick: 2, Value.Slot: 0 }, { Tick: 4, Value.Slot: 0 }]);
+        Check(confirmed is [{ Tick: 2 }, { Tick: 4 }] && confirmed.All(e => e.Value.Winner == first));
         Check(live.Predicted.Count == 2 && live.Verified.Count == 2);
-        foreach (var player in clean.Verified.Query().With<Player>()) {
-            int points = clean.Verified.Read<Player>(player).Slot == 0 ? 2 : 0;
+        foreach (var player in clean.Verified.Query().With<PlayerRef>()) {
+            int points = clean.Verified.Read<PlayerRef>(player) == first ? 2 : 0;
             Check(live.Verified.Read<Score>(player).Points == points);
             Check(live.Verified.Read<Position>(player) == clean.Verified.Read<Position>(player));
             Check(live.Predicted.Read<Score>(player) == clean.Predicted.Read<Score>(player));
