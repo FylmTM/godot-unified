@@ -85,6 +85,17 @@ On the frame, `Read<T>(entity)` returns a read-only reference and
 `TryRead<T>(entity, out var value)` copies the value when present.
 The movement loop includes players with and without haste.
 
+For an optional write, check `Has` and take a named reference with `Edit`.
+Keep the two calls together so nothing can remove the component in between.
+For example, a hit can halve horizontal speed for targets with velocity.
+
+```csharp
+if (frame.Has<Velocity>(target)) {
+    ref var velocity = ref frame.Edit<Velocity>(target);
+    velocity.X /= 2;
+}
+```
+
 Use `Add` when a component must be new. Use `GetOrAdd` to keep an existing
 component or supply its starting value on first use. Both return a writable
 reference. For example, a new combo starts with a multiplier of one.
