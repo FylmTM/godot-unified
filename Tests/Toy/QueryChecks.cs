@@ -8,6 +8,10 @@ internal static partial class QueryChecks {
     private readonly struct Blocked;
     private readonly record struct Poison(int Damage);
 
+    private record struct Health(int Points) {
+        public Health() : this(100) { }
+    }
+
     [InlineArray(64)]
     private struct Bag {
         private int _first;
@@ -22,6 +26,8 @@ internal static partial class QueryChecks {
 
     public static void Run() {
         Components();
+        ComponentInitialization();
+        CorrectedInitialization();
         Membership();
         Lifetimes();
         GrowthAndRestore(0);
@@ -41,7 +47,8 @@ internal static partial class QueryChecks {
         var e = frame.Create();
         Check(!frame.Has<Score>(e) && !frame.TryRead<Score>(e, out _));
         Throws<InvalidOperationException>(() => frame.Read<Score>(e));
-        frame.GetOrAdd<Score>(e).Points = 7;
+        ref var score = ref frame.GetOrAdd<Score>(e);
+        score.Points = 7;
         Check(frame.GetOrAdd<Score>(e).Points == 7);
         Check(frame.TryRead<Score>(e, out var copy) && copy.Points == 7);
         copy.Points++;
@@ -55,9 +62,62 @@ internal static partial class QueryChecks {
         Check(replacement.Index == e.Index && replacement != e);
         Check(!frame.Has<Score>(replacement));
         Throws<InvalidOperationException>(() => frame.Add<Score>(e));
+        Throws<InvalidOperationException>(() => frame.GetOrAdd(e, new Score(3)));
         Throws<InvalidOperationException>(() => frame.Destroy(e));
         Throws<InvalidOperationException>(() => frame.Edit<Score>(e));
         Throws<ArgumentOutOfRangeException>(() => frame.Reserve(-1));
+    }
+
+    private static void ComponentInitialization() {
+        using var frame = new OwnedFrame();
+        var entity = frame.Create();
+        Check(frame.Add<Health>(entity).Points == 0);
+        Check(frame.Remove<Health>(entity));
+        Check(frame.Add(entity, new Health()).Points == 100);
+        Check(frame.Remove<Health>(entity));
+        Check(frame.GetOrAdd<Health>(entity).Points == 0);
+        Check(frame.Remove<Health>(entity));
+
+        ref var health = ref frame.GetOrAdd(entity, new Health(7));
+        health.Points++;
+        Check(frame.GetOrAdd(entity, new Health()).Points == 8);
+        Check(frame.Read<Health>(entity).Points == 8);
+    }
+
+    private static void CorrectedInitialization() {
+        // A late input restores saved health before the first healing tick.
+        static Session<int, int> Start() => new(
+            1,
+            _ => { },
+            frame => {
+                var entity = frame.Create();
+                int savedHealth = frame.Input(0);
+                if (savedHealth > 0) {
+                    frame.Add(entity, new Health(savedHealth));
+                }
+
+                ref var health = ref frame.GetOrAdd(entity, new Health());
+                health.Points++;
+                frame.Emit(health.Points);
+            }
+        );
+
+        using var clean = Start();
+        using var late = Start();
+        var retracted = new List<int>();
+        var confirmed = new List<int>();
+        late.Retracted += notice => retracted.Add(notice.Value);
+        late.Confirmed += notice => confirmed.Add(notice.Value);
+
+        clean.Submit(1, 0, 7);
+        Check(clean.Advance() && late.Advance());
+        Check(late.Predicted.Singleton<Health>().Points == 101);
+        late.Submit(1, 0, 7);
+        late.Reconcile();
+
+        Check(late.ReplayedTicks == 1 && late.Verified.Singleton<Health>().Points == 8);
+        Check(late.Verified.Singleton<Health>() == clean.Verified.Singleton<Health>());
+        Check(retracted is [101] && confirmed is [8]);
     }
 
     private static Entity Spawn(Frame frame) {

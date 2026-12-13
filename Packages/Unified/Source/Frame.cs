@@ -119,7 +119,8 @@ public abstract partial class Frame {
         return ref pool.Add(index, value);
     }
 
-    public ref T GetOrAdd<T>(Entity entity) where T : unmanaged {
+    /// <summary>Returns the stored component, inserting <paramref name="initialValue"/> only when missing.</summary>
+    public ref T GetOrAdd<T>(Entity entity, T initialValue = default) where T : unmanaged {
         RequireWrite();
         int index = Validate(entity);
         var pool = Pool<T>();
@@ -128,7 +129,7 @@ public abstract partial class Frame {
         }
 
         _compositionVersion++;
-        return ref pool.Add(index, default);
+        return ref pool.Add(index, initialValue);
     }
 
     public bool Remove<T>(Entity entity) where T : unmanaged {

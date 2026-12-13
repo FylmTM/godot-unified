@@ -85,6 +85,20 @@ On the frame, `Read<T>(entity)` returns a read-only reference and
 `TryRead<T>(entity, out var value)` copies the value when present.
 The movement loop includes players with and without haste.
 
+Use `Add` when a component must be new. Use `GetOrAdd` to keep an existing
+component or supply its starting value on first use. Both return a writable
+reference. For example, a new combo starts with a multiplier of one.
+
+```csharp
+ref var combo = ref frame.GetOrAdd(player, new Combo { Multiplier = 1 });
+combo.Hits++;
+```
+
+Omitting the value uses `default(T)`, which skips a struct's parameterless
+constructor. Pass `new Combo()` to run it. C# evaluates arguments on every
+call. If initialization draws a random number, guard it with `Has` and
+call `Add` only when the component is missing.
+
 If a game expects exactly one instance, add it as an ordinary component.
 Use `ref var state = ref frame.Singleton<Encounter>();` to update it.
 Missing or duplicate instances throw. A session view returns a read-only
