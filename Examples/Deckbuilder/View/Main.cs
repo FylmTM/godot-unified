@@ -5,7 +5,8 @@ namespace Deckbuilder;
 
 public partial class Main : Control {
     private static readonly Key[] Keys = [Key.A, Key.S, Key.D, Key.J, Key.K, Key.L];
-    private readonly CardButton[] _cards = new CardButton[6];
+    private const double DelaySeconds = 0.65;
+    private readonly CardButton[] _cards = new CardButton[2 * Deck.HandSize];
     private readonly Play[] _plays = new Play[2];
     private Session<Play, Outcome> _session = null!;
     private readonly Button _resolve = new() { Position = new(485, 602), Size = new(310, 54) };
@@ -16,7 +17,7 @@ public partial class Main : Control {
         for (int i = 0; i < _cards.Length; i++) {
             int index = i;
             var button = new CardButton {
-                Position = new Vector2(60 + 608 * (i / 3) + 188 * (i % 3), 280),
+                Position = new Vector2(60 + 608 * (i / Deck.HandSize) + 188 * (i % Deck.HandSize), 280),
                 Size = new Vector2(168, 210),
                 Flat = true,
                 ShortcutKey = (char)Keys[i]
@@ -70,9 +71,10 @@ public partial class Main : Control {
         if (_cards[index].Disabled) {
             return;
         }
-        ref var choice = ref _plays[index / 3];
-        int slot = index % 3 + 1;
-        choice = choice.Slot == slot ? default : new Play(_session.Verified.Singleton<Encounter>().Round, slot);
+        ref var choice = ref _plays[index / Deck.HandSize];
+        int slot = index % Deck.HandSize + 1;
+        var state = _session.Verified.Singleton<Encounter>();
+        choice = choice.Slot == slot ? default : new Play(state.Round, slot);
         ShowTurn();
     }
 
@@ -83,7 +85,7 @@ public partial class Main : Control {
         int tick = _session.Verified.Tick + 1;
         _session.Submit(tick, 0, _plays[0]);
         if (_delay.ButtonPressed) {
-            _waiting = 0.65;
+            _waiting = DelaySeconds;
         } else {
             _session.Submit(tick, 1, _plays[1]);
         }
@@ -115,8 +117,9 @@ public partial class Main : Control {
         _resolve.Text = pending ? "Waiting for P2" : state.Finished ? "Encounter over" : "Resolve round    Enter";
         for (int i = 0; i < _cards.Length; i++) {
             var button = _cards[i];
-            button.Card = (i < 3 ? state.Left : state.Right)[i % 3];
-            button.Chosen = _plays[i / 3].Slot == i % 3 + 1;
+            int slot = i % Deck.HandSize;
+            button.Card = (i < Deck.HandSize ? state.Left : state.Right)[slot];
+            button.Chosen = _plays[i / Deck.HandSize].Slot == slot + 1;
             button.Disabled = _resolve.Disabled;
             button.QueueRedraw();
         }
