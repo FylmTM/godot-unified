@@ -89,11 +89,11 @@ The movement loop includes players with and without haste.
 game frequently needs a third way to express a query. Keep the two forms
 above independent of pointer support and component storage.
 
-### Proposal — declaring a filter
+### Declaring a filter
 
 Declare each component once. Include an entity field when the loop needs
-the handle. A compiler source generator could derive the required types
-and bind each field using the frame's read or edit operation.
+the handle. A compiler source generator derives the required types and
+binds each field using the frame's read or edit operation.
 
 ```csharp
 [Filter]
@@ -104,7 +104,11 @@ internal ref partial struct Mover {
 }
 ```
 
-Reject component copies and duplicate bindings at the declaration.
+The compiler reports component copies and duplicate bindings at the
+declaration. Private filters can live inside a partial feature class.
+Keep filters and enclosing types non-generic. A read-only field rejects
+assignment, but invoking a mutating struct method through it can modify
+a defensive copy. Call mutating methods through writable fields.
 The [reference lifetime rules](Storage.md#agreed-gameplay-semantics)
 apply to filter fields. Reacquire references after a helper removes and
 replaces a component.
@@ -129,7 +133,5 @@ be necessary and how to test changes made during a step.
 
 ## Open questions
 
-- Does deriving filter bindings at compile time justify the additional
-  build and tooling requirements compared with handwritten bindings?
 - How should continuous input and discrete commands be declared, ordered and
   validated? Both need to replay through the same gameplay path.

@@ -19,12 +19,37 @@ and starting a headless test of the same feature. Check what the author
 must configure, how a renamed node fails and how long a small edit takes
 to compile. Compare any proposed generator with ordinary Godot C# code.
 
-Test a single library package in both a console game and a Godot game.
-Build any generator against the oldest supported compiler and check that
-newer SDKs can load it. Keep inspector exports in handwritten C# for now.
+Keep inspector exports in handwritten C# for now.
 In a build test, a property generated from a game type compiled but was
 missing from Godot's property and serialization metadata. Check that the
 editor can save and reload an exported value before relying on it.
+
+## Developing a game alongside Unified
+
+During development, import [Unified.props](../Unified.props) in each
+project that declares filters. For a simulation project one directory
+below a game checkout next to this repository, put this inside `Project`.
+
+```xml
+<Import Project="../../godot-unified/Unified.props" />
+```
+
+The import supplies a runtime project reference and a compiler analyzer
+reference. Build the game normally to pick up changes to either. A project
+reference to the runtime alone does not run generators in the game.
+For a different checkout layout, use an MSBuild property for the directory
+and set it locally. Keep machine-specific paths out of the game.
+
+To try a pinned build, run `dotnet pack Unified -c Release -o .out/feed`
+and use that local feed with a single `Unified` package reference in
+place of the import. Give each new package a distinct version to avoid
+the NuGet cache. The package carries the generator under `analyzers/dotnet/cs`.
+
+The runtime targets .NET 10 with no package dependencies. The generator
+targets .NET Standard 2.0 and uses Microsoft's MIT-licensed Roslyn C#
+package privately. Pinning the compiler API lets .NET 10 and 11 load the same
+generator without depending on the SDK installation layout. Its compiler
+and support packages are build inputs and stay out of the game's output.
 
 ## Assets and levels
 

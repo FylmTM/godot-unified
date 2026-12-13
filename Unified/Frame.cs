@@ -1,0 +1,169 @@
+namespace Unified;
+
+public readonly record struct Entity(int Index, uint Generation) : IQueryResult<Entity> {
+    static Query<Entity> IQueryResult<Entity>.Select(Query<Entity> query) => query;
+    static Entity IQueryResult<Entity>.Bind(Frame frame, Entity entity) => entity;
+}
+
+public sealed partial class Frame {
+    private Components?[] _pools = [];
+    private ulong[] _alive = [];
+    private uint[] _generations = [];
+    private int[] _free = [];
+    private int _freeCount;
+    private int _next;
+
+    public Frame(int capacity = 0) {
+        Reserve(capacity);
+    }
+
+    public int Count => _next - _freeCount;
+
+    public void Reserve(int capacity) {
+        ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+        if (capacity <= _generations.Length) {
+            return;
+        }
+
+        Array.Resize(ref _generations, capacity);
+        Array.Resize(ref _free, capacity);
+        Array.Resize(ref _alive, ((capacity - 1) >> 6) + 1);
+    }
+
+    public void Reserve<T>(int capacity) where T : unmanaged {
+        Reserve(capacity);
+        Pool<T>().Reserve(capacity);
+    }
+
+    internal Components<T> Pool<T>() where T : unmanaged {
+        int index = Components<T>.Index;
+        if (index >= _pools.Length) {
+            Array.Resize(ref _pools, Math.Max(index + 1, _pools.Length * 2));
+        }
+        return (Components<T>)(_pools[index] ??= new Components<T>());
+    }
+
+    private Components<T>? Find<T>() where T : unmanaged {
+        int index = Components<T>.Index;
+        return index < _pools.Length ? (Components<T>?)_pools[index] : null;
+    }
+
+    public Entity Create() {
+        int index;
+        if (_freeCount != 0) {
+            index = _free[--_freeCount];
+        } else {
+            if (_next == _generations.Length) {
+                Reserve(Math.Max(64, checked(_next * 2)));
+            }
+            index = _next++;
+            _generations[index] = 1;
+        }
+
+        _alive[index >> 6] |= 1UL << index;
+        return new Entity(index, _generations[index]);
+    }
+
+    public bool Exists(Entity entity) =>
+        (uint)entity.Index < (uint)_next &&
+        _generations[entity.Index] == entity.Generation &&
+        (_alive[entity.Index >> 6] & (1UL << entity.Index)) != 0;
+
+    private static InvalidOperationException Stale(Entity entity) => new($"Entity {entity} is no longer alive.");
+
+    private static InvalidOperationException Missing<T>(Entity entity) => new($"{entity} has no {typeof(T).Name}.");
+
+    private int Validate(Entity entity) => Exists(entity) ? entity.Index : throw Stale(entity);
+
+    public void Destroy(Entity entity) {
+        int index = Validate(entity);
+        _generations[index] = checked(entity.Generation + 1);
+        _alive[index >> 6] &= ~(1UL << index);
+        foreach (var pool in _pools) {
+            pool?.Remove(index);
+        }
+        InvalidateSlot(index);
+        _free[_freeCount++] = index;
+    }
+
+    public bool Has<T>(Entity entity) where T : unmanaged =>
+        Exists(entity) && Find<T>() is { } pool && pool.Contains(entity.Index);
+
+    public ref T Add<T>(Entity entity, T value = default) where T : unmanaged {
+        int index = Validate(entity);
+        var pool = Pool<T>();
+        if (pool.Contains(index)) {
+            throw new InvalidOperationException($"{entity} already has {typeof(T).Name}.");
+        }
+        _compositionVersion++;
+        return ref pool.Add(index, value);
+    }
+
+    public ref T GetOrAdd<T>(Entity entity) where T : unmanaged {
+        int index = Validate(entity);
+        var pool = Pool<T>();
+        if (pool.Contains(index)) {
+            return ref pool.At(index);
+        }
+
+        _compositionVersion++;
+        return ref pool.Add(index, default);
+    }
+
+    public bool Remove<T>(Entity entity) where T : unmanaged {
+        int index = Validate(entity);
+        if (Find<T>() is not { } pool || !pool.Remove(index)) {
+            return false;
+        }
+        _compositionVersion++;
+        return true;
+    }
+
+    public ref T Edit<T>(Entity entity) where T : unmanaged {
+        int index = Validate(entity);
+        if (Find<T>() is not { } pool || !pool.Contains(index)) {
+            throw Missing<T>(entity);
+        }
+        return ref pool.At(index);
+    }
+
+    public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Edit<T>(entity);
+
+    public bool TryRead<T>(Entity entity, out T value) where T : unmanaged {
+        if (Exists(entity) && Find<T>() is { } pool && pool.Contains(entity.Index)) {
+            value = pool.At(entity.Index);
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    // Copy only simulation state. Query plans, scratch buffers and spare capacity belong to each frame.
+    public void CopyTo(Frame destination) {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (_depth != 0 || destination._depth != 0) {
+            throw new InvalidOperationException("Finish active queries before copying or restoring a frame.");
+        }
+        if (ReferenceEquals(this, destination)) {
+            return;
+        }
+
+        destination.Reserve(_next);
+        destination._next = _next;
+        destination._freeCount = _freeCount;
+        Array.Copy(_generations, destination._generations, _next);
+        Array.Copy(_free, destination._free, _freeCount);
+        Array.Clear(destination._alive);
+        Array.Copy(_alive, destination._alive, WordCount);
+
+        foreach (var pool in destination._pools) {
+            if (pool != null) {
+                Array.Clear(pool.Members);
+            }
+        }
+        foreach (var pool in _pools) {
+            pool?.CopyTo(destination);
+        }
+    }
+}

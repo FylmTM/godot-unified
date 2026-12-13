@@ -8,6 +8,18 @@ that rule. The view handles what the players see while the outcome is uncertain.
 
 This directory records the design of Unified v2.
 
+## Running the first game
+
+With the .NET 10 SDK, run `dotnet run --project Tests/Toy -c Release`.
+Start with [the race](../Tests/Toy/ShardRace.cs) and
+[its correction test](../Tests/Toy/Program.cs). A wrong input prediction
+gives a shard to the wrong player. The test restores the saved frame and
+replays the same rules against corrected input. The game supplies inputs
+and collects events directly. There is no network session yet.
+
+See [local development](Authoring.md#developing-a-game-alongside-unified)
+to build a separate game against a checkout.
+
 ## Priorities
 
 1. Make writing, changing, testing and debugging gameplay simple for a solo

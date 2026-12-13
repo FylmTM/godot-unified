@@ -1,0 +1,70 @@
+namespace Unified;
+
+// Each membership word covers one page. Growing the directory leaves existing refs intact.
+internal abstract class Components {
+    protected static int NextIndex = -1;
+    internal ulong[] Members = [];
+
+    internal bool Contains(int index) {
+        int page = index >> 6;
+        return page < Members.Length && (Members[page] & (1UL << index)) != 0;
+    }
+
+    internal bool Remove(int index) {
+        if (!Contains(index)) {
+            return false;
+        }
+
+        Members[index >> 6] &= ~(1UL << index);
+        return true;
+    }
+
+    internal abstract void CopyTo(Frame destination);
+}
+
+internal sealed class Components<T> : Components where T : unmanaged {
+    // Process-local lookup only. Never use discovery order for iteration, identity or serialization.
+    internal static readonly int Index = Interlocked.Increment(ref NextIndex);
+    private T[]?[] _pages = [];
+
+    private void Grow(int count) {
+        if (count > _pages.Length) {
+            int length = Math.Max(count, _pages.Length * 2);
+            Array.Resize(ref _pages, length);
+            Array.Resize(ref Members, length);
+        }
+    }
+
+    internal void Reserve(int capacity) {
+        int count = ((capacity - 1) >> 6) + 1;
+        Grow(count);
+        for (int i = 0; i < count; i++) {
+            _pages[i] ??= new T[64];
+        }
+    }
+
+    internal ref T At(int index) => ref _pages[index >> 6]![index & 63];
+
+    internal ref T Add(int index, T value) {
+        int page = index >> 6;
+        Grow(page + 1);
+        _pages[page] ??= new T[64];
+        Members[page] |= 1UL << index;
+        ref var component = ref At(index);
+        component = value;
+        return ref component;
+    }
+
+    internal override void CopyTo(Frame destination) {
+        var target = destination.Pool<T>();
+        for (int i = 0; i < Members.Length; i++) {
+            if (Members[i] == 0) {
+                continue;
+            }
+
+            target.Grow(i + 1);
+            target.Members[i] = Members[i];
+            _pages[i]!.CopyTo(target._pages[i] ??= new T[64], 0);
+        }
+    }
+}

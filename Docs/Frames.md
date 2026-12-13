@@ -29,6 +29,15 @@ reward. The lifetime of those reads is an API decision.
 - A game without physics should be able to run and test its rules without
   creating a physics world.
 
+## Current checkpoint API
+
+Toy creates a reusable `Frame` for the checkpoint. Between updates,
+`live.CopyTo(checkpoint)` saves the component values, membership, generations
+and free slots. `checkpoint.CopyTo(live)` restores them. Finish all queries
+on both frames first. Reacquire references into the destination afterwards.
+This is an in-process ECS copy. History length, verified views and future
+solver state remain separate decisions.
+
 ## Open decision — what does a frame own?
 
 | Candidate | Benefit | Cost to examine |

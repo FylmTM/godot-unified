@@ -1,13 +1,18 @@
 # Component storage
 
-The storage layout is open. Game authors should be able to add a status
-effect without choosing a storage strategy.
+The first implementation uses managed pages of 64 values indexed by entity
+slot, allocated on first use. A membership word covers one page. Query
+iteration uses reusable candidate bits in ascending slot order. Copying a
+frame copies occupied pages and keeps the destination's spare capacity.
+These are implementation choices. Game authors can add a status effect
+without choosing a storage strategy.
 
 ## Agreed gameplay semantics
 
-Gameplay changes take effect immediately. The library reclaims storage once,
-after the game's update returns and before saving the tick. The same rules
-apply during replay. No manual flush or system registration is required.
+Gameplay changes take effect immediately. No manual flush or system
+registration is required. Direct pages need no compaction. Destroying
+an entity invalidates its generation and removes it from active queries
+before its slot can be reused. The same rules apply during replay.
 
 | Operation | What gameplay observes |
 |---|---|
@@ -100,12 +105,12 @@ Limiting the scan to the original length of the health pool is insufficient.
 B already occupied a health row when the query started. Looking up B's
 poison only when the loop reaches that row would incorrectly include B.
 
-### Open implementation question
+### Query scratch space
 
-Compare collecting matching entity handles with saving one candidate bit
-per entity slot in reusable scratch space. A bitset can start with the
-intersection of the required pools minus the excluded pools. Recheck
-membership when visiting each candidate.
+Start with the intersection of live slots and required pools minus
+excluded pools. Store one bit per candidate slot in reusable scratch
+space for each active loop. Recheck membership on each visit if the
+composition changed since the loop began.
 
 With a bitset, destroying an entity must clear its slot in every active
 query, including any word already being scanned. Reusing the slot must
@@ -132,18 +137,19 @@ example, two players reach the same pickup. Packed order can change after
 an unrelated removal. Decide whether the API promises an order and give
 contested actions an explicit tie-break when that order matters to the rules.
 
-## Proposal — managed arrays for component storage
+## Managed arrays for component storage
 
 Keep the component values free of managed references. Let the library own
 typed C# arrays and reuse them across ticks. Save the contents and the
 metadata needed for rollback. Array identity and addresses have no gameplay
 meaning. This keeps local access through ordinary C# references possible.
 
-Preallocate flat arrays when capacity is known. If a pool must grow during
-an update, one option is to append fixed-size arrays of values and grow only
-the directory of arrays. A reference into an existing page survives that
-change. Allow room for additions before the tick's removed rows can be
-reused. The page size and growth strategy remain open.
+Use `frame.Reserve(count)` for entity slots and `frame.Reserve<T>(count)`
+for component pages covering the first `count` slots. Only the directory
+of pages moves during growth. A reference into an existing page survives
+that change. Each closed component type gets a process-local index for
+fast lookup. Only membership and values matter to gameplay. Discovery
+order must never determine a wire format or checksum.
 
 A short headless experiment compared managed arrays, separate native buffers
 and a contiguous native arena with the same sparse sets and span-based loops.
@@ -177,8 +183,8 @@ reads intact and that restore recovers the original contents and order.
 
 ## Remaining comparisons
 
-Try a sparse set as the general-purpose baseline and direct indexing as the
-simple comparison. Keep the implementation behind the same gameplay API.
+Compare a sparse set to the current direct pages for rare, large components.
+Keep the implementation behind the same gameplay API.
 Defer archetypes unless a representative workload demonstrates a need.
 
 Compare a dense movement pass, frequent status changes, and a few large

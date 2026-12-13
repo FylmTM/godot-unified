@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Optimize Condition="'$(Configuration)' == 'ExportRelease'">true</Optimize>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Deterministic gameplay in C# with named component filters.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Unified.Generators/Unified.Generators.csproj"
+                      ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../Unified.Generators/bin/$(Configuration)/netstandard2.0/Unified.Generators.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+</Project>

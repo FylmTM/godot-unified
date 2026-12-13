@@ -47,8 +47,16 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   when a change can affect simulation results or presentation events.
   Keep documentation and tooling small enough to maintain alongside code.
 - Run relevant checks before committing. Keep benchmarks short and report the
-  workload, environment and limits of the evidence. Document real build and
-  test commands here when they exist.
+  workload, environment and limits of the evidence.
 - Never take over the developer's screen or keyboard. Keep checks headless.
   If a game window is needed, start it muted on the leftmost display without
   focus. Open the editor only on request.
+
+## Checks
+
+- Use .NET 10 or 11 with the .NET 10 runtime. Run `dotnet build -c Release -warnaserror`,
+  `dotnet run --project Tests/Toy -c Release --no-build` and
+  `dotnet format Unified.slnx --no-restore --verify-no-changes`.
+  Toy is a headless executable. A failed check exits with an error.
+- Use Godot 4.8 stable .NET for host checks. Use `--headless --audio-driver Dummy`.
+  Check both local and packaged consumption when changing project wiring.

@@ -1,0 +1,242 @@
+using Unified;
+using static Toy.Program;
+
+namespace Toy;
+
+internal static partial class QueryChecks {
+    private readonly struct Blocked;
+    private readonly record struct Poison(int Damage);
+
+    [Filter]
+    private ref partial struct Target {
+        public readonly Entity Entity;
+        public ref readonly Poison Effect;
+        public ref Score Health;
+    }
+
+    public static void Run() {
+        Components();
+        Membership();
+        Lifetimes();
+        GrowthAndRestore(0);
+        GrowthAndRestore(256);
+        ReferenceComparison();
+    }
+
+    private static void Components() {
+        var frame = new Frame();
+        Check(frame.Count == 0 && !frame.Exists(default));
+        foreach (var _ in frame.Query()) {
+            throw new InvalidOperationException("Empty frame returned an entity.");
+        }
+
+        var e = frame.Create();
+        Check(!frame.Has<Score>(e) && !frame.TryRead<Score>(e, out _));
+        Throws<InvalidOperationException>(() => frame.Read<Score>(e));
+        frame.GetOrAdd<Score>(e).Points = 7;
+        Check(frame.GetOrAdd<Score>(e).Points == 7);
+        Check(frame.TryRead<Score>(e, out var copy) && copy.Points == 7);
+        copy.Points++;
+        Check(frame.Read<Score>(e).Points == 7);
+        Throws<InvalidOperationException>(() => frame.Add<Score>(e));
+        Check(frame.Remove<Score>(e) && !frame.Remove<Score>(e));
+        Check(frame.GetOrAdd<Score>(e).Points == 0);
+        frame.Destroy(e);
+        Check(!frame.Exists(e) && !frame.TryRead<Score>(e, out _));
+        var replacement = frame.Create();
+        Check(replacement.Index == e.Index && replacement != e);
+        Check(!frame.Has<Score>(replacement));
+        Throws<InvalidOperationException>(() => frame.Add<Score>(e));
+        Throws<InvalidOperationException>(() => frame.Destroy(e));
+        Throws<InvalidOperationException>(() => frame.Edit<Score>(e));
+        Throws<ArgumentOutOfRangeException>(() => frame.Reserve(-1));
+    }
+
+    private static Entity Spawn(Frame frame) {
+        var e = frame.Create();
+        frame.Add(e, new Poison(1));
+        frame.Add(e, new Score(10));
+        return e;
+    }
+
+    private static void Membership() {
+        var f = new Frame();
+        var a = Spawn(f);
+        var b = Spawn(f);
+        var c = Spawn(f);
+        var d = Spawn(f);
+        var revived = Spawn(f);
+        var blocked = Spawn(f);
+        var added = Spawn(f);
+        f.Remove<Poison>(added);
+        f.Add<Blocked>(revived);
+        var query = f.Query<Target>().With<Score>().Without<Blocked>();
+        var seen = new List<Entity>();
+        foreach (var target in query) {
+            var e = target.Entity;
+            seen.Add(e);
+            if (e == a) {
+                f.Remove<Poison>(c);
+                f.Remove<Blocked>(revived);
+                f.Add<Blocked>(blocked);
+                f.Add(added, new Poison(2));
+                foreach (var nested in f.Query().With<Score, Poison>()) {
+                    if (nested == a) {
+                        f.Destroy(d);
+                        Check(Spawn(f).Index == d.Index);
+                    }
+                    Check(nested.Index != d.Index);
+                }
+            }
+            if (e == b) {
+                f.Add(c, new Poison(3));
+                f.Remove<Poison>(c);
+                f.Add(c, new Poison(6));
+            }
+            target.Health.Points -= target.Effect.Damage;
+            f.Remove<Poison>(e);
+        }
+        Check(seen.SequenceEqual([a, b, c]));
+        Check(f.Read<Score>(c).Points == 4);
+        seen.Clear();
+        foreach (var target in query) {
+            seen.Add(target.Entity);
+        }
+        Check(seen.Count == 3 && seen[0].Index == d.Index && seen[1] == revived && seen[2] == added);
+        Throws<ArgumentException>(() => f.Query<Target>().Without<Score>());
+        Throws<ArgumentException>(() => f.Query().Without<Score>().With<Score>());
+        foreach (bool reverse in new[] { false, true }) {
+            var plan = reverse ? f.Query().With<Poison, Score>() : f.Query().With<Score, Poison>();
+            f.Remove<Poison>(added);
+            foreach (var e in plan) {
+                Check(e != added);
+                f.GetOrAdd<Poison>(added);
+                int hits = 0;
+                foreach (var current in plan) {
+                    if (current == added) {
+                        hits++;
+                    }
+                }
+                Check(hits == 1);
+            }
+        }
+    }
+
+    private static void Lifetimes() {
+        var frame = new Frame();
+        var destination = new Frame();
+        Spawn(frame);
+        foreach (var _ in frame.Query()) {
+            Throws<InvalidOperationException>(() => frame.CopyTo(destination));
+            Throws<InvalidOperationException>(() => destination.CopyTo(frame));
+            break;
+        }
+        Throws<OperationCanceledException>(() => {
+            foreach (var _ in frame.Query<Target>()) {
+                throw new OperationCanceledException();
+            }
+        });
+        var outer = frame.Query().GetEnumerator();
+        var copy = outer;
+        var inner = frame.Query().GetEnumerator();
+        try {
+            outer.Dispose();
+            throw new Exception("Out-of-order disposal succeeded.");
+        } catch (InvalidOperationException) {
+        }
+        inner.Dispose();
+        outer.Dispose();
+        var next = frame.Query().GetEnumerator();
+        copy.Dispose();
+        try {
+            copy.MoveNext();
+            throw new Exception("Closed iterator resumed.");
+        } catch (ObjectDisposedException) {
+        }
+        Check(next.MoveNext());
+        next.Dispose();
+        frame.CopyTo(destination);
+        Check(destination.Count == 1);
+    }
+
+    private static void GrowthAndRestore(int capacity) {
+        var f = new Frame();
+        f.Reserve<Score>(capacity);
+        var a = Spawn(f);
+        var b = Spawn(f);
+        var c = Spawn(f);
+        f.Destroy(b);
+        f.Destroy(c);
+        var saved = new Frame();
+        f.CopyTo(saved);
+        var plan = f.Query<Target>();
+        int visits = 0;
+        foreach (var target in plan) {
+            visits++;
+            for (int i = 0; i < 160; i++) {
+                Spawn(f);
+            }
+            f.Add<Blocked>(a);
+            target.Health.Points++;
+            int count = 0;
+            foreach (var _ in plan) {
+                count++;
+            }
+            Check(count == 161);
+        }
+        Check(visits == 1 && f.Read<Score>(a).Points == 11);
+        saved.CopyTo(f);
+        Check(f.Count == 1 && !f.Has<Blocked>(a) && f.Read<Score>(a).Points == 10);
+        Check(f.Create() == saved.Create());
+        Check(f.Create() == saved.Create());
+        Check(f.Create() == saved.Create());
+        visits = 0;
+        foreach (var e in plan) {
+            Check(e.Entity == a);
+            visits++;
+        }
+        Check(visits == 1);
+    }
+
+    private static void ReferenceComparison() {
+        var random = new Random(23);
+        var frame = new Frame();
+        var checkpoint = new Frame();
+        var entities = Enumerable.Range(0, 130).Select(_ => Spawn(frame)).ToArray();
+        bool Matches(Entity e) => frame.Has<Score>(e) && frame.Has<Poison>(e) && !frame.Has<Blocked>(e);
+
+        for (int pass = 0; pass < 100; pass++) {
+            var expected = entities.Where(Matches).ToArray();
+            int next = 0;
+            foreach (var target in frame.Query<Target>().Without<Blocked>()) {
+                while (next < expected.Length && !Matches(expected[next])) {
+                    next++;
+                }
+                Check(next < expected.Length && target.Entity == expected[next++]);
+                int i = random.Next(entities.Length);
+                var e = entities[i];
+                switch (random.Next(5)) {
+                    case 0:
+                        frame.Destroy(e);
+                        entities[i] = Spawn(frame);
+                        break;
+                    case 1:
+                        frame.Remove<Poison>(e);
+                        break;
+                    case 2:
+                        frame.GetOrAdd<Poison>(e);
+                        break;
+                    case 3:
+                        frame.GetOrAdd<Blocked>(e);
+                        break;
+                    case 4:
+                        frame.Remove<Blocked>(e);
+                        break;
+                }
+            }
+            Check(!expected.Skip(next).Any(Matches));
+            frame.CopyTo(checkpoint);
+            checkpoint.CopyTo(frame);
+        }
+    }
+}
