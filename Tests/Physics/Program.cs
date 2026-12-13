@@ -6,6 +6,7 @@ namespace PhysicsTests;
 
 internal static class Program {
     private static void Main(string[] args) {
+        WorldLifetime();
         SessionCorrection();
         MixedReplay.Run();
         SpatialQueries();
@@ -50,6 +51,34 @@ internal static class Program {
             return frame.Read<Runner>(runner);
         }
         throw new InvalidOperationException("Missing runner.");
+    }
+
+    private static void WorldLifetime() {
+        Frame saved = null!;
+        PhysicsWorld previous = default;
+        using var session = new Session<int, int>(
+            1,
+            frame => {
+                saved = frame;
+                previous = frame.EnablePhysics(Vector3.Zero);
+            },
+            frame => {
+                // A different callback on the same live frame cannot revive the old world handle.
+                Throws<InvalidOperationException>(() => previous.Step());
+                var world = frame.Physics();
+                world.Step();
+                previous = world;
+            }
+        );
+
+        Throws<InvalidOperationException>(() => saved.Physics());
+        Throws<InvalidOperationException>(() => previous.Step());
+        Check(session.Advance());
+        Throws<InvalidOperationException>(() => _ = previous.Events.Length);
+        session.Submit(1, 0, 1);
+        session.Reconcile();
+        Check(session.ReplayedTicks == 1 && session.Verified.Tick == 1);
+        Throws<InvalidOperationException>(() => previous.Step());
     }
 
     private static void SessionCorrection() {
@@ -98,7 +127,7 @@ internal static class Program {
     }
 
     private static void SpatialQueries() {
-        using var frame = new Frame();
+        using var frame = new OwnedFrame();
         var physics = frame.EnablePhysics(Vector3.Zero);
         var first = frame.Create();
         var second = frame.Create();
@@ -142,7 +171,7 @@ internal static class Program {
         var many = new Entity[256];
         Check(physics.TryOverlapSphere(Vector3.Zero, 2, many, out count) && many.AsSpan(0, count).SequenceEqual([first, second]));
 
-        using var verified = new Frame();
+        using var verified = new OwnedFrame();
         frame.CopyTo(verified);
         physics.SetPose(second, -Vector3.UnitX, Quaternion.Identity);
         Check(physics.Raycast(origin, segment, out hit) && hit.Entity == second);
@@ -162,9 +191,9 @@ internal static class Program {
     }
 
     private static void PlaneMotion() {
-        using var frame = new Frame();
-        using var saved = new Frame();
-        using var fresh = new Frame();
+        using var frame = new OwnedFrame();
+        using var saved = new OwnedFrame();
+        using var fresh = new OwnedFrame();
         var world = frame.EnablePhysics(-10 * Vector3.UnitY);
         var e = frame.Create();
         var sphere = Body.Sphere(Vector3.UnitY, 0.5f);
@@ -192,7 +221,7 @@ internal static class Program {
     }
 
     private static void BodyLifecycle() {
-        using var frame = new Frame();
+        using var frame = new OwnedFrame();
         Throws<InvalidOperationException>(() => frame.Physics());
         Throws<ArgumentOutOfRangeException>(() => frame.EnablePhysics(new Vector3(float.NaN)));
         Throws<ArgumentOutOfRangeException>(() => frame.EnablePhysics(Vector3.Zero, 0));
@@ -234,17 +263,17 @@ internal static class Program {
         Throws<InvalidOperationException>(() => physics.Add(entity, capsule));
         Check(!physics.Has(entity));
 
-        using var noPhysics = new Frame();
+        using var noPhysics = new OwnedFrame();
         noPhysics.CopyTo(frame);
         Throws<ObjectDisposedException>(() => physics.Step());
         Throws<InvalidOperationException>(() => frame.Physics());
     }
 
     private static void PendingExit(bool sensor, bool visitor) {
-        using var frame = new Frame();
-        using var before = new Frame();
-        using var after = new Frame();
-        using var fresh = new Frame();
+        using var frame = new OwnedFrame();
+        using var before = new OwnedFrame();
+        using var after = new OwnedFrame();
+        using var fresh = new OwnedFrame();
         var physics = frame.EnablePhysics(Vector3.Zero);
         var a = frame.Create();
         var b = frame.Create();
@@ -292,10 +321,10 @@ internal static class Program {
     }
 
     private static void TerrainLifetime() {
-        using var frame = new Frame();
-        using var original = new Frame();
-        using var pending = new Frame();
-        using var fresh = new Frame();
+        using var frame = new OwnedFrame();
+        using var original = new OwnedFrame();
+        using var pending = new OwnedFrame();
+        using var fresh = new OwnedFrame();
         var world = frame.EnablePhysics(-Vector3.UnitY * 10);
         var floor = frame.Create();
         var ball = frame.Create();
@@ -343,10 +372,10 @@ internal static class Program {
     }
 
     private static void Regrab() {
-        using var frame = new Frame();
-        using var before = new Frame();
-        using var holding = new Frame();
-        using var fresh = new Frame();
+        using var frame = new OwnedFrame();
+        using var before = new OwnedFrame();
+        using var holding = new OwnedFrame();
+        using var fresh = new OwnedFrame();
         var world = frame.EnablePhysics(Vector3.Zero);
         var sensor = frame.Create();
         var item = frame.Create();
@@ -416,8 +445,8 @@ internal static class Program {
     }
 
     private static void ReusedJointSlot() {
-        using var frame = new Frame();
-        using var saved = new Frame();
+        using var frame = new OwnedFrame();
+        using var saved = new OwnedFrame();
         var world = frame.EnablePhysics(Vector3.Zero);
         var a = frame.Create();
         var b = frame.Create();

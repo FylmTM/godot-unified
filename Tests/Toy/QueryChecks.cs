@@ -32,7 +32,7 @@ internal static partial class QueryChecks {
     }
 
     private static void Components() {
-        var frame = new Frame();
+        using var frame = new OwnedFrame();
         Check(frame.Count == 0 && !frame.Exists(default));
         foreach (var _ in frame.Query()) {
             throw new InvalidOperationException("Empty frame returned an entity.");
@@ -68,7 +68,7 @@ internal static partial class QueryChecks {
     }
 
     private static void Membership() {
-        var f = new Frame();
+        using var f = new OwnedFrame();
         var a = Spawn(f);
         var b = Spawn(f);
         var c = Spawn(f);
@@ -131,8 +131,8 @@ internal static partial class QueryChecks {
     }
 
     private static void Lifetimes() {
-        var frame = new Frame();
-        var destination = new Frame();
+        using var frame = new OwnedFrame();
+        using var destination = new OwnedFrame();
         Spawn(frame);
         foreach (var _ in frame.Query()) {
             Throws<InvalidOperationException>(() => frame.CopyTo(destination));
@@ -168,14 +168,14 @@ internal static partial class QueryChecks {
     }
 
     private static void GrowthAndRestore(int capacity) {
-        var f = new Frame();
+        using var f = new OwnedFrame();
         f.Reserve<Score>(capacity);
         var a = Spawn(f);
         var b = Spawn(f);
         var c = Spawn(f);
         f.Destroy(b);
         f.Destroy(c);
-        var saved = new Frame();
+        using var saved = new OwnedFrame();
         f.CopyTo(saved);
         var plan = f.Query<Target>();
         int visits = 0;
@@ -207,8 +207,8 @@ internal static partial class QueryChecks {
     }
 
     private static void Singletons() {
-        using var frame = new Frame();
-        using var copy = new Frame();
+        using var frame = new OwnedFrame();
+        using var copy = new OwnedFrame();
         Throws<InvalidOperationException>(() => frame.Singleton<Score>());
         var entities = Enumerable.Range(0, 130).Select(_ => frame.Create()).ToArray();
         var last = entities[^1];
@@ -229,8 +229,8 @@ internal static partial class QueryChecks {
     }
 
     private static void InventoryCopies() {
-        using var frame = new Frame();
-        using var copy = new Frame();
+        using var frame = new OwnedFrame();
+        using var copy = new OwnedFrame();
         var players = Enumerable.Range(0, 130).Select(_ => frame.Create()).ToArray();
         foreach (int count in new[] { 1, 8, 9, 64, 0, 4 }) {
             foreach (var e in players) {
@@ -256,8 +256,8 @@ internal static partial class QueryChecks {
 
     private static void ReferenceComparison() {
         var random = new Random(23);
-        var frame = new Frame();
-        var checkpoint = new Frame();
+        using var frame = new OwnedFrame();
+        using var checkpoint = new OwnedFrame();
         var entities = Enumerable.Range(0, 130).Select(_ => Spawn(frame)).ToArray();
         bool Matches(Entity e) => frame.Has<Score>(e) && frame.Has<Poison>(e) && !frame.Has<Blocked>(e);
 

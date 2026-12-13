@@ -3,20 +3,17 @@ using System.Diagnostics.CodeAnalysis;
 namespace Unified;
 
 /// <summary>State owned by one frame, including any resources needed to restore that state.</summary>
-public interface IFrameExtension : IDisposable {
+internal interface IFrameExtension : IDisposable {
     IFrameExtension CreateCopy();
     void CopyTo(IFrameExtension destination);
     void OnDestroy(Frame frame, Entity entity) { }
 }
 
-public partial class Frame : IDisposable {
-    private Dictionary<Type, IFrameExtension>? _extensions;
-    private bool _disposed;
+public partial class Frame {
+    private OrderedDictionary<Type, IFrameExtension>? _extensions;
 
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
-
-    public T Attach<T>(T extension) where T : class, IFrameExtension {
-        ThrowIfDisposed();
+    internal T Attach<T>(T extension) where T : class, IFrameExtension {
+        RequireWrite();
         ArgumentNullException.ThrowIfNull(extension);
         _extensions ??= [];
         if (!_extensions.TryAdd(typeof(T), extension)) {
@@ -25,7 +22,7 @@ public partial class Frame : IDisposable {
         return extension;
     }
 
-    public bool TryGetExtension<T>([NotNullWhen(true)] out T? value) where T : class, IFrameExtension {
+    internal bool TryGetExtension<T>([NotNullWhen(true)] out T? value) where T : class, IFrameExtension {
         ThrowIfDisposed();
         if (_extensions != null && _extensions.TryGetValue(typeof(T), out var extension)) {
             value = (T)extension;
@@ -36,51 +33,34 @@ public partial class Frame : IDisposable {
         return false;
     }
 
-    public T Extension<T>() where T : class, IFrameExtension =>
+    internal T Extension<T>() where T : class, IFrameExtension =>
         TryGetExtension<T>(out var value) ? value : throw new InvalidOperationException($"No {typeof(T).Name} is attached.");
 
     private void CopyExtensionsTo(Frame destination) {
-        if (destination._extensions != null) {
-            foreach (var (type, extension) in destination._extensions) {
-                if (_extensions == null || !_extensions.ContainsKey(type)) {
-                    destination._extensions.Remove(type);
-                    extension.Dispose();
-                }
-            }
-        }
-        if (_extensions == null) {
+        if (_extensions == null && destination._extensions == null) {
             return;
         }
 
-        destination._extensions ??= [];
-        foreach (var (type, extension) in _extensions) {
-            if (destination._extensions.TryGetValue(type, out var existing)) {
-                extension.CopyTo(existing);
+        // OnDestroy runs in attachment order. Reproduce the source order even when restoring
+        // over a different prediction, while retaining resources such as the local worker pool.
+        var target = destination._extensions ??= [];
+        int count = _extensions?.Count ?? 0;
+        for (int i = 0; i < count; i++) {
+            var (type, source) = _extensions!.GetAt(i);
+            if (i < target.Count && target.GetAt(i).Key == type) {
+                source.CopyTo(target.GetAt(i).Value);
+            } else if (target.Remove(type, out var existing)) {
+                target.Insert(i, type, existing);
+                source.CopyTo(existing);
             } else {
-                destination._extensions.Add(type, extension.CreateCopy());
+                target.Insert(i, type, source.CreateCopy());
             }
         }
-    }
-
-    internal void EnsureNoQueries() {
-        if (_depth != 0) {
-            throw new InvalidOperationException("Finish active queries before driving or disposing the session or frame.");
+        while (target.Count > count) {
+            int last = target.Count - 1;
+            var unused = target.GetAt(last).Value;
+            target.RemoveAt(last);
+            unused.Dispose();
         }
-    }
-
-    public void Dispose() {
-        if (_disposed) {
-            return;
-        }
-        EnsureNoQueries();
-        _disposed = true;
-        _next = _freeCount = 0;
-        if (_extensions != null) {
-            foreach (var extension in _extensions.Values) {
-                extension.Dispose();
-            }
-            _extensions.Clear();
-        }
-        GC.SuppressFinalize(this);
     }
 }

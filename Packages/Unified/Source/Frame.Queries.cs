@@ -27,7 +27,16 @@ public partial class Frame {
     private int WordCount => ((_next - 1) >> 6) + 1;
 
     public Query<Entity> Query() => new(this, null);
-    public Query<T> Query<T>() where T : IQueryResult<T>, allows ref struct => T.Select(new Query<T>(this, null));
+    public Query<T> Query<T>() where T : IQueryResult<T>, allows ref struct {
+        RequireWrite();
+        return T.Select(new Query<T>(this, null));
+    }
+
+    internal void EnsureNoQueries() {
+        if (_depth != 0) {
+            throw new InvalidOperationException("Finish active queries before driving or disposing the session or frame.");
+        }
+    }
 
     internal Condition Append<C>(Condition? previous, bool exclude) where C : unmanaged {
         var pool = Pool<C>();

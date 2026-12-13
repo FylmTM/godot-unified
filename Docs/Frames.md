@@ -7,9 +7,18 @@ the preceding state, replays the affected ticks and corrects the winner.
 
 ## Ownership
 
-Unified is a deterministic simulation library. Gameplay uses entities and
-components through the frame. Supporting a standalone ECS is outside the
-design goals.
+Unified is a deterministic simulation library. Gameplay uses the ECS through
+the current frame. A standalone ECS is outside the public API.
+
+The session owns the live frame and rollback checkpoints. Test gameplay by
+starting a session, submitting inputs and inspecting the results. Only the
+library constructs, copies and disposes frames or registers extensions.
+
+Borrow the mutable frame during initialization and each update. Pass it to
+helpers directly. Between callbacks the frame rejects writes, even in
+Release builds. Never cache it. The same object becomes writable again in
+the next callback, and C# cannot revoke a component reference already in
+use. Keep entity handles and resolve them again instead.
 
 The host drives the session. In [Minimal](../Examples/Minimal/View/Main.cs),
 `Step` submits input and advances the session. `Present` reads the result.
@@ -34,6 +43,8 @@ and reacquire the frame when reading simulation state again.
 4. Read `Predicted` for responsive movement and `Verified` for a reward.
    Both are borrowed views. Finish queries and release component references
    before advancing, reconciling or disposing. Reacquire views afterwards.
+   A view or query throws when its backing state is overwritten, including
+   a correction that lands on the same tick.
    A corrected prediction can reuse an entity ID for a different object.
 5. Dispose the session when the game ends. Drive it from one thread. Do
    not reenter it from callbacks. A failed update or event handler stops
@@ -94,21 +105,19 @@ checkpoint and up to eight predicted ticks by default. Saving every tick
 costs time and memory but lets a correction start immediately before the
 first mismatch. A matching input needs no replay.
 
-`live.CopyTo(checkpoint)` copies tick, [component values](Storage.md),
-membership, generations, free slot order and frame extensions. Reverse the
-call to restore. Finish all queries on both frames first. Each destination
-reuses its own capacity. The copies are for use within a process.
+The session saves the tick, [component values](Storage.md), membership,
+generations, free slot order and frame extensions. Each destination reuses
+its own capacity. The copies are for use within a process.
 
 Keep mutable state in the frame. Static state, wall-clock time, a random
 number generator captured by the update delegate and mutable configuration
 are all outside rollback. Every participant needs identical initial data
 and deterministic rules. The session cannot enforce that by itself.
 
-An optional subsystem can attach owned state implementing `IFrameExtension`.
-It must support an independent copy, overwrite of an existing copy, cleanup
-and disposal. `OnDestroy` runs before components are removed. A game without
-extensions creates no physics world. Keep presentation data in components
-so the same read-only API works with either checkpoint or live state.
+Internal extensions such as physics own state that must survive rollback.
+Their destruction callbacks run in attachment order before components are
+removed. Restoring a checkpoint also restores this order, even when reusing
+objects from another prediction. See the [ownership tests](../Tests/Toy/OwnershipChecks.cs).
 
 ## Questions to validate in games
 

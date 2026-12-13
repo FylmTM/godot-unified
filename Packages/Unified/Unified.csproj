@@ -7,6 +7,7 @@
     <Description>Deterministic gameplay in C# with named component filters.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Unified.Physics;Unified.Tests.Toy;Unified.Tests.Physics;Unified.Tests.Benchmarks" />
     <ProjectReference Include="../Unified.Generators/Unified.Generators.csproj"
                       ReferenceOutputAssembly="false" PrivateAssets="all" />
     <None Include="../Unified.Generators/bin/$(Configuration)/netstandard2.0/Unified.Generators.dll"

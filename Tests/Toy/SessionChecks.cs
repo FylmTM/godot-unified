@@ -6,6 +6,7 @@ namespace Toy;
 
 internal static class SessionChecks {
     public static void Run() {
+        OwnershipChecks.Run();
         CompoundInput();
         WindowAndDuplicates();
         EventChanges();
@@ -224,9 +225,9 @@ internal static class SessionChecks {
     }
 
     private static void Extensions() {
-        using var blank = new Frame();
-        using var checkpoint = new Frame();
-        using var live = new Frame();
+        using var blank = new OwnedFrame();
+        using var checkpoint = new OwnedFrame();
+        using var live = new OwnedFrame();
         var counter = live.Attach(new Counter());
         Throws<InvalidOperationException>(() => live.Attach(new Counter()));
         var e = live.Create();

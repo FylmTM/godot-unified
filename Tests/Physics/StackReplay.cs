@@ -9,7 +9,7 @@ internal static class StackReplay {
     private const int Ticks = 8;
 
     public static void Run(bool benchmark, int divisions = 0) {
-        using var clean = new Frame();
+        using var clean = new OwnedFrame();
         var world = clean.EnablePhysics(new Vector3(0, -9.81f, 0));
         if (divisions == 0) {
             world.Add(clean.Create(), Body.Box(new Vector3(0, -0.5f, 0), new Vector3(16, 0.5f, 16), Motion.Static));
@@ -27,8 +27,8 @@ internal static class StackReplay {
         }
         Check(world.Events.Length > 0);
 
-        using var saved = new Frame();
-        using var live = new Frame();
+        using var saved = new OwnedFrame();
+        using var live = new OwnedFrame();
         clean.CopyTo(saved);
         saved.CopyTo(live);
         var prediction = live.Physics();
@@ -60,10 +60,10 @@ internal static class StackReplay {
     private readonly record struct Pose(Vector3 Position, Quaternion Rotation);
 
     public static void Workers(bool benchmark, bool planar = false) {
-        using var single = new Frame();
-        using var parallel = new Frame();
-        using var fresh = new Frame();
-        using var saved = new Frame();
+        using var single = new OwnedFrame();
+        using var parallel = new OwnedFrame();
+        using var fresh = new OwnedFrame();
+        using var saved = new OwnedFrame();
         var world = single.EnablePhysics(new Vector3(0, -9.81f, 0));
         parallel.EnablePhysics(Vector3.Zero, workerCount: 4);
         if (planar) {
@@ -157,9 +157,9 @@ internal static class StackReplay {
     }
 
     private static void Measure(Frame saved, Frame live, Action<Frame, int> step, string scene, int passes) {
-        var history = new Frame[Ticks];
+        var history = new OwnedFrame[Ticks];
         for (int i = 0; i < history.Length; i++) {
-            history[i] = new Frame();
+            history[i] = new OwnedFrame();
         }
 
         void Correct() {

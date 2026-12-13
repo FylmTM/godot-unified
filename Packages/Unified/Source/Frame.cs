@@ -8,7 +8,8 @@ public readonly record struct Entity(int Index, uint Generation) : IQueryResult<
     static Entity IQueryResult<Entity>.Bind(Frame frame, Entity entity) => entity;
 }
 
-public partial class Frame {
+/// <summary>Gameplay access to the current simulation tick. The session owns the frame.</summary>
+public abstract partial class Frame {
     private Components?[] _pools = [];
     private ulong[] _alive = [];
     private uint[] _generations = [];
@@ -16,14 +17,17 @@ public partial class Frame {
     private int _freeCount;
     private int _next;
 
-    public Frame(int capacity = 0) {
-        Reserve(capacity);
-    }
+    private protected Frame() { }
 
     public int Count => _next - _freeCount;
     public int Tick { get; internal set; }
 
     public void Reserve(int capacity) {
+        RequireWrite();
+        EnsureCapacity(capacity);
+    }
+
+    private void EnsureCapacity(int capacity) {
         ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         if (capacity <= _generations.Length) {
@@ -55,13 +59,13 @@ public partial class Frame {
     }
 
     public Entity Create() {
-        ThrowIfDisposed();
+        RequireWrite();
         int index;
         if (_freeCount != 0) {
             index = _free[--_freeCount];
         } else {
             if (_next == _generations.Length) {
-                Reserve(Math.Max(64, checked(_next * 2)));
+                EnsureCapacity(Math.Max(64, checked(_next * 2)));
             }
             index = _next++;
             _generations[index] = 1;
@@ -84,6 +88,7 @@ public partial class Frame {
     private int Validate(Entity entity) => Exists(entity) ? entity.Index : throw Stale(entity);
 
     public void Destroy(Entity entity) {
+        RequireWrite();
         int index = Validate(entity);
         uint generation = checked(entity.Generation + 1);
         if (_extensions != null) {
@@ -104,6 +109,7 @@ public partial class Frame {
         Exists(entity) && Find<T>() is { } pool && pool.Contains(entity.Index);
 
     public ref T Add<T>(Entity entity, T value = default) where T : unmanaged {
+        RequireWrite();
         int index = Validate(entity);
         var pool = Pool<T>();
         if (pool.Contains(index)) {
@@ -114,6 +120,7 @@ public partial class Frame {
     }
 
     public ref T GetOrAdd<T>(Entity entity) where T : unmanaged {
+        RequireWrite();
         int index = Validate(entity);
         var pool = Pool<T>();
         if (pool.Contains(index)) {
@@ -125,6 +132,7 @@ public partial class Frame {
     }
 
     public bool Remove<T>(Entity entity) where T : unmanaged {
+        RequireWrite();
         int index = Validate(entity);
         if (Find<T>() is not { } pool || !pool.Remove(index)) {
             return false;
@@ -134,6 +142,12 @@ public partial class Frame {
     }
 
     public ref T Edit<T>(Entity entity) where T : unmanaged {
+        RequireWrite();
+        return ref Resolve<T>(entity);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref T Resolve<T>(Entity entity) where T : unmanaged {
         int index = Validate(entity);
         if (Find<T>() is not { } pool || !pool.Contains(index)) {
             throw Missing<T>(entity);
@@ -141,10 +155,15 @@ public partial class Frame {
         return ref pool.At(index);
     }
 
-    public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Edit<T>(entity);
+    public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Resolve<T>(entity);
 
     /// <summary>Resolve the only component of this type. Missing or duplicate instances are game setup errors.</summary>
     public ref T Singleton<T>() where T : unmanaged {
+        RequireWrite();
+        return ref ResolveSingleton<T>();
+    }
+
+    internal ref T ResolveSingleton<T>() where T : unmanaged {
         ThrowIfDisposed();
         var pool = Find<T>();
         var words = (pool?.Members).AsSpan();
@@ -170,7 +189,7 @@ public partial class Frame {
     }
 
     // Copy only simulation state. Query plans, scratch buffers and spare capacity belong to each frame.
-    public void CopyTo(Frame destination) {
+    internal void CopyTo(Frame destination) {
         ArgumentNullException.ThrowIfNull(destination);
         ThrowIfDisposed();
         destination.ThrowIfDisposed();
@@ -184,7 +203,7 @@ public partial class Frame {
         // A growing match revisits each history slot with a slightly larger world.
         // Reserving exactly _next on every visit would reallocate three arrays per tick.
         if (_next > destination._generations.Length) {
-            destination.Reserve(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
+            destination.EnsureCapacity(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
         }
         destination.Tick = Tick;
         destination._next = _next;

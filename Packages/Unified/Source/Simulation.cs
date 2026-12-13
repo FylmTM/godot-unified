@@ -1,6 +1,6 @@
 namespace Unified;
 
-/// <summary>A tick's gameplay context. Persistent state belongs in components or frame extensions.</summary>
+/// <summary>Borrowed for initialization or one update. Keep persistent gameplay state in components.</summary>
 public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where TEvent : unmanaged {
     private TInput[]? _inputs;
     private List<TEvent>? _events;
@@ -27,13 +27,23 @@ public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where
         _events.Add(value);
     }
 
-    internal void Run(Action<Frame<TInput, TEvent>> update, TInput[] inputs, List<TEvent> events) {
+    internal void Initialize(Action<Frame<TInput, TEvent>> initialize) => Run(initialize, null, null);
+
+    internal void Step(Action<Frame<TInput, TEvent>> update, TInput[] inputs, List<TEvent> events) {
+        InvalidateBorrows();
         Tick = checked(Tick + 1);
+        Run(update, inputs, events);
+    }
+
+    private void Run(Action<Frame<TInput, TEvent>> callback, TInput[]? inputs, List<TEvent>? events) {
+        Writable = true;
         _inputs = inputs;
         _events = events;
         try {
-            update(this);
+            callback(this);
         } finally {
+            Writable = false;
+            InvalidateBorrows();
             _inputs = null;
             _events = null;
         }
@@ -43,19 +53,28 @@ public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where
 /// <summary>A borrowed view. Reacquire after advancing or reconciling the session.</summary>
 public readonly struct ReadOnlyFrame {
     private readonly Frame _frame;
+    private readonly long _revision;
 
     internal ReadOnlyFrame(Frame frame) {
         _frame = frame;
+        _revision = frame.Revision;
     }
 
-    public int Tick => _frame.Tick;
-    public int Count => _frame.Count;
-    public bool Exists(Entity entity) => _frame.Exists(entity);
-    public bool Has<T>(Entity entity) where T : unmanaged => _frame.Has<T>(entity);
-    public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref _frame.Read<T>(entity);
-    public ref readonly T Singleton<T>() where T : unmanaged => ref _frame.Singleton<T>();
-    public bool TryRead<T>(Entity entity, out T value) where T : unmanaged => _frame.TryRead(entity, out value);
-    public Query<Entity> Query() => _frame.Query();
+    private Frame Source {
+        get {
+            _frame.ValidateRevision(_revision);
+            return _frame;
+        }
+    }
+
+    public int Tick => Source.Tick;
+    public int Count => Source.Count;
+    public bool Exists(Entity entity) => Source.Exists(entity);
+    public bool Has<T>(Entity entity) where T : unmanaged => Source.Has<T>(entity);
+    public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Source.Read<T>(entity);
+    public ref readonly T Singleton<T>() where T : unmanaged => ref Source.ResolveSingleton<T>();
+    public bool TryRead<T>(Entity entity, out T value) where T : unmanaged => Source.TryRead(entity, out value);
+    public Query<Entity> Query() => Source.Query();
 }
 
 public readonly record struct TickEvent<T>(int Tick, int Index, T Value) where T : unmanaged;

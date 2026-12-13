@@ -7,6 +7,7 @@ public static class PhysicsExtensions {
     /// <summary>Worker count includes the caller. Copying state preserves the destination's worker pool.</summary>
     public static PhysicsWorld EnablePhysics(this Frame frame, Vector3 gravity, int workerCount = 1) {
         ArgumentNullException.ThrowIfNull(frame);
+        frame.RequireWrite();
         PhysicsWorld.Validate(gravity);
         if (workerCount is < 1 or > 32) {
             throw new ArgumentOutOfRangeException(nameof(workerCount));
@@ -18,17 +19,29 @@ public static class PhysicsExtensions {
         return new PhysicsWorld(frame, state);
     }
 
-    public static PhysicsWorld Physics(this Frame frame) => new(frame, frame.Extension<PhysicsState>());
+    public static PhysicsWorld Physics(this Frame frame) {
+        frame.RequireWrite();
+        return new PhysicsWorld(frame, frame.Extension<PhysicsState>());
+    }
 }
 
-/// <summary>One body per entity. Destroying an entity removes its body immediately.</summary>
+/// <summary>Borrowed for one gameplay callback. Destroying an entity removes its body immediately.</summary>
 public readonly struct PhysicsWorld {
     private readonly Frame _frame;
     private readonly PhysicsState _state;
+    private readonly long _revision;
 
     internal PhysicsWorld(Frame frame, PhysicsState state) {
         _frame = frame;
         _state = state;
+        _revision = frame.Revision;
+    }
+
+    private PhysicsState State {
+        get {
+            _frame.ValidateRevision(_revision);
+            return _state;
+        }
     }
 
     internal static void Validate(Vector3 value, [CallerArgumentExpression(nameof(value))] string? name = null) {
@@ -54,7 +67,7 @@ public readonly struct PhysicsWorld {
         : throw new InvalidOperationException($"{entity} has no physics body.");
 
     public bool Has(Entity entity) {
-        _state.Validate();
+        State.Validate();
         return _frame.Has<BodyHandle>(entity);
     }
 
@@ -103,7 +116,7 @@ public readonly struct PhysicsWorld {
             body.Enabled ? 1 : 0,
             body.Locks
         );
-        ulong id = Native.Add(_state.Edit(), definition);
+        ulong id = Native.Add(State.Edit(), definition);
         if (id == 0) {
             throw new InvalidOperationException($"Failed to create a physics body for {entity}.");
         }
@@ -129,7 +142,7 @@ public readonly struct PhysicsWorld {
             MotionLocks.None
         );
         ulong id = Native.AddMesh(
-            _state.Edit(),
+            State.Edit(),
             definition,
             terrain.Vertices,
             terrain.Vertices.Length,
@@ -146,41 +159,41 @@ public readonly struct PhysicsWorld {
         if (!Has(entity)) {
             return false;
         }
-        _state.OnDestroy(_frame, entity);
+        State.OnDestroy(_frame, entity);
         return _frame.Remove<BodyHandle>(entity);
     }
 
     public BodyState Read(Entity entity) {
-        Check(Native.Read(_state.Read(), Id(entity), out var value), entity);
+        Check(Native.Read(State.Read(), Id(entity), out var value), entity);
         return new BodyState(value.Position, value.Rotation, value.Linear, value.Angular, value.Awake != 0, value.Enabled != 0);
     }
 
     public void SetPose(Entity entity, Vector3 position, Quaternion rotation) {
         Validate(position);
         Validate(rotation);
-        Check(Native.Pose(_state.Edit(), Id(entity), position, rotation), entity);
+        Check(Native.Pose(State.Edit(), Id(entity), position, rotation), entity);
     }
 
     public void SetVelocity(Entity entity, Vector3 linear, Vector3 angular = default) {
         Validate(linear);
         Validate(angular);
-        Check(Native.Velocity(_state.Edit(), Id(entity), linear, angular), entity);
+        Check(Native.Velocity(State.Edit(), Id(entity), linear, angular), entity);
     }
 
     public void SetEnabled(Entity entity, bool enabled) =>
-        Check(Native.Enabled(_state.Edit(), Id(entity), enabled ? 1 : 0), entity);
+        Check(Native.Enabled(State.Edit(), Id(entity), enabled ? 1 : 0), entity);
 
     public void SetAwake(Entity entity, bool awake) =>
-        Check(Native.Awake(_state.Edit(), Id(entity), awake ? 1 : 0), entity);
+        Check(Native.Awake(State.Edit(), Id(entity), awake ? 1 : 0), entity);
 
     public void ApplyForce(Entity entity, Vector3 force) {
         Validate(force);
-        Check(Native.Force(_state.Edit(), Id(entity), force, 0), entity);
+        Check(Native.Force(State.Edit(), Id(entity), force, 0), entity);
     }
 
     public void ApplyImpulse(Entity entity, Vector3 impulse) {
         Validate(impulse);
-        Check(Native.Force(_state.Edit(), Id(entity), impulse, 1), entity);
+        Check(Native.Force(State.Edit(), Id(entity), impulse, 1), entity);
     }
 
     /// <summary>Maintain the current relative pose starting at the next step.</summary>
@@ -188,18 +201,20 @@ public readonly struct PhysicsWorld {
         if (a == b) {
             throw new ArgumentException("Cannot weld a body to itself.", nameof(b));
         }
-        ulong id = Native.Weld(_state.Edit(), Id(a), Id(b));
+        ulong id = Native.Weld(State.Edit(), Id(a), Id(b));
         if (id == 0) {
             throw new InvalidOperationException($"Failed to weld {a} to {b}.");
         }
         return new WeldJoint(a, b, id);
     }
 
-    public bool IsValid(WeldJoint joint) =>
-        _frame.TryRead<BodyHandle>(joint.A, out var a) && _frame.TryRead<BodyHandle>(joint.B, out var b) &&
-        Native.IsValid(_state.Read(), joint.Id, a.Id, b.Id) != 0;
+    public bool IsValid(WeldJoint joint) {
+        var state = State;
+        return _frame.TryRead<BodyHandle>(joint.A, out var a) && _frame.TryRead<BodyHandle>(joint.B, out var b) &&
+            Native.IsValid(state.Read(), joint.Id, a.Id, b.Id) != 0;
+    }
 
-    public bool Release(WeldJoint joint) => IsValid(joint) && Native.Release(_state.Edit(), joint.Id) != 0;
+    public bool Release(WeldJoint joint) => IsValid(joint) && Native.Release(State.Edit(), joint.Id) != 0;
 
     public void Step(float deltaTime = 1f / 60, int substeps = 4) {
         if (!float.IsFinite(deltaTime) || deltaTime <= 0) {
@@ -208,11 +223,11 @@ public readonly struct PhysicsWorld {
         if (substeps is < 1 or > 128) {
             throw new ArgumentOutOfRangeException(nameof(substeps));
         }
-        _state.Step(deltaTime, substeps);
+        State.Step(deltaTime, substeps);
     }
 
     /// <summary>Borrowed until the next step or restore. Process exits before enters, then ongoing contacts.</summary>
-    public ReadOnlySpan<PhysicsEvent> Events => _state.Events;
+    public ReadOnlySpan<PhysicsEvent> Events => State.Events;
 
     /// <summary>Cast from origin to origin + translation. Ignore initial overlaps. Exact ties favor the lower entity index.</summary>
     public bool Raycast(Vector3 origin, Vector3 translation, out RayHit hit, ulong mask = ulong.MaxValue, bool includeSensors = true) =>
@@ -239,8 +254,8 @@ public readonly struct PhysicsWorld {
         }
         int sensors = includeSensors ? 1 : 0;
         int found = radius == 0
-            ? Native.Ray(_state.Read(), origin, translation, mask, sensors, out var value)
-            : Native.SphereCast(_state.Read(), origin, translation, radius, mask, sensors, out value);
+            ? Native.Ray(State.Read(), origin, translation, mask, sensors, out var value)
+            : Native.SphereCast(State.Read(), origin, translation, radius, mask, sensors, out value);
         if (found == 0) {
             hit = default;
             return false;
@@ -267,8 +282,9 @@ public readonly struct PhysicsWorld {
         Validate(center);
         ValidateRadius(radius);
 
-        Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : _state.OverlapBuffer(results.Length);
-        count = Native.Overlap(_state.Read(), center, radius, mask, includeSensors ? 1 : 0, ids, ids.Length);
+        var state = State;
+        Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : state.OverlapBuffer(results.Length);
+        count = Native.Overlap(state.Read(), center, radius, mask, includeSensors ? 1 : 0, ids, ids.Length);
         if (count < 0) {
             throw new InvalidOperationException("Physics sphere overlap failed.");
         }

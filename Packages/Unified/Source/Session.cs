@@ -6,7 +6,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
     where TEvent : unmanaged, IEquatable<TEvent> {
 
     private sealed class Slot(int players) {
-        internal readonly Frame State = new();
+        internal readonly OwnedFrame State = new();
         internal readonly TInput[] Inputs = new TInput[players];
         internal readonly bool[] Received = new bool[players];
         internal List<TEvent> Events = [];
@@ -54,7 +54,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
 
         try {
-            initialize(_live);
+            _live.Initialize(initialize);
             _live.CopyTo(_history[0].State);
         } catch {
             Dispose();
@@ -65,8 +65,13 @@ public sealed class Session<TInput, TEvent> : IDisposable
     public int PlayerCount => _live.PlayerCount;
     public int PredictionWindow => _history.Length - 1;
     public int ReplayedTicks { get; private set; }
-    public ReadOnlyFrame Predicted => new(_live);
-    public ReadOnlyFrame Verified => new(At(_verified).State);
+    public ReadOnlyFrame Predicted => View(_live);
+    public ReadOnlyFrame Verified => View(At(_verified).State);
+
+    private ReadOnlyFrame View(Frame frame) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new ReadOnlyFrame(frame);
+    }
 
     public event Action<TickEvent<TEvent>>? Emitted;
     public event Action<TickEvent<TEvent>>? Retracted;
@@ -132,6 +137,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
         try {
             if (_dirty != 0) {
                 int last = _live.Tick;
+                _live.InvalidateBorrows();
                 At(_dirty - 1).State.CopyTo(_live);
                 _dirty = 0;
                 while (_live.Tick < last) {
@@ -168,7 +174,8 @@ public sealed class Session<TInput, TEvent> : IDisposable
 
         (_previous, next.Events) = (next.Events, _previous);
         next.Events.Clear();
-        _live.Run(_update, next.Inputs, next.Events);
+        _live.Step(_update, next.Inputs, next.Events);
+        next.State.InvalidateBorrows();
         _live.CopyTo(next.State);
 
         // A replay can change the payload at a given ordinal, remove an event or add a new one.
@@ -225,6 +232,6 @@ public sealed class Session<TInput, TEvent> : IDisposable
         foreach (var slot in _history) {
             slot.State.Dispose();
         }
-        _live.Dispose();
+        _live.Release();
     }
 }

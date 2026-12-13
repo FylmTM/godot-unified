@@ -31,8 +31,8 @@ benchmark `frame.EnablePhysics(gravity, workerCount: 4)`. The count includes
 the caller and ranges from 1 to 32. The destination keeps its local worker
 pool on restore. A fresh copy uses one worker if first materialized by a query.
 Worker selection is independent of substeps, which affect gameplay.
-Dispose worlds promptly. This solver build supports at most 128 simultaneously
-materialized worlds in one process.
+The session disposes its worlds. This solver build supports at most 128
+simultaneously materialized worlds in one process.
 
 - Process exits, then enters, then ongoing contacts. Within a phase, contacts
   precede sensors. Each group is sorted by the two entity handles. Sensor A
@@ -47,10 +47,9 @@ materialized worlds in one process.
   ties favor the smaller entity index. `TryOverlapSphere` reports entities in index order.
   An undersized span gets no partial results. Retry with the required count.
   Queries see the current world, including changes since the last step.
-- Mirror poses needed for presentation into components after stepping. A
-  view can then read either session frame without materializing another solver.
-  Session views expose no spatial queries. A standalone frame copy can
-  materialize a separate solver on first use.
+- Get `frame.Physics()` in each update. A saved world handle expires when
+  the callback returns. Mirror poses into components after stepping so views
+  can read either session frame. Session views expose no spatial queries.
 
 For a top-down game on a flat plane, use zero gravity and try
 `Body.Sphere(position, radius) with { Locks = MotionLocks.LinearY }`.

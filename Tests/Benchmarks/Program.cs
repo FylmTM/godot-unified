@@ -62,8 +62,8 @@ internal static partial class Program {
     }
 
     private static void Storage(int count) {
-        using var frame = new Frame();
-        using var copy = new Frame();
+        using var frame = new OwnedFrame();
+        using var copy = new OwnedFrame();
         Spawn(frame, count);
         int batch = 262144 / count;
         int named = Measure("named movement", batch, () => Move(frame, 0));
