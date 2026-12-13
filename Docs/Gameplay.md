@@ -99,6 +99,11 @@ constructor. Pass `new Combo()` to run it. C# evaluates arguments on every
 call. If initialization draws a random number, guard it with `Has` and
 call `Add` only when the component is missing.
 
+Use `Set` when a new value should replace the entire component. For example,
+`frame.Set(target, new Poison(damage))` applies poison on the first hit and
+replaces its strength on later hits. Replacement updates the stored value
+in place, so a filter already bound to that component sees the change.
+
 If a game expects exactly one instance, add it as an ordinary component.
 Use `ref var state = ref frame.Singleton<Encounter>();` to update it.
 Missing or duplicate instances throw. A session view returns a read-only

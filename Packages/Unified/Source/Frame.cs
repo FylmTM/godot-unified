@@ -132,6 +132,9 @@ public abstract partial class Frame {
         return ref pool.Add(index, initialValue);
     }
 
+    /// <summary>Inserts a component or replaces its entire value in place.</summary>
+    public void Set<T>(Entity entity, T value) where T : unmanaged => GetOrAdd<T>(entity) = value;
+
     public bool Remove<T>(Entity entity) where T : unmanaged {
         RequireWrite();
         int index = Validate(entity);

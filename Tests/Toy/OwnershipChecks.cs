@@ -38,6 +38,7 @@ internal static class OwnershipChecks {
         Throws<InvalidOperationException>(() => saved.Add<Position>(player));
         Throws<InvalidOperationException>(() => saved.Edit<Score>(player));
         Throws<InvalidOperationException>(() => saved.GetOrAdd<Score>(player));
+        Throws<InvalidOperationException>(() => saved.Set(player, new Score(3)));
         Throws<InvalidOperationException>(() => saved.Singleton<Score>());
         Throws<InvalidOperationException>(() => saved.Remove<Score>(player));
         Throws<InvalidOperationException>(() => saved.Destroy(player));

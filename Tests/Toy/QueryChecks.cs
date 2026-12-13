@@ -28,6 +28,7 @@ internal static partial class QueryChecks {
         Components();
         ComponentInitialization();
         CorrectedInitialization();
+        CorrectedReplacement();
         Membership();
         Lifetimes();
         GrowthAndRestore(0);
@@ -63,6 +64,8 @@ internal static partial class QueryChecks {
         Check(!frame.Has<Score>(replacement));
         Throws<InvalidOperationException>(() => frame.Add<Score>(e));
         Throws<InvalidOperationException>(() => frame.GetOrAdd(e, new Score(3)));
+        Throws<InvalidOperationException>(() => frame.Set(e, new Score(3)));
+        Check(!frame.Has<Score>(replacement));
         Throws<InvalidOperationException>(() => frame.Destroy(e));
         Throws<InvalidOperationException>(() => frame.Edit<Score>(e));
         Throws<ArgumentOutOfRangeException>(() => frame.Reserve(-1));
@@ -120,6 +123,33 @@ internal static partial class QueryChecks {
         Check(retracted is [101] && confirmed is [8]);
     }
 
+    private static void CorrectedReplacement() {
+        // Each application replaces the previous poison, including a corrected prediction.
+        using var session = new Session<int, Poison>(
+            1,
+            frame => frame.Add<Score>(frame.Create()),
+            frame => {
+                foreach (var target in frame.Query().With<Score>()) {
+                    frame.Set(target, new Poison(frame.Input(0)));
+                    frame.Emit(frame.Read<Poison>(target));
+                }
+            }
+        );
+        var retracted = new List<Poison>();
+        var confirmed = new List<Poison>();
+        session.Retracted += notice => retracted.Add(notice.Value);
+        session.Confirmed += notice => confirmed.Add(notice.Value);
+
+        session.Submit(1, 0, 3);
+        Check(session.Advance() && session.Advance());
+        Check(session.Predicted.Singleton<Poison>().Damage == 3);
+        session.Submit(2, 0, 9);
+        session.Reconcile();
+
+        Check(session.ReplayedTicks == 1 && session.Verified.Singleton<Poison>().Damage == 9);
+        Check(retracted is [{ Damage: 3 }] && confirmed is [{ Damage: 3 }, { Damage: 9 }]);
+    }
+
     private static Entity Spawn(Frame frame) {
         var e = frame.Create();
         frame.Add(e, new Poison(1));
@@ -147,7 +177,9 @@ internal static partial class QueryChecks {
                 f.Remove<Poison>(c);
                 f.Remove<Blocked>(revived);
                 f.Add<Blocked>(blocked);
-                f.Add(added, new Poison(2));
+                f.Set(added, new Poison(2));
+                f.Set(a, new Poison(4));
+                Check(target.Effect.Damage == 4);
                 foreach (var nested in f.Query().With<Score, Poison>()) {
                     if (nested == a) {
                         f.Destroy(d);
@@ -165,6 +197,7 @@ internal static partial class QueryChecks {
             f.Remove<Poison>(e);
         }
         Check(seen.SequenceEqual([a, b, c]));
+        Check(f.Read<Score>(a).Points == 6);
         Check(f.Read<Score>(c).Points == 4);
         seen.Clear();
         foreach (var target in query) {
