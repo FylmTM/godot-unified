@@ -7,7 +7,9 @@ namespace PhysicsTests;
 internal static class SpatialChecks {
     public static void Run() {
         SpatialQueries();
+        CrowdedOverlap();
         TerrainLifetime();
+        CorrectedTerrain();
     }
 
     private static void SpatialQueries() {
@@ -72,6 +74,84 @@ internal static class SpatialChecks {
         Check(!physics.Read(first).Enabled && physics.Raycast(origin, segment, out hit) && hit.Entity == second);
         physics.SetEnabled(first, true);
         Check(physics.Read(first).Enabled && physics.Raycast(origin, segment, out hit) && hit.Entity == first);
+    }
+
+    private static void CrowdedOverlap() {
+        using var frame = new OwnedFrame();
+        var world = frame.EnablePhysics(Vector3.Zero);
+        var entities = Enumerable.Range(0, 257).Select(_ => frame.Create()).ToArray();
+        for (int i = entities.Length - 1; i >= 0; i--) {
+            world.Add(entities[i], Body.Sphere(Vector3.Zero, 1, Motion.Static));
+        }
+
+        // The large-query path reuses its buffer. An undersized call must leave the entire caller buffer intact.
+        var hits = new Entity[entities.Length];
+        Array.Fill(hits, entities[^1]);
+        Check(!world.TryOverlapSphere(Vector3.Zero, 1, hits.AsSpan(1), out int count));
+        Check(count == entities.Length && hits.All(hit => hit == entities[^1]));
+        Check(world.TryOverlapSphere(Vector3.Zero, 1, hits, out count));
+        Check(count == entities.Length && hits.SequenceEqual(entities));
+        world.SetEnabled(entities[0], false);
+        Check(world.TryOverlapSphere(Vector3.Zero, 1, hits, out count));
+        Check(count == entities.Length - 1 && hits.AsSpan(0, count).SequenceEqual(entities.AsSpan(1)));
+        Check(world.TryOverlapSphere(Vector3.Zero, 1, hits, out count, mask: 0) && count == 0);
+    }
+
+    private static void CorrectedTerrain() {
+        static void Tile(PhysicsWorld world, Entity entity, float x, float height) {
+            ReadOnlySpan<Vector3> points = [new(-1, height, -1), new(0, height, 1), new(1, height, -1)];
+            world.Add(entity, new Terrain(points, [0, 1, 2]) { Position = new Vector3(x, 0, 0) });
+        }
+
+        static Session<int, float> Start() {
+            Entity left = default;
+            return new Session<int, float>(
+                1,
+                frame => {
+                    var physics = frame.EnablePhysics(Vector3.Zero);
+                    left = frame.Create();
+                    Tile(physics, left, -3, 0);
+                    physics.Add(frame.Create(), Body.Box(Vector3.Zero, Vector3.One, Motion.Static));
+                    Tile(physics, frame.Create(), 3, 2);
+                },
+                frame => {
+                    var physics = frame.Physics();
+                    if (frame.Tick == 1) {
+                        // Replace the first mesh while a hull and a later mesh keep their native slots.
+                        Check(physics.Remove(left));
+                        Tile(physics, left, -3, frame.Input(0));
+                    }
+                    physics.Step();
+                    ReadOnlySpan<int> probes = [-3, 0, 3];
+                    foreach (int x in probes) {
+                        Check(physics.Raycast(new Vector3(x, 5, 0), -10 * Vector3.UnitY, out var hit));
+                        frame.Emit(hit.Point.Y);
+                    }
+                }
+            );
+        }
+
+        using var clean = Start();
+        using var late = Start();
+        var expected = new List<TickEvent<float>>();
+        var actual = new List<TickEvent<float>>();
+        clean.Confirmed += expected.Add;
+        late.Confirmed += actual.Add;
+        for (int tick = 1; tick <= 3; tick++) {
+            clean.Submit(tick, 0, tick == 1 ? -1 : 0);
+            Check(clean.Advance() && late.Advance());
+        }
+        late.Submit(1, 0, -1);
+        late.Reconcile();
+        // Correct again from the saved replacement itself.
+        late.Submit(2, 0, 0);
+        late.Submit(3, 0, 0);
+        late.Reconcile();
+        Check(late.ReplayedTicks == 5 && actual.Count == 9 && actual.SequenceEqual(expected));
+        float[] heights = [-1, 1, 2];
+        foreach (var hit in actual) {
+            Check(MathF.Abs(hit.Value - heights[hit.Index]) < 0.001f);
+        }
     }
 
     private static void TerrainLifetime() {
