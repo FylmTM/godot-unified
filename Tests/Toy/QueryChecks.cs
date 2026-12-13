@@ -7,6 +7,7 @@ namespace Toy;
 internal static partial class QueryChecks {
     private readonly struct Blocked;
     private readonly record struct Poison(int Damage);
+    private enum Status : byte { Healthy, Poisoned }
 
     private record struct Health(int Points) {
         public Health() : this(100) { }
@@ -24,12 +25,18 @@ internal static partial class QueryChecks {
         public ref Score Health;
     }
 
+    [Filter]
+    private ref partial struct CureTarget {
+        public ref Status Status;
+    }
+
     public static void Run() {
         Components();
         ComponentInitialization();
         CorrectedInitialization();
         CorrectedReplacement();
         Membership();
+        EnumBinding();
         Lifetimes();
         GrowthAndRestore(0);
         GrowthAndRestore(256);
@@ -37,6 +44,18 @@ internal static partial class QueryChecks {
         InventoryCopies();
         Singletons();
         ReferenceComparison();
+    }
+
+    private static void EnumBinding() {
+        using var frame = new OwnedFrame();
+        var target = frame.Create();
+        frame.Add(target, Status.Poisoned);
+        frame.Create();
+        foreach (var match in frame.Query<CureTarget>()) {
+            Check(match.Status == Status.Poisoned);
+            match.Status = Status.Healthy;
+        }
+        Check(frame.Read<Status>(target) == Status.Healthy);
     }
 
     private static void Components() {

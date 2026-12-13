@@ -132,7 +132,8 @@ above independent of pointer support and component storage.
 
 ### Declaring a filter
 
-Declare each component once. Include an entity field when the loop needs
+Declare each component once. Fields can reference unmanaged structs or
+enums, such as a unit's stance. Include an entity field when the loop needs
 the handle. A compiler source generator derives the required types and
 binds each field using the frame's read or edit operation.
 

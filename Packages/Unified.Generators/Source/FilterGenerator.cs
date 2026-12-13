@@ -96,8 +96,10 @@ public sealed class FilterGenerator : IIncrementalGenerator {
             if (field.RefKind == RefKind.None) {
                 return new Result(field, $"Use ref or ref readonly for {field.Name} to avoid a component copy.");
             }
-            if (field.Type.TypeKind != TypeKind.Struct || !field.Type.IsUnmanagedType || field.Type.IsRefLikeType) {
-                return new Result(field, $"{field.Name} must reference an unmanaged component struct.");
+            var componentType = field.Type;
+            bool supported = componentType.TypeKind is TypeKind.Struct or TypeKind.Enum;
+            if (!supported || !componentType.IsUnmanagedType || componentType.IsRefLikeType) {
+                return new Result(field, $"{field.Name} must reference an unmanaged struct or enum.");
             }
             if (!components.Add(field.Type)) {
                 return new Result(field, $"{field.Type.Name} is bound twice in {filter.Name}.");
