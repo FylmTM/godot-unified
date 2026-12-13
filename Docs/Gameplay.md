@@ -96,9 +96,13 @@ if (frame.Has<Velocity>(target)) {
 }
 ```
 
-Use `Add` when a component must be new. Use `GetOrAdd` to keep an existing
-component or supply its starting value on first use. Both return a writable
-reference. For example, a new combo starts with a multiplier of one.
+Use `Add` when a component must be new. A duplicate throws. If two players
+can mark the same target, check `Has<Marked>` before adding the mark and
+awarding the first player. Both actions belong inside the same guard.
+
+Use `GetOrAdd` to keep an existing component or supply its starting value
+on first use. Like `Add`, it returns a writable reference. For example,
+a new combo starts with a multiplier of one.
 
 ```csharp
 ref var combo = ref frame.GetOrAdd(player, new Combo { Multiplier = 1 });
