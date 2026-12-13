@@ -25,6 +25,13 @@ public abstract partial class Frame {
     public void Reserve(int capacity) {
         RequireWrite();
         EnsureCapacity(capacity);
+        EnsureFreeCapacity(capacity);
+    }
+
+    private void EnsureFreeCapacity(int count) {
+        if (count > _free.Length) {
+            Array.Resize(ref _free, Math.Max(count, Math.Max(16, checked(_free.Length * 2))));
+        }
     }
 
     private void EnsureCapacity(int capacity) {
@@ -35,7 +42,6 @@ public abstract partial class Frame {
         }
 
         Array.Resize(ref _generations, capacity);
-        Array.Resize(ref _free, capacity);
         Array.Resize(ref _alive, ((capacity - 1) >> 6) + 1);
     }
 
@@ -96,6 +102,7 @@ public abstract partial class Frame {
                 extension.OnDestroy(this, entity);
             }
         }
+        EnsureFreeCapacity(_freeCount + 1);
         _generations[index] = generation;
         _alive[index >> 6] &= ~(1UL << index);
         foreach (var pool in _pools) {
@@ -205,7 +212,7 @@ public abstract partial class Frame {
         }
 
         // A growing match revisits each history slot with a slightly larger world.
-        // Reserving exactly _next on every visit would reallocate three arrays per tick.
+        // Grow geometrically and reserve only the free slots this checkpoint needs.
         if (_next > destination._generations.Length) {
             destination.EnsureCapacity(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
         }
@@ -219,7 +226,10 @@ public abstract partial class Frame {
         destination._next = _next;
         destination._freeCount = _freeCount;
         Array.Copy(_generations, destination._generations, _next);
-        Array.Copy(_free, destination._free, _freeCount);
+        if (_freeCount != 0) {
+            destination.EnsureFreeCapacity(_freeCount);
+            Array.Copy(_free, destination._free, _freeCount);
+        }
         Array.Clear(destination._alive);
         Array.Copy(_alive, destination._alive, WordCount);
 

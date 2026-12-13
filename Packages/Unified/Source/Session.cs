@@ -242,6 +242,11 @@ public sealed class Session<TInput, TEvent> : IDisposable
         next.State.InvalidateBorrows();
         _live.CopyTo(next.State);
 
+        // Confirmations read the checkpoint directly. Only speculative listeners need a diff.
+        if (Emitted == null && Retracted == null) {
+            return;
+        }
+
         // A replay can change the payload at a given ordinal, remove an event or add a new one.
         for (int i = 0; i < _previous.Count; i++) {
             if (i >= next.Events.Count || !_previous[i].Equals(next.Events[i])) {
@@ -268,6 +273,9 @@ public sealed class Session<TInput, TEvent> : IDisposable
         while (_verified < _live.Tick && At(_verified + 1).Known == SlotCount) {
             At(_verified).Retire();
             var slot = At(++_verified);
+            if (Confirmed == null) {
+                continue;
+            }
             for (int i = 0; i < slot.Events.Count; i++) {
                 Confirmed?.Invoke(new TickEvent<TEvent>(_verified, i, slot.Events[i]));
             }

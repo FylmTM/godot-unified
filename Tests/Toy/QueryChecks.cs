@@ -33,6 +33,7 @@ internal static partial class QueryChecks {
         Lifetimes();
         GrowthAndRestore(0);
         GrowthAndRestore(256);
+        RestoreFreeSlots();
         InventoryCopies();
         Singletons();
         ReferenceComparison();
@@ -297,6 +298,31 @@ internal static partial class QueryChecks {
             visits++;
         }
         Check(visits == 1);
+    }
+
+    private static void RestoreFreeSlots() {
+        using var live = new OwnedFrame();
+        using var checkpoint = new OwnedFrame();
+        var entities = Enumerable.Range(0, 257).Select(_ => live.Create()).ToArray();
+        // Reuse a checkpoint with an empty, growing, shrinking and empty free list.
+        foreach (int count in new[] { 0, 1, 17, 200, 257, 3, 0 }) {
+            for (int i = 0; i < count; i++) {
+                live.Destroy(entities[i]);
+            }
+            live.CopyTo(checkpoint);
+            for (int i = count - 1; i >= 0; i--) {
+                live.Create();
+            }
+            checkpoint.CopyTo(live);
+            Check(live.Count == entities.Length - count);
+            for (int i = count - 1; i >= 0; i--) {
+                var previous = entities[i];
+                var replacement = live.Create();
+                Check(replacement.Index == previous.Index && replacement.Generation == previous.Generation + 1);
+                entities[i] = replacement;
+            }
+            Check(live.Count == entities.Length);
+        }
     }
 
     private static void Singletons() {

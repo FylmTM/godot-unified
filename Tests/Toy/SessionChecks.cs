@@ -11,6 +11,7 @@ internal static class SessionChecks {
         CompoundInput();
         WindowAndDuplicates();
         EventChanges();
+        LateEventSubscriptions();
         Extensions();
         Failures();
         foreach (int window in new[] { 1, 2, 8, 24 }) {
@@ -122,6 +123,28 @@ internal static class SessionChecks {
         notices.Clear();
         session.Reconcile();
         Check(notices.Count == 0);
+    }
+
+    private static void LateEventSubscriptions() {
+        using var session = new Session<int, int>(1, _ => { }, frame => frame.Emit(frame.Input(0)));
+        Check(session.Advance());
+        var confirmed = new List<int>();
+        session.Confirmed += notice => confirmed.Add(notice.Value);
+        session.Submit(1, 0, 0);
+        session.Reconcile();
+        Check(confirmed is [0]);
+
+        Check(session.Advance());
+        session.Submit(2, 0, 3);
+        session.Reconcile();
+        Check(confirmed is [0, 3]);
+
+        Check(session.Advance());
+        var retracted = new List<int>();
+        session.Retracted += notice => retracted.Add(notice.Value);
+        session.Submit(3, 0, 5);
+        session.Reconcile();
+        Check(retracted is [3] && confirmed is [0, 3, 5]);
     }
 
     // Independently compute each verified tick. Each batch fills the ring, arrives out of order and

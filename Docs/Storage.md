@@ -165,6 +165,8 @@ host GC pressure, physics and more complex queries untested.
 **Agreed.** Component pools grow automatically. Games can reserve space
 during setup to reduce allocations during play. The pool can grow beyond
 the reservation while preserving references to surviving components.
+Each checkpoint grows its free list as entities are destroyed. A large
+live population alone does not require an equally large list of empty slots.
 
 Collections inside components initially have fixed capacity. For example,
 when a new player joins, the inventory pool can grow to accommodate them.
