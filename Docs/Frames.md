@@ -148,6 +148,36 @@ Their destruction callbacks run in attachment order before components are
 removed. Restoring a checkpoint also restores this order, even when reusing
 objects from another prediction. See the [ownership tests](../Tests/Toy/OwnershipChecks.cs).
 
+## Arithmetic across peers
+
+Local replay can reproduce a different answer on each peer. For example,
+move a pickup from 0.9 m to 1.3 m in 64 ticks. On tick 16, a player gets
+the pickup if its X coordinate has reached 1 m.
+
+```csharp
+var point = Vector3.Lerp(start, end, frame.Tick / 64f);
+bool reached = point.X >= 1f;
+```
+
+In a Windows x64 .NET 11 test with `System.Numerics.Vector3`, one process
+computed 1 and another computed 0.99999994. Changing the available CPU
+instructions changed how the multiply and add rounded. Both processes
+replayed a late input correctly against their own uninterrupted run.
+
+When the rule is an exact crossing, compare integer units before division.
+Here `startCm`, `endCm` and `lineCm` are 90, 130 and 100. The duration is
+64 ticks and `tick` ranges from zero through the duration.
+
+```csharp
+long scaledPosition = (long)startCm * (duration - tick) + (long)endCm * tick;
+bool reached = scaledPosition >= (long)lineCm * duration;
+```
+
+Keep interpolation for display separate. Bound the integer ranges and
+compare gameplay state and ordered events across target builds. The
+[physics replay](Physics.md#what-survives-rollback) checks a specific
+solver workload. It cannot certify arbitrary C# arithmetic.
+
 ## Questions to validate in games
 
 - Keep the checkpoint ring while predictions usually match. A headless

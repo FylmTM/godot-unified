@@ -54,6 +54,8 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   license, maintenance, transitive costs and impact on game builds first.
 - Test observable behavior and failure cases. Include replay and correction
   when a change can affect simulation results or presentation events.
+  For simulation math, compare identical inputs across builds or CPU
+  feature sets. [Local replay alone can miss differences](Docs/Frames.md#arithmetic-across-peers).
   Keep documentation and tooling small enough to maintain alongside code.
 - Run relevant checks before committing. Keep benchmarks short and report the
   workload, environment and limits of the evidence.

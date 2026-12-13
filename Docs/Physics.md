@@ -78,7 +78,8 @@ binary for the build machine's runtime identifier and the
 A consumer of the binary package does not need the native compiler.
 Windows x64 is the tested target. Distribute the same solver build to all
 participants. Other CPUs, platforms, compiler settings and exported games
-need their own replay checks.
+need their own replay checks. Check [managed gameplay arithmetic](Frames.md#arithmetic-across-peers)
+separately from the solver.
 
 ## What survives rollback
 
