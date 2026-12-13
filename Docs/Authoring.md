@@ -138,17 +138,24 @@ appropriate to the effect. The intended boundary prevents presentation code
 from mutating gameplay state. UI actions enter the simulation through inputs
 or commands.
 
-Favor library defaults for entity view lifetime, transform interpolation and
-correction smoothing. Keep a way to customize individual effects.
+The host currently places the nodes. The agreed first version of the
+library's entity views gives each view two independent choices.
 
-For now the host owns smoothing. Interpolation between physics ticks and
-hiding a corrected prediction solve different problems. A host can copy
-predicted positions, call `Reconcile()`, then measure the displacement
-at the same tick before calling `Advance()`. Apply the opposite displacement
-to the view and decay that offset each render update. This keeps ordinary
-movement responsive. Clear the offset on a teleport or a change of identity.
-Drive locomotion from simulation movement so a settling offset cannot
-keep a stationary character's running animation active.
+- **Timeline.** Read the target pose from `Predicted` for responsive local
+  movement or `Verified` to avoid displaying guesses about a remote player.
+  Verified movement starts later. Check interactions across timelines. A
+  predicted projectile can appear to hit a remote player before the player
+  reaches the impact point on screen.
+- **Smoothing.** Use exponential decay by default or apply the target
+  directly. Each render update, blend the displayed position and rotation
+  toward the target with weight `1 - exp(-renderDelta / smoothTime)`.
+  Default to one simulation tick for `smoothTime` and allow a per-view
+  override. Snap on spawn, teleport or change of identity. Drive locomotion
+  from simulation movement so a settling view cannot keep running in place.
+
+These choices need only the displayed pose and the current target. They
+leave input prediction and rollback unchanged. Defer partial prediction
+and snapshot interpolation until a game needs transform history.
 
 Use individual nodes for a few animated actors. For a crowd of identical
 objects, the [2D example](../Examples/Horde/Display.cs) builds transforms
