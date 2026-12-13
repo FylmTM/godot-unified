@@ -75,3 +75,19 @@ when no exit was queued at save time. Reuse the visitor's slot immediately.
 The exit must identify the old visitor and the enter must identify the new
 one. Keep the old shape's owner and generation available through event
 delivery and restore that mapping along with the solver state.
+
+### Geometry and query ordering
+
+Test a shared catalog of immutable meshes. Resolve the geometry once and
+save its identity and scale per shape. Avoid hashing an unchanged terrain
+mesh at every save. Keep geometry alive while a live world or checkpoint
+can still reference it. Replace a mesh on an existing shape, restore an
+older tick, then compare ground heights and contact events. Body motion
+alone can remain unchanged across the swap.
+
+For two colliders at exactly the same distance, reverse creation order
+and verify the same gameplay target wins. A ray can keep the best hit by
+distance, entity and collider key while visiting all ties. Returning the
+first hit or clipping off equal hits can change the winner. Compare stable
+asset IDs and logical results across worlds. Local catalog indices and
+addresses may differ.
