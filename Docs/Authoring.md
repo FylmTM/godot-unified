@@ -62,6 +62,30 @@ dotnet pack Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
 dotnet pack Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
 ```
 
+### Switching without editing the game
+
+When both modes are useful, configure the package feed once. Use a conditional
+import in the simulation project in place of the unconditional import above.
+Pin the package version available in that feed.
+
+```xml
+<PropertyGroup>
+  <UnifiedPhysics>true</UnifiedPhysics>
+</PropertyGroup>
+<Import Project="$(UnifiedCheckout)/Unified.props" Condition="'$(UnifiedCheckout)' != ''" />
+<ItemGroup Condition="'$(UnifiedCheckout)' == ''">
+  <PackageReference Include="Unified.Physics" Version="[0.1.0-local.1]" />
+</ItemGroup>
+```
+
+Set `UnifiedCheckout` to an absolute checkout directory in the environment
+used by the game and IDE. Clear it to return to the package. For one build,
+pass `-p:UnifiedCheckout=/path/to/godot-unified` to `dotnet build`.
+Allow restore when switching. A Godot host referencing that simulation
+project needs no additional import unless it declares filters of its own.
+
+### Build dependencies
+
 The runtime targets .NET 11 with no package dependencies. The generator
 targets .NET Standard 2.0 and uses Microsoft's MIT-licensed Roslyn C#
 package privately. Pinning the compiler API keeps the generator compatible
@@ -97,6 +121,19 @@ or commands.
 
 Favor library defaults for entity view lifetime, transform interpolation and
 correction smoothing. Keep a way to customize individual effects.
+
+For now the host owns smoothing. Interpolation between physics ticks and
+hiding a corrected prediction solve different problems. A host can copy
+predicted positions, call `Reconcile()`, then measure the displacement
+at the same tick before calling `Advance()`. Apply the opposite displacement
+to the view and decay that offset each render update. This keeps ordinary
+movement responsive. Clear the offset on a teleport or a change of identity.
+Drive locomotion from simulation movement so a settling offset cannot
+keep a stationary character's running animation active.
+
+Use individual nodes for a few animated actors. For a crowd of identical
+objects, the [2D example](../Examples/Horde/Display.cs) builds transforms
+in a reusable array and submits them to a MultiMesh once per update.
 
 Distinguish persistent state from one-shot effects. A door's pose follows
 its current state. Its sound can wait for confirmation or play immediately
