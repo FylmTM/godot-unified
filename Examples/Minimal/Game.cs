@@ -47,8 +47,8 @@ internal static partial class Game {
             foreach (var runner in frame.Query<Runner>()) {
                 var input = frame.Input(runner.Player.Slot);
                 int step = input.X != 0 && input.Z != 0 ? 7 : 10;
-                int x = Math.Clamp(runner.Position.X + input.X * step, -720, 720);
-                int z = Math.Clamp(runner.Position.Z + input.Z * step, -360, 360);
+                int x = Math.Clamp(runner.Position.X + Math.Sign(input.X) * step, -720, 720);
+                int z = Math.Clamp(runner.Position.Z + Math.Sign(input.Z) * step, -360, 360);
                 runner.Position = new Position(x, z);
 
                 int dx = x - target.X;

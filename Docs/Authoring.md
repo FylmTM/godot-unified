@@ -74,6 +74,12 @@ Typed assets hold configuration shared across frames. Gameplay refers to an
 asset by identity. Its contents must remain stable during play and agree
 across participants. Mutable per-instance values belong in the frame.
 
+For a single configuration asset, start with the
+[crowd settings](../Examples/Horde/SwarmSettings.cs). Godot edits a
+Resource. At startup, `Freeze()` validates it and returns a small immutable
+record struct. Gameplay captures that value, so a later edit to the
+Resource cannot change replay. A shared asset registry remains open.
+
 An author should be able to place a pressure plate and a door in a scene,
 edit the required player count, link the door, then run a headless test of
 the same interaction. If converting the scene to simulation data requires

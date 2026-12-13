@@ -36,6 +36,10 @@ encounter. Choose cards with A/S/D and J/K/L or click them. Select again
 to pass. Enter resolves a round. Delay P2 to see the predicted outcome
 before the second player's card arrives. R restarts.
 
+Build `dotnet build Examples/Horde` for the 2D crowd example. Move with
+WASD and the arrows. Keep moving to trigger the pulse and cross every
+half second. The target and duration come from a Godot resource.
+
 ## Priorities
 
 1. Make writing, changing, testing and debugging gameplay simple for a solo
@@ -63,7 +67,7 @@ its tests independently of any external game.
 | `Tests/Physics` | Contacts, triggers, spatial queries, grips, terrain, parallel execution and replay |
 | `Examples/Minimal` | A small 3D Godot game with two local players and delayed input |
 | `Examples/Deckbuilder` | A UI-driven cooperative card encounter using commands without a physics world |
-| `Examples/Horde` (planned) | A 2D crowd game with a repeatable headless performance workload |
+| `Examples/Horde` | A 2D crowd game with a repeatable headless performance workload |
 | `Tools/Playground` | Two physics scenes with delayed input, pause and single stepping |
 
 Keep the examples small, playable and easy to read. Add the other projects
