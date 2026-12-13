@@ -42,14 +42,23 @@ materialized worlds in one process.
 - `Weld(a, b)` preserves the current relative pose. Store the returned joint
   in a component. `Release(joint)` removes it immediately and destroying
   either body invalidates it. A replacement grab affects the next step.
-- `Raycast` takes an origin and a translation. Exact distance ties favor the
-  smaller entity index. `TryOverlapSphere` reports entities in index order.
+- `Raycast` takes an origin and a translation. `SphereCast` sweeps a sphere
+  for interactions with width. Both ignore initial overlaps. Exact distance
+  ties favor the smaller entity index. `TryOverlapSphere` reports entities in index order.
   An undersized span gets no partial results. Retry with the required count.
   Queries see the current world, including changes since the last step.
 - Mirror poses needed for presentation into components after stepping. A
   view can then read either session frame without materializing another solver.
   Session views expose no spatial queries. A standalone frame copy can
   materialize a separate solver on first use.
+
+For a top-down game on a flat plane, use zero gravity and try
+`Body.Sphere(position, radius) with { Locks = MotionLocks.LinearY }`.
+There is no need to maintain a floor contact for every actor. Dynamic
+bodies still collide with each other and with walls. Add angular locks
+for an upright character. Keep a real floor for slopes, jumps and falling.
+Reducing substeps can change contact timing and grazing hits. Treat that
+as a rule change when comparing performance.
 
 ## Building and distributing
 

@@ -6,10 +6,12 @@
 
 #include <limits.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
 _Static_assert(sizeof(up_body_def) == 96 && sizeof(up_state) == 60, "Body ABI changed");
+_Static_assert(offsetof(up_body_def, locks) == 92, "Motion lock ABI changed");
 _Static_assert(sizeof(up_event) == 24 && sizeof(up_hit) == 40, "Query ABI changed");
 
 enum { EXIT, ENTER, STAY };
@@ -104,7 +106,8 @@ static uint64_t body_handle(b3BodyId body) {
 }
 
 static bool valid_body(const up_body_def* d, bool mesh) {
-    if (!d || d->motion < 0 || d->motion > 2 || !b3IsValidVec3(vec(d->position)) || !b3IsValidQuat(quat(d->rotation))) {
+    if (!d || d->motion < 0 || d->motion > 2 || (d->locks & ~63) ||
+        !b3IsValidVec3(vec(d->position)) || !b3IsValidQuat(quat(d->rotation))) {
         return false;
     }
     if (!isfinite(d->density) || d->density < 0 || (d->motion == b3_dynamicBody && d->density == 0) ||
@@ -132,6 +135,8 @@ static uint64_t create_body(up_world* world, const up_body_def* def, terrain* me
     bd.position = vec(def->position);
     bd.rotation = quat(def->rotation);
     bd.isEnabled = def->enabled != 0;
+    int locks = def->locks;
+    bd.motionLocks = (b3MotionLocks){locks & 1, locks & 2, locks & 4, locks & 8, locks & 16, locks & 32};
     b3BodyId body = b3CreateBody(world->id, &bd);
     if (B3_IS_NULL(body)) {
         return 0;
@@ -511,15 +516,28 @@ static b3QueryFilter filter(uint64_t mask) {
     return f;
 }
 
-int up_ray(up_world* world, up_vec3 origin, up_vec3 translation, uint64_t mask, int sensors, up_hit* hit) {
+static int cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, uint64_t mask, int sensors, up_hit* hit) {
     if (!world || !hit || !b3IsValidVec3(vec(origin)) || !b3IsValidVec3(vec(translation)) ||
         b3LengthSquared(vec(translation)) == 0) {
         return 0;
     }
     ray_query query = {.sensors = sensors != 0};
-    b3World_CastRay(world->id, vec(origin), vec(translation), filter(mask), ray_candidate, &query);
+    if (radius == 0) {
+        b3World_CastRay(world->id, vec(origin), vec(translation), filter(mask), ray_candidate, &query);
+    } else {
+        b3ShapeProxy sphere = {&b3Vec3_zero, 1, radius};
+        b3World_CastShape(world->id, vec(origin), &sphere, vec(translation), filter(mask), ray_candidate, &query);
+    }
     *hit = query.hit;
     return query.found;
+}
+
+int up_ray(up_world* world, up_vec3 origin, up_vec3 translation, uint64_t mask, int sensors, up_hit* hit) {
+    return cast(world, origin, translation, 0, mask, sensors, hit);
+}
+
+int up_sphere_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, uint64_t mask, int sensors, up_hit* hit) {
+    return isfinite(radius) && radius > 0 && cast(world, origin, translation, radius, mask, sensors, hit);
 }
 
 typedef struct {

@@ -8,6 +8,17 @@ public enum Motion {
     Dynamic
 }
 
+[Flags]
+public enum MotionLocks {
+    None = 0,
+    LinearX = 1,
+    LinearY = 2,
+    LinearZ = 4,
+    AngularX = 8,
+    AngularY = 16,
+    AngularZ = 32
+}
+
 public readonly record struct Body {
     internal enum ShapeType {
         Sphere,
@@ -22,6 +33,8 @@ public readonly record struct Body {
     public Vector3 Position { get; init; }
     public Quaternion Rotation { get; init; } = Quaternion.Identity;
     public Motion Motion { get; init; }
+    /// <summary>World axes constrained during simulation. An explicit pose change can still move a locked body.</summary>
+    public MotionLocks Locks { get; init; }
     public float Density { get; init; } = 1;
     public float Friction { get; init; } = 0.6f;
     public float Restitution { get; init; }

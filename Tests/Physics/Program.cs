@@ -8,6 +8,7 @@ internal static class Program {
     private static void Main(string[] args) {
         SessionCorrection();
         SpatialQueries();
+        PlaneMotion();
         BodyLifecycle();
         Regrab();
         ReusedJointSlot();
@@ -21,6 +22,7 @@ internal static class Program {
         StackReplay.Run(benchmark);
         StackReplay.Workers(benchmark);
         if (benchmark) {
+            StackReplay.Workers(true, planar: true);
             StackReplay.Run(true, 64);
             StackReplay.Run(true, 128);
         }
@@ -112,6 +114,22 @@ internal static class Program {
         Check(physics.Raycast(origin, segment, out hit, includeSensors: false) && hit.Entity == second);
         Check(physics.Raycast(origin, segment, out hit, mask: 2) && hit.Entity == second);
         Check(!physics.Raycast(origin, segment, out _, mask: 4));
+        var graze = origin + Vector3.UnitY * 1.15f;
+        Check(!physics.Raycast(graze, segment, out _));
+        Check(physics.SphereCast(graze, 0.25f, segment, out var swept) && swept.Entity == first);
+        Check(swept.Fraction is > 0.4f and < 0.45f);
+        Check(physics.SphereCast(graze, 0.25f, segment, out hit, includeSensors: false) && hit.Entity == second);
+        Check(physics.SphereCast(graze, 0.25f, segment, out hit, mask: 2) && hit.Entity == second);
+        Check(!physics.SphereCast(graze, 0.25f, segment, out _, mask: 4));
+        Throws<ArgumentOutOfRangeException>(() => physics.SphereCast(origin, -1, segment, out _));
+        Throws<ArgumentOutOfRangeException>(() => physics.SphereCast(origin, float.NaN, segment, out _));
+        Throws<ArgumentOutOfRangeException>(() => physics.SphereCast(origin, 1, Vector3.Zero, out _));
+
+        var beyond = frame.Create();
+        physics.Add(beyond, Body.Sphere(Vector3.UnitX * 4, 0.5f, Motion.Static));
+        Check(physics.Raycast(Vector3.Zero, segment, out hit) && hit.Entity == beyond);
+        Check(physics.SphereCast(Vector3.Zero, 0.25f, segment, out hit) && hit.Entity == beyond);
+        frame.Destroy(beyond);
 
         Span<Entity> hits = stackalloc Entity[3];
         hits[0] = second;
@@ -135,10 +153,41 @@ internal static class Program {
 
         verified.CopyTo(frame);
         Check(physics.Raycast(origin, segment, out hit) && hit.Entity == first);
+        Check(physics.SphereCast(graze, 0.25f, segment, out hit) && hit == swept);
         physics.SetEnabled(first, false);
         Check(!physics.Read(first).Enabled && physics.Raycast(origin, segment, out hit) && hit.Entity == second);
         physics.SetEnabled(first, true);
         Check(physics.Read(first).Enabled && physics.Raycast(origin, segment, out hit) && hit.Entity == first);
+    }
+
+    private static void PlaneMotion() {
+        using var frame = new Frame();
+        using var saved = new Frame();
+        using var fresh = new Frame();
+        var world = frame.EnablePhysics(-10 * Vector3.UnitY);
+        var e = frame.Create();
+        var sphere = Body.Sphere(Vector3.UnitY, 0.5f);
+        Throws<ArgumentOutOfRangeException>(() => world.Add(e, sphere with { Locks = (MotionLocks)64 }));
+        world.Add(e, sphere with { Locks = MotionLocks.LinearY | MotionLocks.AngularX | MotionLocks.AngularZ });
+        frame.CopyTo(saved);
+        saved.CopyTo(fresh);
+
+        Check(world.Remove(e));
+        world.Add(e, sphere);
+        world.Step();
+        Check(world.Read(e).Position.Y < 1);
+        saved.CopyTo(frame);
+
+        foreach (var f in new[] { frame, fresh }) {
+            var physics = f.Physics();
+            physics.SetVelocity(e, new Vector3(1, 8, 2), new Vector3(1, 2, 3));
+            physics.ApplyImpulse(e, Vector3.UnitY);
+            physics.Step();
+            var state = physics.Read(e);
+            Check(state.Position is { X: > 0, Y: 1, Z: > 0 } && state.LinearVelocity.Y == 0);
+            Check(state.AngularVelocity == new Vector3(0, 2, 0));
+        }
+        Check(world.Read(e) == fresh.Physics().Read(e));
     }
 
     private static void BodyLifecycle() {

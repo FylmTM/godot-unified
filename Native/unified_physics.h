@@ -24,6 +24,7 @@ typedef struct {
     int32_t motion; // 0 static, 1 kinematic, 2 dynamic
     int32_t shape; // 0 sphere, 1 box, 2 capsule
     int32_t sensor, enabled;
+    int32_t locks; // bits 0..2 linear XYZ, 3..5 angular XYZ
 } up_body_def;
 
 typedef struct {
@@ -68,7 +69,9 @@ UP_API int up_step(up_world* world, float dt, int substeps);
 // Output is borrowed until step, restore or destruction. Order by phase, sensor, A, B.
 // Two sensors can each observe the other. Exits refer to the original owners.
 UP_API int up_events(up_world* world, const up_event** events);
+// Casts ignore initial overlaps. Equal positive fractions favor the smaller entity ID.
 UP_API int up_ray(up_world* world, up_vec3 origin, up_vec3 translation, uint64_t mask, int sensors, up_hit* hit);
+UP_API int up_sphere_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, uint64_t mask, int sensors, up_hit* hit);
 // Return total matching count. Insufficient capacity leaves output untouched.
 UP_API int up_overlap(up_world* world, up_vec3 center, float radius, uint64_t mask, int sensors, uint64_t* entities, int capacity);
 // Caller-owned, reusable snapshots. Restored handles resolve in the destination world.

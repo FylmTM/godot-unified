@@ -59,20 +59,28 @@ internal static class StackReplay {
 
     private readonly record struct Pose(Vector3 Position, Quaternion Rotation);
 
-    public static void Workers(bool benchmark) {
+    public static void Workers(bool benchmark, bool planar = false) {
         using var single = new Frame();
         using var parallel = new Frame();
         using var fresh = new Frame();
         using var saved = new Frame();
         var world = single.EnablePhysics(new Vector3(0, -9.81f, 0));
         parallel.EnablePhysics(Vector3.Zero, workerCount: 4);
-        world.Add(single.Create(), Body.Box(new Vector3(0, -0.5f, 0), new Vector3(50, 0.5f, 50), Motion.Static));
+        if (planar) {
+            for (int column = 6; column < 64; column += 8) {
+                var wall = new Vector3(1.2f * (column - 32) + 0.6f, 0.5f, 0);
+                world.Add(single.Create(), Body.Box(wall, new Vector3(0.1f, 1, 50), Motion.Static));
+            }
+        } else {
+            world.Add(single.Create(), Body.Box(new Vector3(0, -0.5f, 0), new Vector3(50, 0.5f, 50), Motion.Static));
+        }
+        var locks = planar ? MotionLocks.LinearY : MotionLocks.None;
         int count = benchmark ? 2048 : 512;
         for (int i = 0; i < count; i++) {
             var e = single.Create();
             var center = new Vector3(1.2f * (i % 64 - 32), 0.499f, 1.2f * (i / 64 - 16));
             single.Add<Pose>(e);
-            world.Add(e, Body.Sphere(center, 0.5f) with { Friction = 0 });
+            world.Add(e, Body.Sphere(center, 0.5f) with { Friction = 0, Locks = locks });
             world.SetVelocity(e, new Vector3(0.5f, 0, 0.2f));
         }
 
@@ -93,10 +101,11 @@ internal static class StackReplay {
         parallel.CopyTo(fresh);
 
         void Compare() {
-            Check(world.Events.Length == count);
+            Check(planar ? world.Events.Length > 0 : world.Events.Length == count);
             Check(world.Events.SequenceEqual(parallel.Physics().Events) && world.Events.SequenceEqual(fresh.Physics().Events));
             foreach (var e in single.Query().With<Pose>()) {
                 var state = world.Read(e);
+                Check(!planar || state.Position.Y == 0.499f);
                 Check(state.Awake && state == parallel.Physics().Read(e) && state == fresh.Physics().Read(e));
                 Check(single.Read<Pose>(e) == parallel.Read<Pose>(e) && single.Read<Pose>(e) == fresh.Read<Pose>(e));
             }
@@ -109,8 +118,10 @@ internal static class StackReplay {
             Compare();
         }
         if (benchmark) {
-            Measure(saved, single, Move, $"{count} contacts + poses, 1 worker", 1);
-            Measure(saved, parallel, Move, $"{count} contacts + poses, 4 workers", 1);
+            string layout = planar ? "locked with walls" : "on floor";
+            string name = $"{count} spheres {layout}, {world.Events.Length} contacts + poses";
+            Measure(saved, single, Move, $"{name}, 1 worker", 1);
+            Measure(saved, parallel, Move, $"{name}, 4 workers", 1);
             Compare();
         }
     }

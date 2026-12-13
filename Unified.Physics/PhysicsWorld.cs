@@ -83,6 +83,9 @@ public readonly struct PhysicsWorld {
             !Enum.IsDefined(body.Motion)) {
             throw new ArgumentOutOfRangeException(nameof(body), "Invalid motion type or density.");
         }
+        if ((int)body.Locks is < 0 or > 63) {
+            throw new ArgumentOutOfRangeException(nameof(body), "Invalid motion lock flags.");
+        }
 
         var definition = new Native.Definition(
             Native.Pack(entity),
@@ -97,7 +100,8 @@ public readonly struct PhysicsWorld {
             body.Motion,
             body.Shape,
             body.IsSensor ? 1 : 0,
-            body.Enabled ? 1 : 0
+            body.Enabled ? 1 : 0,
+            body.Locks
         );
         ulong id = Native.Add(_state.Edit(), definition);
         if (id == 0) {
@@ -121,7 +125,8 @@ public readonly struct PhysicsWorld {
             Motion.Static,
             Body.ShapeType.Terrain,
             0,
-            terrain.Enabled ? 1 : 0
+            terrain.Enabled ? 1 : 0,
+            MotionLocks.None
         );
         ulong id = Native.AddMesh(
             _state.Edit(),
@@ -209,19 +214,45 @@ public readonly struct PhysicsWorld {
     /// <summary>Borrowed until the next step or restore. Process exits before enters, then ongoing contacts.</summary>
     public ReadOnlySpan<PhysicsEvent> Events => _state.Events;
 
-    /// <summary>Cast a segment from origin to origin + translation. Exact ties favor the lower entity index.</summary>
-    public bool Raycast(Vector3 origin, Vector3 translation, out RayHit hit, ulong mask = ulong.MaxValue, bool includeSensors = true) {
+    /// <summary>Cast from origin to origin + translation. Ignore initial overlaps. Exact ties favor the lower entity index.</summary>
+    public bool Raycast(Vector3 origin, Vector3 translation, out RayHit hit, ulong mask = ulong.MaxValue, bool includeSensors = true) =>
+        Cast(origin, translation, 0, out hit, mask, includeSensors);
+
+    /// <summary>Sweep a sphere with the same initial overlap and tie rules as a ray. The hit point lies on the target.</summary>
+    public bool SphereCast(
+        Vector3 origin,
+        float radius,
+        Vector3 translation,
+        out RayHit hit,
+        ulong mask = ulong.MaxValue,
+        bool includeSensors = true
+    ) {
+        ValidateRadius(radius);
+        return Cast(origin, translation, radius, out hit, mask, includeSensors);
+    }
+
+    private bool Cast(Vector3 origin, Vector3 translation, float radius, out RayHit hit, ulong mask, bool includeSensors) {
         Validate(origin);
         Validate(translation);
         if (translation == Vector3.Zero) {
             throw new ArgumentOutOfRangeException(nameof(translation));
         }
-        if (Native.Ray(_state.Read(), origin, translation, mask, includeSensors ? 1 : 0, out var value) == 0) {
+        int sensors = includeSensors ? 1 : 0;
+        int found = radius == 0
+            ? Native.Ray(_state.Read(), origin, translation, mask, sensors, out var value)
+            : Native.SphereCast(_state.Read(), origin, translation, radius, mask, sensors, out value);
+        if (found == 0) {
             hit = default;
             return false;
         }
         hit = new RayHit(Native.Unpack(value.Entity), value.Point, value.Normal, value.Fraction);
         return true;
+    }
+
+    private static void ValidateRadius(float radius) {
+        if (!float.IsFinite(radius) || radius <= 0) {
+            throw new ArgumentOutOfRangeException(nameof(radius));
+        }
     }
 
     /// <summary>On success, hits are in entity order. If full, returns false and the required count without writing results.</summary>
@@ -234,9 +265,7 @@ public readonly struct PhysicsWorld {
         bool includeSensors = true
     ) {
         Validate(center);
-        if (!float.IsFinite(radius) || radius <= 0) {
-            throw new ArgumentOutOfRangeException(nameof(radius));
-        }
+        ValidateRadius(radius);
 
         Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : _state.OverlapBuffer(results.Length);
         count = Native.Overlap(_state.Read(), center, radius, mask, includeSensors ? 1 : 0, ids, ids.Length);

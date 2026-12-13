@@ -63,7 +63,8 @@ internal static partial class Native {
         Motion Motion,
         Body.ShapeType Shape,
         int Sensor,
-        int Enabled
+        int Enabled,
+        MotionLocks Locks
     );
 
     internal readonly record struct State(
@@ -135,6 +136,17 @@ internal static partial class Native {
 
     [LibraryImport(Library, EntryPoint = "up_ray")]
     internal static partial int Ray(World world, Vector3 origin, Vector3 translation, ulong mask, int sensors, out Hit hit);
+
+    [LibraryImport(Library, EntryPoint = "up_sphere_cast")]
+    internal static partial int SphereCast(
+        World world,
+        Vector3 origin,
+        Vector3 translation,
+        float radius,
+        ulong mask,
+        int sensors,
+        out Hit hit
+    );
 
     [LibraryImport(Library, EntryPoint = "up_overlap")]
     internal static partial int Overlap(
