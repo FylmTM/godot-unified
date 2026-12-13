@@ -23,11 +23,11 @@ to build a separate game against a checkout.
 
 Build `dotnet build Examples/Minimal` and run the project with Godot 4.8
 stable .NET. Move with WASD and the arrow keys. Press R to restart.
-First to five shards wins. Both players are local. The [host](../Examples/Minimal/Main.cs)
+First to five shards wins. Both players are local. The [host](../Examples/Minimal/View/Main.cs)
 delays the second player's inputs by six ticks to demonstrate prediction.
 Movement follows predicted state. The reward and HUD wait for confirmation.
 
-Build `dotnet build Tools/Playground` to try [physics](Physics.md).
+Build `dotnet build Examples/Playground` to try [physics](Physics.md).
 Select the stack or gates with 1 or 2. Space launches the ball, L toggles
 eight ticks of input delay, P pauses, period steps and R restarts.
 
@@ -55,10 +55,15 @@ half second. The target and duration come from a Godot resource.
 
 ## Projects
 
-The library and its examples live here. Develop full games in separate
-repositories. A game should be able to add Unified as a dependency and
-use the same public APIs as the examples. The library must build and run
-its tests independently of any external game.
+The [packages](../Packages) keep C# in `Source/` and the optional physics
+adapter in [Native/](../Packages/Unified.Physics/Native). Games in separate
+repositories can import [Unified.props](../Unified.props) to use the same
+projects as the examples.
+
+Each Godot example keeps gameplay in `Simulation/`, scenes and presentation
+in `View/`, and headless checks in `Checks/`. Start with the [Minimal rules](../Examples/Minimal/Simulation/Game.cs),
+then follow a pickup through the [host](../Examples/Minimal/View/Main.cs)
+and the [late input check](../Examples/Minimal/Checks/CheckRace.cs).
 
 | Project | What it should demonstrate or test |
 |---|---|
@@ -68,7 +73,7 @@ its tests independently of any external game.
 | `Examples/Minimal` | A small 3D Godot game with two local players and delayed input |
 | `Examples/Deckbuilder` | A UI-driven cooperative card encounter using commands without a physics world |
 | `Examples/Horde` | A 2D crowd game with a repeatable headless performance workload |
-| `Tools/Playground` | Two physics scenes with delayed input, pause and single stepping |
+| `Examples/Playground` | Two physics scenes with delayed input, pause and single stepping |
 
 Keep the examples small, playable and easy to read. Add the other projects
 as their workloads become useful. Reuse headless test scenarios across games.

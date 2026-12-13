@@ -2,7 +2,7 @@
 
 [Shard Race](../Tests/Toy/ShardRace.cs) runs the same rules in a clean game
 and a game that awards a shard to the wrong player. The [test](../Tests/Toy/Program.cs)
-only supplies the late input. The [session](../Unified/Session.cs) restores
+only supplies the late input. The [session](../Packages/Unified/Source/Session.cs) restores
 the preceding state, replays the affected ticks and corrects the winner.
 
 ## Driving a session
@@ -54,7 +54,7 @@ The default predictor repeats the last value, starting from `default`.
 For a mix of continuous and edge-triggered actions, explicitly clear the
 one-shot fields. For example, `predict: last => new Input(last.Move)`
 keeps moving without repeating Dash. A turn-based game can predict
-`default` for every missing command. In the [card encounter](../Examples/Deckbuilder/Encounter.cs)
+`default` for every missing command. In the [card encounter](../Examples/Deckbuilder/Simulation/Encounter.cs)
 a play names a round and a hand slot. A stale selection cannot spend a
 newly drawn card. Players share a pool of focus, so gameplay defines which
 player gets first pick. Preview runs the same rule on a copy of the encounter.

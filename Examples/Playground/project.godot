@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Unified Physics Playground"
-run/main_scene="res://Main.tscn"
+run/main_scene="res://View/Main.tscn"
 config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 [display]

@@ -40,7 +40,7 @@ reference to the runtime alone does not run generators in the game.
 For a different checkout layout, use an MSBuild property for the directory
 and set it locally. Keep machine-specific paths out of the game.
 
-To try a pinned build, run `dotnet pack Unified -c Release -o .out/feed`
+To try a pinned build, run `dotnet pack Packages/Unified -c Release -o .out/feed`
 and use that local feed with a single `Unified` package reference in
 place of the import. Give each new package a distinct version to avoid
 the NuGet cache. The package carries the generator under `analyzers/dotnet/cs`.
@@ -58,8 +58,8 @@ For a packaged game, pack both projects with the same version and reference
 only `Unified.Physics`. It brings in the runtime and filter generator.
 
 ```sh
-dotnet pack Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
-dotnet pack Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Packages/Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Packages/Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
 ```
 
 ### Switching without editing the game
@@ -118,7 +118,7 @@ asset by identity. Its contents must remain stable during play and agree
 across participants. Mutable per-instance values belong in the frame.
 
 For a single configuration asset, start with the
-[crowd settings](../Examples/Horde/SwarmSettings.cs). Godot edits a
+[crowd settings](../Examples/Horde/View/SwarmSettings.cs). Godot edits a
 Resource. At startup, `Freeze()` validates it and returns a small immutable
 record struct. Gameplay captures that value, so a later edit to the
 Resource cannot change replay. A shared asset registry remains open.
@@ -158,7 +158,7 @@ leave input prediction and rollback unchanged. Defer partial prediction
 and snapshot interpolation until a game needs transform history.
 
 Use individual nodes for a few animated actors. For a crowd of identical
-objects, the [2D example](../Examples/Horde/Display.cs) builds transforms
+objects, the [2D example](../Examples/Horde/View/Display.cs) builds transforms
 in a reusable array and submits them to a MultiMesh once per update.
 
 Distinguish persistent state from one-shot effects. A door's pose follows

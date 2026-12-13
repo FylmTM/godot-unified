@@ -1,9 +1,9 @@
 <Project>
   <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Unified/Unified.csproj" />
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Unified.Physics/Unified.Physics.csproj"
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified/Unified.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Physics/Unified.Physics.csproj"
                       Condition="'$(UnifiedPhysics)' == 'true' and '$(MSBuildProjectName)' != 'Unified.Physics'" />
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Unified.Generators/Unified.Generators.csproj"
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Generators/Unified.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

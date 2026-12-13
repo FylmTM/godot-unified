@@ -5,6 +5,6 @@
     <BuildType Name="ExportRelease" />
   </Configurations>
   <Project Path="Deckbuilder.csproj" />
-  <Project Path="../../Unified/Unified.csproj" />
-  <Project Path="../../Unified.Generators/Unified.Generators.csproj" />
+  <Project Path="../../Packages/Unified/Unified.csproj" />
+  <Project Path="../../Packages/Unified.Generators/Unified.Generators.csproj" />
 </Solution>

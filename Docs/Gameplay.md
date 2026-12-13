@@ -89,7 +89,7 @@ If a game expects exactly one instance, add it as an ordinary component.
 Use `ref var state = ref frame.Singleton<Encounter>();` to update it.
 Missing or duplicate instances throw. A session view returns a read-only
 reference. Taking a value copy, as in `var preview = session.Verified.Singleton<Encounter>();`,
-lets the [card game](../Examples/Deckbuilder/Encounter.cs) preview a turn
+lets the [card game](../Examples/Deckbuilder/Simulation/Encounter.cs) preview a turn
 without changing the original deck.
 
 **Deferred.** Revisit anonymous typed matches and deconstruction if a

@@ -1,14 +1,14 @@
 # Physics
 
-[Unified.Physics](../Unified.Physics) is optional. The game calls C# methods
-on a frame. A small [C adapter](../Native) runs a pinned Box3D solver. Games
+[Unified.Physics](../Packages/Unified.Physics) is optional. The game calls C# methods
+on a frame. A small [C adapter](../Packages/Unified.Physics/Native) runs a pinned Box3D solver. Games
 without physics need only Unified. The core build skips the native toolchain,
 download, shared library and solver initialization.
 
 ## Writing gameplay
 
 See the [gate race](../Tests/Physics/Gates.cs) and
-[physics playground](../Tools/Playground/Simulation.cs). Enable physics once
+[physics playground](../Examples/Playground/Simulation/Simulation.cs). Enable physics once
 in initialization. Each entity can own one body with a sphere, box, vertical
 capsule or static triangle mesh. Positions and velocities use System.Numerics.
 Box dimensions are half extents. A capsule's half length excludes both caps.
@@ -66,16 +66,16 @@ Use the [local import or a packaged build](Authoring.md#developing-a-game-alongs
 Source builds need CMake 3.24+, Ninja and a C17 compiler. On Windows use
 Clang on PATH and the MSVC tools and Windows SDK. The first physics build
 fetches the archive pinned by revision and SHA-256 in
-[CMakeLists.txt](../Native/CMakeLists.txt). For an offline build, configure the
+[CMakeLists.txt](../Packages/Unified.Physics/Native/CMakeLists.txt). For an offline build, configure the
 same build directory with a local checkout of that revision first.
 
 ```sh
-cmake -S Native -B .out/Native/build/win-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DUP_RID=win-x64 -DFETCHCONTENT_SOURCE_DIR_BOX3D=/path/to/box3d
+cmake -S Packages/Unified.Physics/Native -B .out/Native/cmake/win-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DUP_RID=win-x64 -DFETCHCONTENT_SOURCE_DIR_BOX3D=/path/to/box3d
 ```
 
 The build verifies the local source fingerprint. The package carries the
 binary for the build machine's runtime identifier and the
-[MIT notice](../Native/Box3D.LICENSE.txt). Ship that notice with the game.
+[MIT notice](../Packages/Unified.Physics/Native/Box3D.LICENSE.txt). Ship that notice with the game.
 A consumer of the binary package does not need the native compiler.
 Windows x64 is the tested target. Distribute the same solver build to all
 participants. Other CPUs, platforms, compiler settings and exported games
@@ -97,7 +97,7 @@ thousands of native allocations. Measure restores separately from ordinary
 steps and check the whole correction before optimizing either.
 
 The serializer uses private solver APIs, including the keyframe writer
-in [terrain.c](../Native/terrain.c). Immutable terrain is reference counted
+in [terrain.c](../Packages/Unified.Physics/Native/terrain.c). Immutable terrain is reference counted
 across checkpoints. Saves refer to existing geometry without hashing or
 copying every triangle. Retest the serializer integration, ID lifetimes,
 compiler parity, worker counts and ordered events on each solver update.

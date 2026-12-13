@@ -1,0 +1,11 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="ExportDebug" />
+    <BuildType Name="ExportRelease" />
+  </Configurations>
+  <Project Path="Playground.csproj" />
+  <Project Path="../../Packages/Unified/Unified.csproj" />
+  <Project Path="../../Packages/Unified.Generators/Unified.Generators.csproj" />
+  <Project Path="../../Packages/Unified.Physics/Unified.Physics.csproj" />
+</Solution>

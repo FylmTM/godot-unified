@@ -9,20 +9,20 @@
     <Description>Optional rollback-aware 3D physics for Unified frames.</Description>
     <_NativeRid>$(NETCoreSdkRuntimeIdentifier)</_NativeRid>
     <_NativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NativeRid>
-    <_NativeBuild>../.out/Native/build/$(_NativeRid)</_NativeBuild>
+    <_NativeBuild>../../.out/Native/cmake/$(_NativeRid)</_NativeBuild>
     <_NativeFile Condition="$(_NativeRid.StartsWith('win-'))">unified_physics.dll</_NativeFile>
     <_NativeFile Condition="$(_NativeRid.StartsWith('linux-'))">libunified_physics.so</_NativeFile>
     <_NativeFile Condition="$(_NativeRid.StartsWith('osx-'))">libunified_physics.dylib</_NativeFile>
-    <_NativeBinary>../.out/Native/bin/$(_NativeRid)/$(_NativeFile)</_NativeBinary>
+    <_NativeBinary>../../.out/Native/bin/$(_NativeRid)/$(_NativeFile)</_NativeBinary>
     <_NativeStamp>$(_NativeBuild)/unified-physics.stamp</_NativeStamp>
     <_NativeOutput Condition="Exists('$(_NativeBinary)')">$(_NativeStamp)</_NativeOutput>
     <_NativeOutput Condition="'$(_NativeOutput)' == ''">$(_NativeBinary)</_NativeOutput>
   </PropertyGroup>
-  <Import Project="../Unified.props" />
+  <Import Project="../../Unified.props" />
   <ItemGroup>
-    <_NativeSources Include="../Native/*.c;../Native/*.h;../Native/*.cmake;../Native/CMakeLists.txt" />
-    <None Include="../Native/Box3D.LICENSE.txt" Link="Box3D.LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/"
+    <_NativeSources Include="Native/*.c;Native/*.h;Native/*.cmake;Native/CMakeLists.txt" />
+    <None Update="Native/Box3D.LICENSE.txt" Link="Box3D.LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="contentFiles/any/any/Box3D.LICENSE.txt"
           BuildAction="None" PackageCopyToOutput="true" />
     <None Include="$(_NativeBinary)" Link="$(_NativeFile)" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/$(_NativeRid)/native/" />
@@ -31,7 +31,7 @@
           Inputs="@(_NativeSources);$(MSBuildProjectFullPath)" Outputs="$(_NativeOutput)">
     <Error Condition="'$(_NativeFile)' == '' or '$(_NativeRid)' != '$(NETCoreSdkRuntimeIdentifier)'"
            Text="Build Unified.Physics on the target Windows, Linux or macOS platform. Cross-compilation is not configured for $(_NativeRid)." />
-    <Exec Command="cmake -S ../Native -B &quot;$(_NativeBuild)&quot; -G Ninja -DCMAKE_BUILD_TYPE=Release -DUP_RID=$(_NativeRid)" />
+    <Exec Command="cmake -S Native -B &quot;$(_NativeBuild)&quot; -G Ninja -DCMAKE_BUILD_TYPE=Release -DUP_RID=$(_NativeRid)" />
     <Exec Command="cmake --build &quot;$(_NativeBuild)&quot; --target unified_physics" />
     <Touch Files="$(_NativeStamp)" AlwaysCreate="true" />
   </Target>

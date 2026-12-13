@@ -57,7 +57,7 @@ else()
     target_compile_options(unified_physics PRIVATE -fno-fast-math -ffp-contract=off)
 endif()
 
-set(output "${CMAKE_CURRENT_SOURCE_DIR}/../.out/Native/bin/${UP_RID}")
+set(output "${CMAKE_CURRENT_SOURCE_DIR}/../../../.out/Native/bin/${UP_RID}")
 set_target_properties(unified_physics PROPERTIES
     C_STANDARD 17
     C_STANDARD_REQUIRED YES
