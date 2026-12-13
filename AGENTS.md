@@ -69,9 +69,10 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   Toy is a headless executable. A failed check exits with an error.
 - Run `dotnet run --project Tests/Benchmarks -c Release --no-build` for the
   short ECS and session workloads. Only this executable disables JIT tiering.
-  It prints median and p95 batch averages and total current-thread managed
-  allocations during the timed batches. The correction timer excludes the
-  original prediction and input submission. Check normal game builds too.
+  It prints median and p95 batch averages and current-thread managed
+  allocations per operation and across timed batches. Eight-tick corrections
+  time reconciliation alone. Event workloads include input, prediction and
+  delivery. Check normal game builds too.
 - Use Godot 4.8 stable .NET for host checks. Use `--headless --audio-driver Dummy`.
   Build `dotnet build Examples/Minimal -warnaserror` and run the Godot console
   executable with `--headless --audio-driver Dummy --path Examples/Minimal -- --check`.
