@@ -44,9 +44,10 @@ initial design.
 
 ## Agreed query model
 
-Use a named filter when a loop works directly with component data. Each
-component in the filter is required. For example, `Mover` exposes the entity,
-a writable `ref Position` and a `ref readonly Velocity`.
+Use a named filter when the combination deserves a name or the loop needs
+explicit read and write permissions. Each component in the filter is
+required. For example, `Mover` exposes the entity, a writable `ref Position`
+and a `ref readonly Velocity`.
 
 ```csharp
 foreach (var mover in frame.Query<Mover>().With<Player>().Without<Dead>()) {
@@ -55,7 +56,9 @@ foreach (var mover in frame.Query<Mover>().With<Player>().Without<Dead>()) {
 }
 ```
 
-Use `frame.Query()` when only the entity handles are needed.
+Use a typed query such as `frame.Query<Position, Health>()` for a local
+operation. The result gives access to both components without repeating
+their types. Use `frame.Query()` when only the entity handles are needed.
 
 ```csharp
 foreach (var entity in frame.Query().With<Player>().Without<Dead>()) {
@@ -63,7 +66,7 @@ foreach (var entity in frame.Query().With<Player>().Without<Dead>()) {
 }
 ```
 
-Both forms apply all conditions together. `With<T>()` requires a component
+All three forms apply all conditions together. `With<T>()` requires a component
 without exposing its data. `Without<T>()` excludes entities that have it.
 Use `frame.Has<T>(entity)` for a check at the moment of action. Suppose
 one player revives another during the loop. With `Without<Dead>()`, the
@@ -74,6 +77,34 @@ On the frame, `Read<T>(entity)` returns a read-only reference and
 `Edit<T>(entity)` returns a writable reference. For optional data,
 `TryRead<T>(entity, out var value)` copies the value when present.
 The movement loop includes players with and without haste.
+
+### Proposal — deconstruct typed matches
+
+A named outer query can describe the player casting an aura. Each cast
+starts a fresh query for targets. An enemy killed by the first cast is
+already excluded from the second.
+
+```csharp
+foreach (var caster in frame.Query<Caster>().With<Player>()) {
+    foreach (var (enemy, position, health) in frame.Query<Position, Health>().With<Enemy>().Without<Dead>()) {
+        if (!InRange(caster, position.Value)) {
+            continue;
+        }
+
+        health.Value.Damage(caster.Aura.Damage);
+        if (health.Value.Current <= 0) {
+            frame.Add<Dead>(enemy);
+        }
+    }
+}
+```
+
+In this proposal the first item is the entity. The remaining items are
+short-lived reference wrappers in type argument order. `.Value` returns
+a reference to the live component. Deconstructing into ordinary component
+values can silently discard the result of a mutating method such as
+`Damage`. The usual [reference lifetime rules](Storage.md#agreed-gameplay-semantics)
+apply even when a wrapper is still in scope.
 
 ## Communication
 
@@ -95,6 +126,8 @@ be necessary and how to test changes made during a step.
 
 ## Open questions
 
+- Should typed matches use `.Value` for both components? A mutable frame
+  would allow edits to either. A named filter can restrict individual fields.
 - How should a game declare a named filter so its fields and required
   components stay in sync with minimal boilerplate?
 - How should continuous input and discrete commands be declared, ordered and

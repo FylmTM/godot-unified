@@ -102,10 +102,21 @@ poison only when the loop reaches that row would incorrectly include B.
 
 ### Open implementation question
 
-Compare tracking membership changes with collecting matching entity handles
-into reusable scratch space when a query starts. Include nested queries,
-pool growth and repeated replacement. Verify that cleanup preserves the
-last replacement and that replay visits the same entities in the same order.
+Compare collecting matching entity handles with saving one candidate bit
+per entity slot in reusable scratch space. A bitset can start with the
+intersection of the required pools minus the excluded pools. Recheck
+membership when visiting each candidate.
+
+With a bitset, destroying an entity must clear its slot in every active
+query, including any word already being scanned. Reusing the slot must
+never restore that bit. Removing a component alone must leave the bit
+intact. For example, A removes poison from C and B restores it before C's
+turn. C must still be visited with the replacement.
+
+Compare dense and rare matches, nested queries, growth and destruction.
+Include the cost of maintaining membership data and invalidating slots.
+Verify that cleanup preserves the last replacement and that replay visits
+the same entities in the same order.
 
 ## What must a rollback preserve?
 

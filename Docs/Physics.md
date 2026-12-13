@@ -52,3 +52,19 @@ overlaps may determine whether a trigger fires again, and cached contact
 impulses may affect the solver's next answer. Save that state or prove it
 can be reconstructed deterministically. Measure the cost of rebuilding
 spatial indexes as part of correction.
+
+### Pending exits across a save
+
+Test a body overlapping a trigger. Repeat with two bodies in physical
+contact. First observe one enter, then test both save boundaries.
+
+| Sequence | Expected on the first step after restore |
+|---|---|
+| Save, predict destruction, step, restore and keep both bodies | No exit from the discarded prediction |
+| Destroy a body, save before the next step, advance two steps and restore | Exactly one exit for the original pair |
+
+A solver may queue exits between steps. Preserve pending events in order
+and clear stale output buffers on restore. Check which entity owned each
+shape even if a slot has since been reused. Compare ordered payloads with
+an uninterrupted run. A matching pose and velocity checksum can miss both
+errors. Test restoring in place separately from loading a fresh world.
