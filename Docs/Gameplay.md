@@ -42,6 +42,39 @@ specific workload inside a system. Preserve deterministic results, including
 the order of effects. Automatic scheduling across systems is outside the
 initial design.
 
+## Agreed query model
+
+Use a named filter when a loop works directly with component data. Each
+component in the filter is required. For example, `Mover` exposes the entity,
+a writable `ref Position` and a `ref readonly Velocity`.
+
+```csharp
+foreach (var mover in frame.Query<Mover>().With<Player>().Without<Dead>()) {
+    int bonus = frame.TryRead<Haste>(mover.Entity, out var haste) ? haste.Bonus : 0;
+    mover.Position.X += mover.Velocity.X + bonus;
+}
+```
+
+Use `frame.Query()` when only the entity handles are needed.
+
+```csharp
+foreach (var entity in frame.Query().With<Player>().Without<Dead>()) {
+    AwardExperience(frame, entity);
+}
+```
+
+Both forms apply all conditions together. `With<T>()` requires a component
+without exposing its data. `Without<T>()` excludes entities that have it.
+Use `frame.Has<T>(entity)` for a check at the moment of action. Suppose
+one player revives another during the loop. With `Without<Dead>()`, the
+revived player [was never a candidate](Storage.md#agreed-query-behavior).
+With a check inside the loop instead, they can act if their turn is still ahead.
+
+On the frame, `Read<T>(entity)` returns a read-only reference and
+`Edit<T>(entity)` returns a writable reference. For optional data,
+`TryRead<T>(entity, out var value)` copies the value when present.
+The movement loop includes players with and without haste.
+
 ## Communication
 
 Use explicit calls for gameplay actions. A damage operation can invoke death
@@ -62,8 +95,7 @@ be necessary and how to test changes made during a step.
 
 ## Open questions
 
-- Which query and component access syntax works best in practice? Try C#
-  references first and compare pointers where they materially help. Keep one
-  default for game code.
+- How should a game declare a named filter so its fields and required
+  components stay in sync with minimal boilerplate?
 - How should continuous input and discrete commands be declared, ordered and
   validated? Both need to replay through the same gameplay path.
