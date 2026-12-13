@@ -45,6 +45,23 @@ and use that local feed with a single `Unified` package reference in
 place of the import. Give each new package a distinct version to avoid
 the NuGet cache. The package carries the generator under `analyzers/dotnet/cs`.
 
+For optional [physics](Physics.md), set the property before the import.
+
+```xml
+<PropertyGroup>
+  <UnifiedPhysics>true</UnifiedPhysics>
+</PropertyGroup>
+<Import Project="../../godot-unified/Unified.props" />
+```
+
+For a packaged game, pack both projects with the same version and reference
+only `Unified.Physics`. It brings in the runtime and filter generator.
+
+```sh
+dotnet pack Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
+```
+
 The runtime targets .NET 11 with no package dependencies. The generator
 targets .NET Standard 2.0 and uses Microsoft's MIT-licensed Roslyn C#
 package privately. Pinning the compiler API keeps the generator compatible

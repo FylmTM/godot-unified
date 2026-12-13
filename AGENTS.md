@@ -67,3 +67,10 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   Build `dotnet build Examples/Minimal -warnaserror` and run the Godot console
   executable with `--headless --audio-driver Dummy --path Examples/Minimal -- --check`.
   Check both local and packaged consumption when changing project wiring.
+- Keep the optional solver out of the default solution build. After a
+  physics or frame lifecycle change, run
+  `dotnet run --project Tests/Physics -c Release`. Append `-- --bench`
+  for stack, terrain and worker comparisons. See [physics](Docs/Physics.md)
+  for prerequisites. Build and check `Tools/Playground` like Minimal.
+  Run `dotnet format <project.csproj> --no-restore --verify-no-changes`
+  on each changed C# project outside the solution.

@@ -27,6 +27,10 @@ First to five shards wins. Both players are local. The [host](../Examples/Minima
 delays the second player's inputs by six ticks to demonstrate prediction.
 Movement follows predicted state. The reward and HUD wait for confirmation.
 
+Build `dotnet build Tools/Playground` to try [physics](Physics.md).
+Select the stack or gates with 1 or 2. Space launches the ball, L toggles
+eight ticks of input delay, P pauses, period steps and R restarts.
+
 ## Priorities
 
 1. Make writing, changing, testing and debugging gameplay simple for a solo
@@ -51,10 +55,11 @@ its tests independently of any external game.
 |---|---|
 | `Tests/Toy` | Fast headless checks of gameplay, commands, events, rollback and replay |
 | `Tests/Benchmarks` | Repeatable movement, turnover, checkpoint and correction workloads |
+| `Tests/Physics` | Contacts, triggers, spatial queries, grips, terrain, parallel execution and replay |
 | `Examples/Minimal` | A small 3D Godot game with two local players and delayed input |
 | `Examples/Deckbuilder` (planned) | A UI-driven cooperative card encounter using commands without a physics world |
 | `Examples/Horde` (planned) | A 2D crowd game with a repeatable headless performance workload |
-| `Tools/Playground` | Selectable physics scenes for testing interactions and corrections |
+| `Tools/Playground` | Two physics scenes with delayed input, pause and single stepping |
 
 Keep the examples small, playable and easy to read. Add the other projects
 as their workloads become useful. Reuse headless test scenarios across games.
@@ -64,7 +69,7 @@ as their workloads become useful. Reuse headless test scenarios across games.
 - [Gameplay](Gameplay.md) covers components, systems, execution order and communication.
 - [Frames and rollback](Frames.md) covers state, session behavior, testing and open storage decisions.
 - [Component storage](Storage.md) compares layouts and their consequences for gameplay and rollback.
-- [Physics](Physics.md) records solver, query and rollback cases to test when choosing a backend.
+- [Physics](Physics.md) covers the optional solver, queries, rollback and build requirements.
 - [Authoring and views](Authoring.md) covers assets, the editor, rendering and presentation events.
 
 The working direction is modern C# with close Godot .NET integration and a

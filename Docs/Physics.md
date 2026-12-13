@@ -1,57 +1,101 @@
 # Physics
 
-Physics is optional. A game can run headlessly without creating a physics
-world. The backend and query API are open. Use the cases below to evaluate
-them against the [gameplay rules](Storage.md#agreed-gameplay-semantics).
+[Unified.Physics](../Unified.Physics) is optional. The game calls C# methods
+on a frame. A small [C adapter](../Native) runs a pinned Box3D solver. Games
+without physics need only Unified. The core build skips the native toolchain,
+download, shared library and solver initialization.
 
-## When can gameplay change the world?
+## Writing gameplay
 
-Start by trying an explicit step followed by ordinary gameplay code that
-reads ordered contacts and triggers. A pressure plate can count players
-after the step. A one-way platform may need to reject a contact before the
-solver responds. Test whether a narrow contact filter covers that need
-before exposing arbitrary gameplay callbacks inside the solver.
+See the [gate race](../Tests/Physics/Gates.cs) and
+[physics playground](../Tools/Playground/Simulation.cs). Enable physics once
+in initialization. Each entity can own one body with a sphere, box, vertical
+capsule or static triangle mesh. Positions and velocities use System.Numerics.
+Box dimensions are half extents. A capsule's half length excludes both caps.
 
-**Drop and grab again.** A collision makes a player drop a held object.
-Gameplay must see the release immediately. A solver iterating its joints
-may still need the old joint's storage. One approach is to disable the
-joint if safe, then reclaim it once the solver finishes. Test a second
-player grabbing the object in the same tick. Cleanup must leave the new
-joint intact. Specify which step first applies the new constraint.
+```csharp
+var physics = frame.EnablePhysics(new Vector3(0, -9.81f, 0));
+var crate = frame.Create();
+physics.Add(crate, Body.Box(new Vector3(0, 3, 0), new Vector3(0.5f)));
+frame.Add(crate, physics.Read(crate));
+```
 
-## Which world does a query see?
+In the update, apply movement or forces, call `frame.Physics().Step()` once
+and process `physics.Events`. The default is 1/60 s with four substeps. Use
+identical settings on every peer. Stepping is synchronous. Keep mutation and
+gameplay callbacks outside the solver. Contact processing may call gameplay
+methods directly, change bodies or destroy entities before the next step.
 
-**Remove a collider after the step.** Destroy a pickup, compact the ECS
-at tick end and reuse its old row for another object. A spatial index
-that still points into those rows can now report the wrong object.
-Decide whether a query observes the last step or the current frame and
-how it handles a destroyed entity. If views need raycasts, test after
-cleanup and after restore, including a verified read while prediction
-has moved ahead. A read-only frame alone does not provide a matching
-spatial index.
+The default `workerCount: 1` runs on the calling thread. For a busy scene,
+benchmark `frame.EnablePhysics(gravity, workerCount: 4)`. The count includes
+the caller and ranges from 1 to 32. The destination keeps its local worker
+pool on restore. A fresh copy uses one worker if first materialized by a query.
+Worker selection is independent of substeps, which affect gameplay.
+Dispose worlds promptly. This solver build supports at most 128 simultaneously
+materialized worlds in one process.
 
-If the backend retains references to collider rows after a step, compare
-rebuilding its index at tick end with keeping the referenced data alive
-until the next step. Measure peak memory under heavy turnover and check
-that view queries cannot accidentally read a different tick.
+- Process exits, then enters, then ongoing contacts. Within a phase, contacts
+  precede sensors. Each group is sorted by the two entity handles. Sensor A
+  observes visitor B. For an exit the original owner may already be gone.
+  Validate handles when reading gameplay state. Consume events before the
+  next step or restore. Emit presentation events explicitly.
+- `Weld(a, b)` preserves the current relative pose. Store the returned joint
+  in a component. `Release(joint)` removes it immediately and destroying
+  either body invalidates it. A replacement grab affects the next step.
+- `Raycast` takes an origin and a translation. Exact distance ties favor the
+  smaller entity index. `TryOverlapSphere` reports entities in index order.
+  An undersized span gets no partial results. Retry with the required count.
+  Queries see the current world, including changes since the last step.
+- Mirror poses needed for presentation into components after stepping. A
+  view can then read either session frame without materializing another solver.
+  Session views expose no spatial queries. A standalone frame copy can
+  materialize a separate solver on first use.
 
-**Two players reach one pickup.** Define the winning rule explicitly,
-including ties. Vary hit order in the test. If queries are batched before
-the step and consumed afterwards, specify when they sample positions and
-when results expire. Discard results from abandoned predictions.
+## Building and distributing
 
-## What survives rollback?
+Use the [local import or a packaged build](Authoring.md#developing-a-game-alongside-unified).
+Source builds need CMake 3.24+, Ninja and a C17 compiler. On Windows use
+Clang on PATH and the MSVC tools and Windows SDK. The first physics build
+fetches the archive pinned by revision and SHA-256 in
+[CMakeLists.txt](../Native/CMakeLists.txt). For an offline build, configure the
+same build directory with a local checkout of that revision first.
 
-**Correct a grab while an object overlaps a trigger.** Compare an
-uninterrupted run with a wrong prediction corrected mid-contact. Check
-poses, velocities, held objects, joint state and ordered enter/exit events
-through subsequent ticks. Include a sleeping body and a wake-up.
+```sh
+cmake -S Native -B .out/Native/build/win-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DUP_RID=win-x64 -DFETCHCONTENT_SOURCE_DIR_BOX3D=/path/to/box3d
+```
 
-Identify everything that influences the next step. For example, previous
-overlaps may determine whether a trigger fires again, and cached contact
-impulses may affect the solver's next answer. Save that state or prove it
-can be reconstructed deterministically. Measure the cost of rebuilding
-spatial indexes as part of correction.
+The build verifies the local source fingerprint. The package carries the
+binary for the build machine's runtime identifier and the
+[MIT notice](../Native/Box3D.LICENSE.txt). Ship that notice with the game.
+A consumer of the binary package does not need the native compiler.
+Windows x64 is the tested target. Distribute the same solver build to all
+participants. Other CPUs, platforms, compiler settings and exported games
+need their own replay checks.
+
+## What survives rollback
+
+A live world owns bodies, contacts, sensors, sleeping state, warm starts,
+joints and the broad phase. Checkpoints retain serialized solver state.
+The adapter preserves additional state needed by gameplay, including
+joint generations, active pair owners and queued exits. Only the live
+world needs workers. Fresh checkpoints are data until a world is requested.
+Treat the format as private to the pinned solver revision and process.
+
+The serializer uses private solver APIs, including the keyframe writer
+in [terrain.c](../Native/terrain.c). Immutable terrain is reference counted
+across checkpoints. Saves refer to existing geometry without hashing or
+copying every triangle. Retest the serializer integration, ID lifetimes,
+compiler parity, worker counts and ordered events on each solver update.
+Maintaining that boundary costs less code here than translating and
+maintaining the complete solver. Native packaging and platform verification
+are the tradeoffs.
+
+## Regression cases
+
+The [physics checks](../Tests/Physics/Program.cs) exercise grab, release and
+re-grab, slot reuse, sleeping bodies, terrain replacement, fresh worlds,
+in-place restoration and corrected presentation events. Include a matching
+uninterrupted run with each new rollback case.
 
 ### Pending exits across a save
 
@@ -91,3 +135,12 @@ distance, entity and collider key while visiting all ties. Returning the
 first hit or clipping off equal hits can change the winner. Compare stable
 asset IDs and logical results across worlds. Local catalog indices and
 addresses may differ.
+
+
+### Future interaction tests
+
+A one-way platform may need to reject a contact before the solver responds.
+Try a narrow filter for that use case before introducing general callbacks.
+If views eventually need casts, query an index for the exact tick being
+displayed. Test after destruction and slot reuse, while the verified view
+is behind prediction, and after correcting that prediction.

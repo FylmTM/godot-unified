@@ -1,0 +1,254 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace Unified;
+
+public static class PhysicsExtensions {
+    /// <summary>Worker count includes the caller. Copying state preserves the destination's worker pool.</summary>
+    public static PhysicsWorld EnablePhysics(this Frame frame, Vector3 gravity, int workerCount = 1) {
+        ArgumentNullException.ThrowIfNull(frame);
+        PhysicsWorld.Validate(gravity);
+        if (workerCount is < 1 or > 32) {
+            throw new ArgumentOutOfRangeException(nameof(workerCount));
+        }
+        if (frame.TryGetExtension<PhysicsState>(out _)) {
+            throw new InvalidOperationException("Physics is already enabled on this frame.");
+        }
+        var state = frame.Attach(new PhysicsState(gravity, workerCount));
+        return new PhysicsWorld(frame, state);
+    }
+
+    public static PhysicsWorld Physics(this Frame frame) => new(frame, frame.Extension<PhysicsState>());
+}
+
+/// <summary>One body per entity. Destroying an entity removes its body immediately.</summary>
+public readonly struct PhysicsWorld {
+    private readonly Frame _frame;
+    private readonly PhysicsState _state;
+
+    internal PhysicsWorld(Frame frame, PhysicsState state) {
+        _frame = frame;
+        _state = state;
+    }
+
+    internal static void Validate(Vector3 value, [CallerArgumentExpression(nameof(value))] string? name = null) {
+        if (!float.IsFinite(value.X) || !float.IsFinite(value.Y) || !float.IsFinite(value.Z)) {
+            throw new ArgumentOutOfRangeException(name, "A finite vector is required.");
+        }
+    }
+
+    private static void Validate(Quaternion rotation) {
+        if (!(MathF.Abs(rotation.LengthSquared() - 1) < 2.38e-6f)) {
+            throw new ArgumentException("Expected a unit quaternion.", nameof(rotation));
+        }
+    }
+
+    private static void Check(int result, Entity entity, [CallerMemberName] string? operation = null) {
+        if (result == 0) {
+            throw new InvalidOperationException($"Physics {operation} failed for {entity}.");
+        }
+    }
+
+    private ulong Id(Entity entity) => _frame.TryRead<BodyHandle>(entity, out var handle)
+        ? handle.Id
+        : throw new InvalidOperationException($"{entity} has no physics body.");
+
+    public bool Has(Entity entity) {
+        _state.Validate();
+        return _frame.Has<BodyHandle>(entity);
+    }
+
+    private void ValidateBody(Entity entity, Vector3 position, Quaternion rotation, float friction, float restitution) {
+        if (!_frame.Exists(entity) || Has(entity)) {
+            throw new InvalidOperationException($"Expected a live entity without a body, got {entity}.");
+        }
+        Validate(position);
+        Validate(rotation);
+        if (!float.IsFinite(friction) || friction < 0) {
+            throw new ArgumentOutOfRangeException(nameof(friction));
+        }
+        if (!float.IsFinite(restitution) || restitution < 0) {
+            throw new ArgumentOutOfRangeException(nameof(restitution));
+        }
+    }
+
+    public void Add(Entity entity, Body body) {
+        ValidateBody(entity, body.Position, body.Rotation, body.Friction, body.Restitution);
+        Validate(body.Size);
+        if (body.Size.X < 0.001f || body.Shape == Body.ShapeType.Box && MathF.Min(body.Size.Y, body.Size.Z) < 0.001f ||
+            body.Shape == Body.ShapeType.Capsule && body.Size.Y <= 0.0025f) {
+            throw new ArgumentOutOfRangeException(nameof(body), "Invalid collision shape dimensions.");
+        }
+        if (!float.IsFinite(body.Density) || body.Density < 0 || body.Motion == Motion.Dynamic && body.Density == 0 ||
+            !Enum.IsDefined(body.Motion)) {
+            throw new ArgumentOutOfRangeException(nameof(body), "Invalid motion type or density.");
+        }
+
+        var definition = new Native.Definition(
+            Native.Pack(entity),
+            body.Category,
+            body.Mask,
+            body.Position,
+            body.Rotation,
+            body.Size,
+            body.Density,
+            body.Friction,
+            body.Restitution,
+            body.Motion,
+            body.Shape,
+            body.IsSensor ? 1 : 0,
+            body.Enabled ? 1 : 0
+        );
+        ulong id = Native.Add(_state.Edit(), definition);
+        if (id == 0) {
+            throw new InvalidOperationException($"Failed to create a physics body for {entity}.");
+        }
+        _frame.Add(entity, new BodyHandle(id));
+    }
+
+    public void Add(Entity entity, Terrain terrain) {
+        ValidateBody(entity, terrain.Position, terrain.Rotation, terrain.Friction, terrain.Restitution);
+        var definition = new Native.Definition(
+            Native.Pack(entity),
+            terrain.Category,
+            terrain.Mask,
+            terrain.Position,
+            terrain.Rotation,
+            Vector3.One,
+            0,
+            terrain.Friction,
+            terrain.Restitution,
+            Motion.Static,
+            Body.ShapeType.Terrain,
+            0,
+            terrain.Enabled ? 1 : 0
+        );
+        ulong id = Native.AddMesh(
+            _state.Edit(),
+            definition,
+            terrain.Vertices,
+            terrain.Vertices.Length,
+            terrain.Indices,
+            terrain.Indices.Length
+        );
+        if (id == 0) {
+            throw new ArgumentException("Expected finite vertices and valid indices forming nondegenerate triangles.", nameof(terrain));
+        }
+        _frame.Add(entity, new BodyHandle(id));
+    }
+
+    public bool Remove(Entity entity) {
+        if (!Has(entity)) {
+            return false;
+        }
+        _state.OnDestroy(_frame, entity);
+        return _frame.Remove<BodyHandle>(entity);
+    }
+
+    public BodyState Read(Entity entity) {
+        Check(Native.Read(_state.Read(), Id(entity), out var value), entity);
+        return new BodyState(value.Position, value.Rotation, value.Linear, value.Angular, value.Awake != 0, value.Enabled != 0);
+    }
+
+    public void SetPose(Entity entity, Vector3 position, Quaternion rotation) {
+        Validate(position);
+        Validate(rotation);
+        Check(Native.Pose(_state.Edit(), Id(entity), position, rotation), entity);
+    }
+
+    public void SetVelocity(Entity entity, Vector3 linear, Vector3 angular = default) {
+        Validate(linear);
+        Validate(angular);
+        Check(Native.Velocity(_state.Edit(), Id(entity), linear, angular), entity);
+    }
+
+    public void SetEnabled(Entity entity, bool enabled) =>
+        Check(Native.Enabled(_state.Edit(), Id(entity), enabled ? 1 : 0), entity);
+
+    public void SetAwake(Entity entity, bool awake) =>
+        Check(Native.Awake(_state.Edit(), Id(entity), awake ? 1 : 0), entity);
+
+    public void ApplyForce(Entity entity, Vector3 force) {
+        Validate(force);
+        Check(Native.Force(_state.Edit(), Id(entity), force, 0), entity);
+    }
+
+    public void ApplyImpulse(Entity entity, Vector3 impulse) {
+        Validate(impulse);
+        Check(Native.Force(_state.Edit(), Id(entity), impulse, 1), entity);
+    }
+
+    /// <summary>Maintain the current relative pose starting at the next step.</summary>
+    public WeldJoint Weld(Entity a, Entity b) {
+        if (a == b) {
+            throw new ArgumentException("Cannot weld a body to itself.", nameof(b));
+        }
+        ulong id = Native.Weld(_state.Edit(), Id(a), Id(b));
+        if (id == 0) {
+            throw new InvalidOperationException($"Failed to weld {a} to {b}.");
+        }
+        return new WeldJoint(a, b, id);
+    }
+
+    public bool IsValid(WeldJoint joint) =>
+        _frame.TryRead<BodyHandle>(joint.A, out var a) && _frame.TryRead<BodyHandle>(joint.B, out var b) &&
+        Native.IsValid(_state.Read(), joint.Id, a.Id, b.Id) != 0;
+
+    public bool Release(WeldJoint joint) => IsValid(joint) && Native.Release(_state.Edit(), joint.Id) != 0;
+
+    public void Step(float deltaTime = 1f / 60, int substeps = 4) {
+        if (!float.IsFinite(deltaTime) || deltaTime <= 0) {
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        }
+        if (substeps is < 1 or > 128) {
+            throw new ArgumentOutOfRangeException(nameof(substeps));
+        }
+        _state.Step(deltaTime, substeps);
+    }
+
+    /// <summary>Borrowed until the next step or restore. Process exits before enters, then ongoing contacts.</summary>
+    public ReadOnlySpan<PhysicsEvent> Events => _state.Events;
+
+    /// <summary>Cast a segment from origin to origin + translation. Exact ties favor the lower entity index.</summary>
+    public bool Raycast(Vector3 origin, Vector3 translation, out RayHit hit, ulong mask = ulong.MaxValue, bool includeSensors = true) {
+        Validate(origin);
+        Validate(translation);
+        if (translation == Vector3.Zero) {
+            throw new ArgumentOutOfRangeException(nameof(translation));
+        }
+        if (Native.Ray(_state.Read(), origin, translation, mask, includeSensors ? 1 : 0, out var value) == 0) {
+            hit = default;
+            return false;
+        }
+        hit = new RayHit(Native.Unpack(value.Entity), value.Point, value.Normal, value.Fraction);
+        return true;
+    }
+
+    /// <summary>On success, hits are in entity order. If full, returns false and the required count without writing results.</summary>
+    public bool TryOverlapSphere(
+        Vector3 center,
+        float radius,
+        Span<Entity> results,
+        out int count,
+        ulong mask = ulong.MaxValue,
+        bool includeSensors = true
+    ) {
+        Validate(center);
+        if (!float.IsFinite(radius) || radius <= 0) {
+            throw new ArgumentOutOfRangeException(nameof(radius));
+        }
+
+        Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : _state.OverlapBuffer(results.Length);
+        count = Native.Overlap(_state.Read(), center, radius, mask, includeSensors ? 1 : 0, ids, ids.Length);
+        if (count < 0) {
+            throw new InvalidOperationException("Physics sphere overlap failed.");
+        }
+        if (count > results.Length) {
+            return false;
+        }
+        for (int i = 0; i < count; i++) {
+            results[i] = Native.Unpack(ids[i]);
+        }
+        return true;
+    }
+}
