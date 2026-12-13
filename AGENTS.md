@@ -22,7 +22,11 @@ the architect and the primary user of the toolkit.
   commit messages, explain decisions through Unified's own gameplay examples,
   tradeoffs and tests.
 
-## C# wrapping
+## C# style
+
+Keep examples and test games readable as gameplay code. Name tuning values.
+Bind components to locals at the start of the scope that uses them. Use
+`ref var score = ref frame.Edit<Score>(winner);` for in-place changes.
 
 Use a soft limit of 140 characters. For multiline parameter and argument
 lists, break after `(`, put one item per line and start the closing `)`

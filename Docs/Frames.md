@@ -27,6 +27,11 @@ the preceding state, replays the affected ticks and corrects the winner.
    not reenter it from callbacks. A failed update or event handler stops
    the session because some effects may already have run.
 
+The current session assumes the same players for the whole match. A slot
+indexes an input stream. Giving that slot to a different person would let
+them control the previous player's character and inherit its score. The
+session has no join, leave or reconnect protocol yet.
+
 The session takes input values, independent of how they arrived. It does
 not provide a network connection, clock synchronization or peer authority.
 

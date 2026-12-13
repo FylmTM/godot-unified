@@ -12,6 +12,14 @@ internal record struct Shard(int Index);
 internal static partial class Game {
     public const int Target = 5;
 
+    // Distances in centimetres. Diagonal movement advances both axes each tick.
+    private const int WalkStep = 10;
+    private const int DiagonalStep = 7;
+    private const int PickupRadius = 60;
+    private const int SpawnOffset = 480;
+    private const int HalfWidth = 720;
+    private const int HalfDepth = 360;
+
     // Centimetres on the XZ plane. Nine shards guarantee one player reaches five.
     private static readonly Position[] Route = [
         new(0, 0), new(0, -300), new(500, 140), new(-420, 270), new(-540, -270),
@@ -29,7 +37,7 @@ internal static partial class Game {
         for (int slot = 0; slot < frame.PlayerCount; slot++) {
             var runner = frame.Create();
             frame.Add(runner, new Player(slot, 0));
-            frame.Add(runner, new Position(slot == 0 ? -480 : 480, 0));
+            frame.Add(runner, new Position(slot == 0 ? -SpawnOffset : SpawnOffset, 0));
         }
 
         var shard = frame.Create();
@@ -39,24 +47,26 @@ internal static partial class Game {
 
     public static void Update(GameFrame frame) {
         foreach (var shard in frame.Query().With<Shard>()) {
-            var target = frame.Read<Position>(shard);
+            ref var target = ref frame.Edit<Position>(shard);
             Entity winner = default;
-            int bestDistance = 60 * 60;
+            int bestDistanceSquared = PickupRadius * PickupRadius;
             int bestSlot = int.MaxValue;
 
             foreach (var runner in frame.Query<Runner>()) {
                 var input = frame.Input(runner.Player.Slot);
-                int step = input.X != 0 && input.Z != 0 ? 7 : 10;
-                int x = Math.Clamp(runner.Position.X + Math.Sign(input.X) * step, -720, 720);
-                int z = Math.Clamp(runner.Position.Z + Math.Sign(input.Z) * step, -360, 360);
-                runner.Position = new Position(x, z);
+                ref var position = ref runner.Position;
+
+                int step = input.X != 0 && input.Z != 0 ? DiagonalStep : WalkStep;
+                int x = Math.Clamp(position.X + Math.Sign(input.X) * step, -HalfWidth, HalfWidth);
+                int z = Math.Clamp(position.Z + Math.Sign(input.Z) * step, -HalfDepth, HalfDepth);
+                position = new Position(x, z);
 
                 int dx = x - target.X;
                 int dz = z - target.Z;
-                int distance = dx * dx + dz * dz;
-                if (distance < bestDistance || (distance == bestDistance && runner.Player.Slot < bestSlot)) {
+                int distanceSquared = dx * dx + dz * dz;
+                if (distanceSquared < bestDistanceSquared || (distanceSquared == bestDistanceSquared && runner.Player.Slot < bestSlot)) {
                     winner = runner.Entity;
-                    bestDistance = distance;
+                    bestDistanceSquared = distanceSquared;
                     bestSlot = runner.Player.Slot;
                 }
             }
@@ -73,7 +83,7 @@ internal static partial class Game {
             } else {
                 ref var route = ref frame.Edit<Shard>(shard);
                 route.Index++;
-                frame.Edit<Position>(shard) = Route[route.Index];
+                target = Route[route.Index];
             }
         }
     }

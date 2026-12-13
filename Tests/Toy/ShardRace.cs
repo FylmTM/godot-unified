@@ -12,6 +12,10 @@ internal readonly record struct Input(int Move, bool Dash = false);
 internal readonly record struct Collected(Entity Shard, int Slot);
 
 internal static partial class ShardRace {
+    private const int WalkDistance = 1;
+    private const int DashDistance = 2;
+    private const int Finish = 4;
+
     [Filter]
     private ref partial struct Runner {
         public readonly Entity Entity;
@@ -23,10 +27,10 @@ internal static partial class ShardRace {
 
     public static void Initialize(GameFrame frame) {
         // Spawn the second player first to exercise the tie-break.
-        Spawn(frame, 1, 4);
+        Spawn(frame, 1, Finish);
         Spawn(frame, 0, 0);
-        PlaceShard(frame, 2);
-        PlaceShard(frame, 4);
+        PlaceShard(frame, Finish / 2);
+        PlaceShard(frame, Finish);
     }
 
     private static void Spawn(Frame frame, int slot, int x) {
@@ -46,25 +50,32 @@ internal static partial class ShardRace {
     public static void Update(GameFrame frame) {
         foreach (var runner in frame.Query<Runner>()) {
             var input = frame.Input(runner.Player.Slot);
-            runner.Position.X += Math.Clamp(input.Move, -1, 1) * (input.Dash ? 2 : 1);
+            ref var position = ref runner.Position;
+
+            int direction = Math.Sign(input.Move);
+            int distance = input.Dash ? DashDistance : WalkDistance;
+            position.X += direction * distance;
         }
 
         foreach (var shard in frame.Query().With<Shard, Position>()) {
-            int x = frame.Read<Position>(shard).X;
-            int slot = int.MaxValue;
+            var target = frame.Read<Position>(shard);
+            int winningSlot = int.MaxValue;
             Entity winner = default;
             foreach (var runner in frame.Query<Runner>().With<Score>()) {
-                if (runner.Position.X == x && runner.Player.Slot < slot) {
-                    slot = runner.Player.Slot;
+                if (runner.Position.X == target.X && runner.Player.Slot < winningSlot) {
+                    winningSlot = runner.Player.Slot;
                     winner = runner.Entity;
                 }
             }
 
-            if (winner != default) {
-                frame.Edit<Score>(winner).Points++;
-                frame.Destroy(shard);
-                frame.Emit(new Collected(shard, slot));
+            if (winner == default) {
+                continue;
             }
+
+            ref var score = ref frame.Edit<Score>(winner);
+            score.Points++;
+            frame.Destroy(shard);
+            frame.Emit(new Collected(shard, winningSlot));
         }
     }
 }
