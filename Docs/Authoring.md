@@ -45,10 +45,10 @@ and use that local feed with a single `Unified` package reference in
 place of the import. Give each new package a distinct version to avoid
 the NuGet cache. The package carries the generator under `analyzers/dotnet/cs`.
 
-The runtime targets .NET 10 with no package dependencies. The generator
+The runtime targets .NET 11 with no package dependencies. The generator
 targets .NET Standard 2.0 and uses Microsoft's MIT-licensed Roslyn C#
-package privately. Pinning the compiler API lets .NET 10 and 11 load the same
-generator without depending on the SDK installation layout. Its compiler
+package privately. Pinning the compiler API keeps the generator compatible
+with compiler hosts without depending on the SDK installation layout. Its compiler
 and support packages are build inputs and stay out of the game's output.
 
 ## Assets and levels
@@ -76,6 +76,5 @@ Favor library defaults for entity view lifetime, transform interpolation and
 correction smoothing. Keep a way to customize individual effects.
 
 Distinguish persistent state from one-shot effects. A door's pose follows
-its current state. Its opening sound needs a policy for prediction, replay
-and cancellation. Decide how to identify and reconcile events, when to wait
-for verification, and how much of that policy the library can hide.
+its current state. Its sound can wait for confirmation or play immediately
+if the view handles a [retraction](Frames.md#events).

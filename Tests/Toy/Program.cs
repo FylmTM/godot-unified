@@ -7,6 +7,7 @@ internal static class Program {
     private static void Main() {
         Correction();
         QueryChecks.Run();
+        SessionChecks.Run();
         Console.WriteLine("Toy passed. Corrected pickups, ordered events, queries, storage and frame copies agree.");
     }
 
@@ -26,56 +27,48 @@ internal static class Program {
     }
 
     private static void Correction() {
-        var clean = ShardRace.Start();
-        var live = ShardRace.Start();
-        var checkpoint = new Frame();
-        var expected = new List<Collected>();
-        var actual = new List<Collected>();
+        using var clean = ShardRace.Start();
+        using var live = ShardRace.Start();
+        var emitted = new List<TickEvent<Collected>>();
+        var retracted = new List<TickEvent<Collected>>();
+        var confirmed = new List<TickEvent<Collected>>();
+        var expected = new List<TickEvent<Collected>>();
+        live.Emitted += emitted.Add;
+        live.Retracted += retracted.Add;
+        live.Confirmed += confirmed.Add;
+        clean.Confirmed += expected.Add;
 
-        ShardRace.Update(clean, new Input(1, -1), expected);
-        ShardRace.Update(live, new Input(1, -1), actual);
-        Check(actual.Count == 0 && expected.Count == 0);
-        live.CopyTo(checkpoint);
-
-        // The first player was predicted to stand still, giving the second player the pickup.
-        ShardRace.Update(live, new Input(0, -1), actual);
-        Check(actual is [{ Slot: 1 }]);
-        var contested = actual[0].Shard;
-        Check(checkpoint.Exists(contested) && !live.Exists(contested));
-        ShardRace.Update(live, new Input(0, 1), actual);
-
-        checkpoint.CopyTo(live);
-        Input[] corrected = [new(1, -1), new(1, -1), new(1, -1)];
-        foreach (var input in corrected) {
-            ShardRace.Update(clean, input, expected);
-            ShardRace.Update(live, input, actual);
-            Check(expected.SequenceEqual(actual));
-            Check(clean.Count == live.Count);
-            foreach (var e in clean.Query()) {
-                Check(live.Exists(e));
-                Check(live.Read<Position>(e) == clean.Read<Position>(e));
-                Check(live.Has<Shard>(e) == clean.Has<Shard>(e));
-                if (clean.TryRead<Score>(e, out var score)) {
-                    Check(live.Read<Score>(e) == score);
-                }
+        // A late dash changes a contested pickup. Movement is predicted, a dash is never repeated.
+        Input[] moves = [new(0), new(1, Dash: true), new(1), new(1)];
+        for (int tick = 1; tick <= moves.Length; tick++) {
+            clean.Submit(tick, 0, moves[tick - 1]);
+            clean.Submit(tick, 1, new Input(-1));
+            Check(clean.Advance());
+            if (tick != 2) {
+                live.Submit(tick, 0, moves[tick - 1]);
             }
+            live.Submit(tick, 1, new Input(-1));
+            Check(live.Advance());
         }
 
-        Check(live.Count == 2 && checkpoint.Count == 4);
-        foreach (var player in live.Query().With<Player>()) {
-            int expectedScore = live.Read<Player>(player).Slot == 0 ? 2 : 0;
-            Check(live.Read<Score>(player).Points == expectedScore);
-            Check(checkpoint.Read<Score>(player).Points == 0);
-        }
+        Check(live.Verified.Tick == 1 && live.Predicted.Tick == 4);
+        Check(confirmed.Count == 0 && emitted is [{ Tick: 2, Value.Slot: 1 }]);
+        var contested = emitted[0].Value.Shard;
+        Check(live.Verified.Exists(contested) && !live.Predicted.Exists(contested));
 
-        // Two pickups in one tick exercise event ordering and reuse of the saved allocator.
-        checkpoint.CopyTo(live);
-        var extra = ShardRace.PlaceShard(live, 2);
-        ShardRace.Update(live, corrected[0], actual);
-        Check(actual.SequenceEqual([new Collected(contested, 0), new Collected(extra, 0)]));
-        checkpoint.CopyTo(live);
-        Check(ShardRace.PlaceShard(live, 2) == extra);
-        ShardRace.Update(live, corrected[0], expected);
-        Check(expected.SequenceEqual(actual));
+        live.Submit(2, 0, moves[1]);
+        live.Reconcile();
+
+        Check(live.ReplayedTicks == 3 && live.Verified.Tick == 4);
+        Check(retracted.Count == 1 && retracted[0] == emitted[0]);
+        Check(confirmed.SequenceEqual(expected) && emitted.Skip(1).SequenceEqual(expected));
+        Check(confirmed is [{ Tick: 2, Value.Slot: 0 }, { Tick: 4, Value.Slot: 0 }]);
+        Check(live.Predicted.Count == 2 && live.Verified.Count == 2);
+        foreach (var player in clean.Verified.Query().With<Player>()) {
+            int points = clean.Verified.Read<Player>(player).Slot == 0 ? 2 : 0;
+            Check(live.Verified.Read<Score>(player).Points == points);
+            Check(live.Verified.Read<Position>(player) == clean.Verified.Read<Position>(player));
+            Check(live.Predicted.Read<Score>(player) == clean.Predicted.Read<Score>(player));
+        }
     }
 }

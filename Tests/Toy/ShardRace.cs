@@ -1,4 +1,5 @@
 using Unified;
+using GameFrame = Unified.Frame<Toy.Input, Toy.Collected>;
 
 namespace Toy;
 
@@ -7,7 +8,7 @@ internal readonly record struct Player(int Slot);
 internal record struct Score(int Points);
 internal readonly struct Shard;
 
-internal readonly record struct Input(int First, int Second);
+internal readonly record struct Input(int Move, bool Dash = false);
 internal readonly record struct Collected(Entity Shard, int Slot);
 
 internal static partial class ShardRace {
@@ -18,14 +19,14 @@ internal static partial class ShardRace {
         public ref Position Position;
     }
 
-    public static Frame Start() {
-        var frame = new Frame();
+    public static Session<Input, Collected> Start() => new(2, Initialize, Update, predict: last => new Input(last.Move));
+
+    public static void Initialize(GameFrame frame) {
         // Spawn the second player first to exercise the tie-break.
         Spawn(frame, 1, 4);
         Spawn(frame, 0, 0);
         PlaceShard(frame, 2);
         PlaceShard(frame, 4);
-        return frame;
     }
 
     private static void Spawn(Frame frame, int slot, int x) {
@@ -42,10 +43,10 @@ internal static partial class ShardRace {
         return shard;
     }
 
-    public static void Update(Frame frame, Input input, List<Collected> events) {
-        events.Clear();
+    public static void Update(GameFrame frame) {
         foreach (var runner in frame.Query<Runner>()) {
-            runner.Position.X += runner.Player.Slot == 0 ? input.First : input.Second;
+            var input = frame.Input(runner.Player.Slot);
+            runner.Position.X += Math.Clamp(input.Move, -1, 1) * (input.Dash ? 2 : 1);
         }
 
         foreach (var shard in frame.Query().With<Shard, Position>()) {
@@ -62,7 +63,7 @@ internal static partial class ShardRace {
             if (winner != default) {
                 frame.Edit<Score>(winner).Points++;
                 frame.Destroy(shard);
-                events.Add(new Collected(shard, slot));
+                frame.Emit(new Collected(shard, slot));
             }
         }
     }

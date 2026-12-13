@@ -1,81 +1,91 @@
 # Frames and rollback
 
-## What gameplay needs
+[Shard Race](../Tests/Toy/ShardRace.cs) runs the same rules in a clean game
+and a game that awards a shard to the wrong player. The [test](../Tests/Toy/Program.cs)
+only supplies the late input. The [session](../Unified/Session.cs) restores
+the preceding state, replays the affected ticks and corrects the winner.
 
-Gameplay works against one typed frame at a time. Given the same starting
-state, configuration and ordered inputs, every participant must compute the
-same gameplay result. The session owns prediction, correction and replay.
+## Driving a session
 
-When an input differs from its prediction, restore the state before the first
-affected tick and replay with corrected inputs. Preserve everything that can
-affect later ticks, including entity identity, collection order, timers and
-any [persistent physics state](Physics.md#what-survives-rollback).
-Rebuild or invalidate derived scratch data.
+1. Construct `Session<TInput, TEvent>` with a fixed player count and two game
+   methods. Initialization runs once at tick zero. Each update sees a
+   `Frame<TInput, TEvent>` for one tick, starting at one. Use zero-based
+   player slots. The host chooses how often to advance.
+2. Submit final values with `Submit(tick, player, input)`. Batch deliveries
+   in any order within the prediction window. Duplicates and already verified
+   ticks return false. Conflicting final values for an unverified tick throw.
+   A transport must buffer inputs beyond `Verified.Tick + PredictionWindow`.
+3. Call `Advance()` to apply the batch and simulate one more tick. A false
+   result means the session still needs input before it can advance.
+   `Reconcile()` applies the batch without advancing. This is useful at a
+   full window or after the final tick of a match.
+4. Read `Predicted` for responsive movement and `Verified` for a reward.
+   Both are borrowed views. Finish queries and release component references
+   before advancing, reconciling or disposing. Reacquire views afterwards.
+   A corrected prediction can reuse an entity ID for a different object.
+5. Dispose the session when the game ends. Drive it from one thread. Do
+   not reenter it from callbacks. A failed update or event handler stops
+   the session because some effects may already have run.
 
-Views need read access to predicted and verified state. A view can use the
-responsive predicted position of a character and the verified result of a
-reward. The lifetime of those reads is an API decision.
+The session takes input values, independent of how they arrived. It does
+not provide a network connection, clock synchronization or peer authority.
 
-## Constraints on storage
+## Input and commands
 
-- Most entities keep their initial composition. Runtime additions and removals
-  still matter for effects, grouping and goals.
-- [Component pools](Storage.md#pool-and-collection-capacity) grow
-  automatically with optional reservations. Collections inside components
-  initially have fixed capacity.
-- Arbitrary historical reads and speculative forks have no current gameplay
-  requirement. For a card preview, first try sharing a damage calculation
-  between the preview and the action. Revisit forking if a real feature needs it.
-- A game without physics should be able to run and test its rules without
-  creating a physics world.
+Use small unmanaged record structs with value equality. Two inputs that
+compare equal must have identical gameplay effects. Use integer ticks for
+timers. Validate ranges and contested actions in the update, including on
+replay. A player can request a dash even when it is on cooldown.
 
-## Current checkpoint API
+The default predictor repeats the last value, starting from `default`.
+For a mix of continuous and edge-triggered actions, explicitly clear the
+one-shot fields. For example, `predict: last => new Input(last.Move)`
+keeps moving without repeating Dash. A turn-based game can predict
+`default` for every missing command. A separate command queue remains
+open until a game needs independent delivery or multiple actions per tick.
 
-Toy creates a reusable `Frame` for the checkpoint. Between updates,
-`live.CopyTo(checkpoint)` saves the component values, membership, generations
-and free slots. `checkpoint.CopyTo(live)` restores them. Finish all queries
-on both frames first. Reacquire references into the destination afterwards.
-This is an in-process ECS copy. History length, verified views and future
-solver state remain separate decisions.
+## Events
 
-## Open decision — what does a frame own?
+`frame.Emit(value)` records presentation effects in execution order.
+Use `Confirmed` alone for effects that must happen once. For immediate
+feedback, handle `Emitted` and `Retracted` together. The key is the
+tick and zero-based ordinal. Replay keeps equal payloads in the same slot,
+retracts removed or changed effects and emits new ones. Inserting an earlier
+effect can therefore restart a later one. Treat events as values. Include
+the location of a destroyed pickup in its event if the view needs it.
 
-| Candidate | Benefit | Cost to examine |
-|---|---|---|
-| An independent world per frame | Simple inspection of multiple ticks | Copying and retaining heavyweight subsystems |
-| One live world plus saved snapshots | Straightforward execution and restoration | Providing efficient verified reads alongside prediction |
-| Typed views over saved state with shared execution resources | Historical gameplay reads can coexist with one physics engine | More lifetime rules and limits on historical queries |
+After a batch, corrections are delivered in tick order before confirmations.
+The predicted view then represents the end of replay. During each confirmation
+the verified view is at the event's tick. Only the contiguous prefix with
+all inputs known becomes verified. A confirmed event cannot be retracted.
 
-Compare these using one concrete requirement. While prediction advances, a
-HUD reads a verified inventory and a character view reads predicted movement.
-Then an earlier input changes, invalidating a pickup. What is copied, what
-can each view still read, and when do existing references expire?
+## What survives correction
 
-The numeric representation, ECS layout, snapshot format and physics backend
-remain open. Deterministic arithmetic also needs useful range and overflow
-behavior for timers, distances and intermediate calculations.
+One live frame runs gameplay. A circular buffer holds the last verified
+checkpoint and up to eight predicted ticks by default. Saving every tick
+costs time and memory but lets a correction start immediately before the
+first mismatch. A matching input needs no replay.
 
-## Open decision — how much prediction history to keep
+`live.CopyTo(checkpoint)` copies tick, [component values](Storage.md),
+membership, generations, free slot order and frame extensions. Reverse the
+call to restore. Finish all queries on both frames first. Each destination
+reuses its own capacity. The copies are for use within a process.
 
-With one verified state, correction copies that state and replays the
-prediction window. Saving each predicted tick costs more on the forward path
-but lets a late correction start just before the first wrong input. Compare
-both the cost of a single correction and the total cost of advancing the
-session with realistic input timing. A fast full-window replay alone cannot
-choose between them.
+Keep mutable state in the frame. Static state, wall-clock time, a random
+number generator captured by the update delegate and mutable configuration
+are all outside rollback. Every participant needs identical initial data
+and deterministic rules. The session cannot enforce that by itself.
 
-For sparse sets, retaining just the occupied rows and their owners lets
-restore reconstruct the lookup maps. This saves repeated copies but leaves
-an archived tick without efficient entity lookup until its maps are rebuilt.
-Account for verified reads separately when deciding what remains live.
+An optional subsystem can attach owned state implementing `IFrameExtension`.
+It must support an independent copy, overwrite of an existing copy, cleanup
+and disposal. `OnDestroy` runs before components are removed. A game without
+extensions creates no physics world. Keep presentation data in components
+so the same read-only API works with either checkpoint or live state.
 
-## How to prove it
+## Questions to validate in games
 
-Make it easy to create a headless frame, add components, invoke a feature
-directly and assert the resulting state. Test complete games through the same
-update path. For rollback, compare a clean run with a run that predicted the
-wrong action and then corrected it. Compare each replayed tick and the
-ordered event payloads. Matching state alone can miss broken presentation.
-
-Exercise save and restore, replays and cross-platform determinism independently.
-Measure whole correction times as well as their parts.
+- Measure the cost of retaining every checkpoint against replay from a
+  single verified tick at realistic input arrival rates.
+- Test cross-platform arithmetic and physics separately from local replay.
+- Add access to arbitrary history or speculative forks only for a concrete
+  need. A card preview can often share a damage calculation with gameplay.

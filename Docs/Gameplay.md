@@ -4,8 +4,8 @@
 
 An entity has a stable reference and a set of typed components. Mutable
 gameplay state lives in components, including singletons for global state.
-The frame is the game's entry point to that state, player input, commands,
-time, deterministic randomness, assets and optional services such as physics.
+The frame gives gameplay access to state, player input, tick and optional
+services such as physics.
 
 Use ordinary C# structs for components. A feature groups its components,
 logic and tests. Systems are ordinary static methods. The game calls them
@@ -26,7 +26,7 @@ public static void Initialize(Frame f) {
 
 public static void Update(Frame f) {
     Movement.Update(f);
-    f.Physics.Step();
+    f.Physics().Step();
     Pickups.Collect(f);
     Match.Update(f);
 }
@@ -131,7 +131,9 @@ The proposed default for physics is to expose ordered contact and trigger
 results after the step. See [Physics](Physics.md) for when a callback might
 be necessary and how to test changes made during a step.
 
-## Open questions
+## Player actions
 
-- How should continuous input and discrete commands be declared, ordered and
-  validated? Both need to replay through the same gameplay path.
+Start with [typed tick inputs](Frames.md#input-and-commands). Shard Race
+predicts continued movement and requires an explicit dash. An action's
+consequences, including which player wins a contested pickup, are determined
+inside gameplay.

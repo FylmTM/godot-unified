@@ -19,7 +19,7 @@ internal sealed class Candidates {
     internal Condition? Conditions;
 }
 
-public sealed partial class Frame {
+public partial class Frame {
     private readonly Dictionary<(Condition?, Components, bool), Condition> _conditions = [];
     private readonly List<Candidates> _scratch = [];
     private int _depth;
@@ -51,6 +51,7 @@ public sealed partial class Frame {
     }
 
     internal Candidates Begin(Condition? conditions) {
+        ThrowIfDisposed();
         if (_depth == _scratch.Count) {
             _scratch.Add(new Candidates());
         }

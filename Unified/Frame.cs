@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Unified;
 
 public readonly record struct Entity(int Index, uint Generation) : IQueryResult<Entity> {
@@ -5,7 +7,7 @@ public readonly record struct Entity(int Index, uint Generation) : IQueryResult<
     static Entity IQueryResult<Entity>.Bind(Frame frame, Entity entity) => entity;
 }
 
-public sealed partial class Frame {
+public partial class Frame {
     private Components?[] _pools = [];
     private ulong[] _alive = [];
     private uint[] _generations = [];
@@ -18,8 +20,10 @@ public sealed partial class Frame {
     }
 
     public int Count => _next - _freeCount;
+    public int Tick { get; internal set; }
 
     public void Reserve(int capacity) {
+        ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         if (capacity <= _generations.Length) {
             return;
@@ -43,12 +47,14 @@ public sealed partial class Frame {
         return (Components<T>)(_pools[index] ??= new Components<T>());
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Components<T>? Find<T>() where T : unmanaged {
         int index = Components<T>.Index;
         return index < _pools.Length ? (Components<T>?)_pools[index] : null;
     }
 
     public Entity Create() {
+        ThrowIfDisposed();
         int index;
         if (_freeCount != 0) {
             index = _free[--_freeCount];
@@ -64,6 +70,7 @@ public sealed partial class Frame {
         return new Entity(index, _generations[index]);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Exists(Entity entity) =>
         (uint)entity.Index < (uint)_next &&
         _generations[entity.Index] == entity.Generation &&
@@ -77,7 +84,13 @@ public sealed partial class Frame {
 
     public void Destroy(Entity entity) {
         int index = Validate(entity);
-        _generations[index] = checked(entity.Generation + 1);
+        uint generation = checked(entity.Generation + 1);
+        if (_extensions != null) {
+            foreach (var extension in _extensions.Values) {
+                extension.OnDestroy(this, entity);
+            }
+        }
+        _generations[index] = generation;
         _alive[index >> 6] &= ~(1UL << index);
         foreach (var pool in _pools) {
             pool?.Remove(index);
@@ -142,6 +155,8 @@ public sealed partial class Frame {
     // Copy only simulation state. Query plans, scratch buffers and spare capacity belong to each frame.
     public void CopyTo(Frame destination) {
         ArgumentNullException.ThrowIfNull(destination);
+        ThrowIfDisposed();
+        destination.ThrowIfDisposed();
         if (_depth != 0 || destination._depth != 0) {
             throw new InvalidOperationException("Finish active queries before copying or restoring a frame.");
         }
@@ -150,6 +165,7 @@ public sealed partial class Frame {
         }
 
         destination.Reserve(_next);
+        destination.Tick = Tick;
         destination._next = _next;
         destination._freeCount = _freeCount;
         Array.Copy(_generations, destination._generations, _next);
@@ -165,5 +181,6 @@ public sealed partial class Frame {
         foreach (var pool in _pools) {
             pool?.CopyTo(destination);
         }
+        CopyExtensionsTo(destination);
     }
 }

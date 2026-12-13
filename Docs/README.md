@@ -10,12 +10,11 @@ This directory records the design of Unified v2.
 
 ## Running the first game
 
-With the .NET 10 SDK, run `dotnet run --project Tests/Toy -c Release`.
+With the .NET 11 SDK, run `dotnet run --project Tests/Toy -c Release`.
 Start with [the race](../Tests/Toy/ShardRace.cs) and
 [its correction test](../Tests/Toy/Program.cs). A wrong input prediction
-gives a shard to the wrong player. The test restores the saved frame and
-replays the same rules against corrected input. The game supplies inputs
-and collects events directly. There is no network session yet.
+gives a shard to the wrong player. The [session](Frames.md) corrects the earlier result and
+verifies the winner. The test drives it directly without a transport.
 
 See [local development](Authoring.md#developing-a-game-alongside-unified)
 to build a separate game against a checkout.
@@ -40,7 +39,7 @@ repositories. A game should be able to add Unified as a dependency and
 use the same public APIs as the examples. The library must build and run
 its tests independently of any external game.
 
-| Planned project | What it should demonstrate or test |
+| Project | What it should demonstrate or test |
 |---|---|
 | `Tests/Toy` | Fast headless checks of gameplay, commands, events, rollback and replay |
 | `Examples/Minimal` | A complete small 3D Godot game with input, entity views and multiplayer |

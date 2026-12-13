@@ -54,7 +54,7 @@ breaks by hand because `dotnet format` preserves existing wrapping.
 
 ## Checks
 
-- Use .NET 10 or 11 with the .NET 10 runtime. Run `dotnet build -c Release -warnaserror`,
+- Use the pinned .NET 11 SDK. Run `dotnet build -c Release -warnaserror`,
   `dotnet run --project Tests/Toy -c Release --no-build` and
   `dotnet format Unified.slnx --no-restore --verify-no-changes`.
   Toy is a headless executable. A failed check exits with an error.
