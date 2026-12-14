@@ -287,11 +287,13 @@ table_violation :: proc(fields: Table_Fields, at: uintptr) -> string {
 	}
 	// spawn returns a zeroed item. A nonzero suffix could change a future tick after a load.
 	items := ([^]u8)(rawptr(at))
-	for byte in items[int(high_water) * fields.item_size:fields.capacity * fields.item_size] {
-		if byte != 0 do return "a Table has item data past its high water"
-	}
 	alive: i32
 	for slot, index in slots {
+		if !slot_alive(slot) {
+			for byte in items[index * fields.item_size:(index + 1) * fields.item_size] {
+				if byte != 0 do return "a Table has nonzero data in a free item"
+			}
+		}
 		switch {
 		case slot_alive(slot) && index >= int(high_water):
 			return fmt.tprintf("a Table's slot %d is alive at or past its high_water %d", index, high_water)
