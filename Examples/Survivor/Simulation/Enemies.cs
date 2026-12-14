@@ -171,7 +171,10 @@ internal static class Enemies {
         return false;
     }
 
-    /// <summary>An enemy touching an alive player hurts them, then waits out its contact cooldown.</summary>
+    /// <summary>
+    /// An enemy touching an alive player hurts them, then waits out its contact cooldown. A player who fell earlier in
+    /// the tick is skipped, so the enemy hurts the next one it touches.
+    /// </summary>
     public static void HurtPlayers(Tick game) {
         Span<Target> targets = stackalloc Target[Game.Slots];
         targets = targets[..Players.Targets(game, targets)];
@@ -184,8 +187,8 @@ internal static class Enemies {
             }
             var stats = Tuning.Stats(enemy.Kind);
             foreach (var target in targets) {
-                if (enemy.Position.IsWithin(target.Position, stats.Radius + Tuning.PlayerRadius)) {
-                    Players.Damage(game, target.Player, stats.Damage);
+                if (enemy.Position.IsWithin(target.Position, stats.Radius + Tuning.PlayerRadius) &&
+                    Players.Damage(game, target.Player, stats.Damage)) {
                     enemy.Cooldown = Tuning.ContactCooldownTicks;
                     break;
                 }

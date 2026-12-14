@@ -31,6 +31,7 @@ public partial class Main {
             CheckPicks();
             CheckBarrels();
             CheckRespawn();
+            CheckContact();
             CheckRecord();
             CheckOnlineEntries();
             CheckScenarios();
@@ -299,6 +300,48 @@ public partial class Main {
         );
         Expect(snap == 1 && weights.Skip(1).All(weight => weight < 1), "The view did not snap exactly on the respawn.");
         GD.Print($"Respawn passed. P{player.Id} fell at tick {diedAt} and warped back at {backAt}.");
+    }
+
+    /// <summary>
+    /// Two grunts touch two players on one spot. The first fells P1, who had one health left. The second skips the
+    /// fallen player and hurts P2 instead of spending its hit on a body.
+    /// </summary>
+    private void CheckContact() {
+        var spot = new Fix3(0, 0, 0);
+        using var match = new Match<ArenaState, Controls>(
+            [P1, P2, default, default],
+            game => Game.Initialize(game, _level, default, Tuning.Play.For(Difficulty.Normal), 0),
+            game => {
+                Players.Arrive(game, _level);
+                if (game.Tick != 1) {
+                    return;
+                }
+                var characters = game.Edit(game.State.Characters);
+                foreach (var player in game.Players) {
+                    ref var character = ref characters.Edit(player);
+                    character.Position = spot;
+                    character.Health = player == P1 ? 1 : Tuning.PlayerHealth;
+                }
+                var enemies = game.Edit(game.State.Enemies);
+                for (int i = 0; i < 2; i++) {
+                    enemies.Add(new Enemy { Position = new Fix2(spot.X, spot.Z), Kind = EnemyKind.Grunt, Health = 10 });
+                }
+                Enemies.HurtPlayers(game);
+            }
+        );
+        PlayerRef[] seats = [P1, P2, default, default];
+        for (int slot = 0; slot < seats.Length; slot++) {
+            match.Session.Submit(1, slot, seats[slot], default);
+        }
+        match.Session.Advance();
+        Expect(match.Session.Verified.Tick == 1, "The contact tick was not verified.");
+        var characters = match.Session.Verified.Read(match.Verified.Characters);
+        int expected = Tuning.PlayerHealth - Tuning.Stats(EnemyKind.Grunt).Damage;
+        Expect(
+            !characters.Read(P1).Alive && characters.Read(P2).Health == expected,
+            $"Contact after a fall: {Describe(characters.Read(P1))} {Describe(characters.Read(P2))}, expected P2 at {expected}."
+        );
+        GD.Print("Contact passed. A grunt skips a player who fell earlier in the tick.");
     }
 
     /// <summary>

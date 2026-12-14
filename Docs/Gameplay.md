@@ -94,8 +94,10 @@ foreach (var player in game.Joined) {
 ```
 
 A choice for the whole session, such as difficulty or the map, is an
-argument to the initializer stored in state. Late joiners receive it with
-the rest of the state.
+argument to the initializer stored in state. Joiners receive it with the
+rest of the state, even when they started from other choices. Read it only
+from state: a guest's update function is their own, so tuning captured
+there from the menu would run the guest's rules on the host's state.
 
 ## Choose a prediction
 

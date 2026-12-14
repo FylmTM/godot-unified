@@ -61,7 +61,9 @@ internal sealed partial class Stage {
     public void Present(in ViewFrames frames, PlayerRef follow) {
         var predicted = frames.Predicted;
         ref readonly var arena = ref predicted.State<ArenaState>();
-        _items.Present(predicted.Read(arena.Items), frames.Verified.Read(frames.Verified.State<ArenaState>().Items));
+        // A crate or barrel appears once confirmed, but a barrel goes with its predicted blast, which plays at once.
+        var confirmed = frames.Verified.Read(frames.Verified.State<ArenaState>().Items);
+        _items.Present(predicted.Read(arena.Items), confirmed, holdRemovals: false);
         PresentHeroes(frames, follow);
         int tick = predicted.Tick;
         var enemies = predicted.Read(arena.Enemies);

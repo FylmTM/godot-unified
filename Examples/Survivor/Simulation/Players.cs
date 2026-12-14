@@ -123,21 +123,22 @@ internal static class Players {
         }
     }
 
-    public static void Damage(Tick game, PlayerRef player, int amount) {
+    public static bool Damage(Tick game, PlayerRef player, int amount) {
         var characters = game.Edit(game.State.Characters);
         ref var character = ref characters.Edit(player);
         if (!character.Alive) {
-            return;
+            return false;
         }
         character.Health -= amount;
         if (character.Health > 0) {
-            return;
+            return true;
         }
         character.Alive = false;
         character.Respawn.Start(game.Tick, Tuning.RespawnTicks);
         character.Dash.Stop();
         Bodies.Disable(game.Frame, character.Body);
         game.Emit(new PlayerDied(player, character.Position));
+        return true;
     }
 
     /// <summary>The alive present players in slot order.</summary>

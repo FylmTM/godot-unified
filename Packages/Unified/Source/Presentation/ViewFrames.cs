@@ -49,7 +49,7 @@ public sealed class ViewTrack<TKey> where TKey : unmanaged, IEquatable<TKey> {
 
     /// <summary>
     /// Call once per render and use the same weight for position and rotation.
-    /// One tick is the default decay time. Zero snaps. Increment teleport in simulation state for discontinuous movement.
+    /// One tick is the default decay time. Zero snaps. Change teleport for discontinuous movement: a counter in simulation state, or a body's BodyState.Warp.
     /// </summary>
     public float BlendWeight(in ViewFrames frames, TKey identity, double smoothTicks = 1, uint teleport = 0) {
         float weight = frames.Weight(smoothTicks);

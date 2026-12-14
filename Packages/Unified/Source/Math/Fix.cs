@@ -23,7 +23,7 @@ public readonly record struct Fix : IComparable<Fix> {
     /// the same result on every peer. Throws for a value that is not finite or does not fit.
     /// </summary>
     public static Fix FromSingle(float value) {
-        double scaled = Math.Round((double)value * Scale, MidpointRounding.ToEven);
+        double scaled = Math.Round((double)value * Scale, MidpointRounding.AwayFromZero);
         if (!double.IsFinite(scaled) || Math.Abs(scaled) >= long.MaxValue) {
             throw new ArgumentOutOfRangeException(nameof(value), value, "Expected a finite value that fits a Fix.");
         }

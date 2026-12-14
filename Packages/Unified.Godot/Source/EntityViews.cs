@@ -22,19 +22,18 @@ public sealed class EntityViews<T, TNode> where T : unmanaged where TNode : Node
     public event Action<TNode, Entity>? Released;
 
     /// <summary>Call once each render with the frame from the chosen timeline.</summary>
-    public void Present(ReadOnlyFrame frame) => Present(frame, frame, cautious: false);
+    public void Present(ReadOnlyFrame frame) => Present(frame, frame, holdRemovals: false);
 
     /// <summary>
     /// Show predicted entities, but only once each has been confirmed, and keep each until it is confirmed gone. An
     /// enemy that prediction spawns and a correction removes never appears, and one that prediction destroys and a
-    /// correction restores never vanishes.
+    /// correction restores never vanishes. Without <paramref name="holdRemovals"/>, an entity goes with the
+    /// prediction, for one whose removal plays a predicted effect.
     /// </summary>
-    public void Present(ReadOnlyFrame predicted, ReadOnlyFrame verified) => Present(predicted, verified, cautious: true);
-
-    private void Present(ReadOnlyFrame frame, ReadOnlyFrame confirmed, bool cautious) {
+    public void Present(ReadOnlyFrame frame, ReadOnlyFrame confirmed, bool holdRemovals = true) {
         foreach (var (entity, node) in _active) {
-            // A removal waits for the verified frame and the node keeps its last drawn state meanwhile.
-            if (!frame.Has<T>(entity) && !(cautious && confirmed.Has<T>(entity))) {
+            // A held removal waits for the verified frame and the node keeps its last drawn state meanwhile.
+            if (!frame.Has<T>(entity) && !(holdRemovals && confirmed.Has<T>(entity))) {
                 Release(entity, node);
             }
         }

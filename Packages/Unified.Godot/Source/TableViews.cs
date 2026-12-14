@@ -19,19 +19,18 @@ public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node 
     public event Action<TNode, Handle<T>>? Released;
 
     /// <summary>Call once each render with the latest rows from the chosen timeline. Keep no borrowed rows.</summary>
-    public void Present(TableReader<T> rows) => Present(rows, rows, cautious: false);
+    public void Present(TableReader<T> rows) => Present(rows, rows, holdRemovals: false);
 
     /// <summary>
     /// Show predicted rows, but only once each has been confirmed, and keep each until it is confirmed gone. A boss
     /// that prediction spawns and a correction removes never appears, and one that prediction removes and a
-    /// correction restores never vanishes. Pass the same table from the predicted and verified frames.
+    /// correction restores never vanishes. Pass the same table from the predicted and verified frames. Without
+    /// <paramref name="holdRemovals"/>, a row goes with the prediction, for one whose removal plays a predicted effect.
     /// </summary>
-    public void Present(TableReader<T> rows, TableReader<T> confirmed) => Present(rows, confirmed, cautious: true);
-
-    private void Present(TableReader<T> rows, TableReader<T> confirmed, bool cautious) {
+    public void Present(TableReader<T> rows, TableReader<T> confirmed, bool holdRemovals = true) {
         foreach (var (id, node) in _active) {
-            // A removal waits for the verified frame and the node keeps its last drawn state meanwhile.
-            if (!rows.Contains(id) && !(cautious && confirmed.Contains(id))) {
+            // A held removal waits for the verified frame and the node keeps its last drawn state meanwhile.
+            if (!rows.Contains(id) && !(holdRemovals && confirmed.Contains(id))) {
                 Release(id, node);
             }
         }

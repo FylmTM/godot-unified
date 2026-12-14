@@ -144,7 +144,9 @@ remove one that a correction restores. For rows that must never flash in
 and out, pass the verified rows as well. A new row then waits for
 confirmation, and a removed row keeps its node at its last drawn state
 until the removal is confirmed. Play a death effect from a confirmed
-event rather than from the node's release.
+event rather than from the node's release. For a row whose removal plays a
+predicted effect, such as an exploding barrel, pass `holdRemovals: false`
+so the barrel and its blast go together while new rows still wait.
 
 ```csharp
 _bosses.Present(views.Predicted.Read(state.Bosses), views.Verified.Read(state.Bosses));

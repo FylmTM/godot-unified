@@ -42,7 +42,7 @@ public static class Game {
         );
     }
 
-    private static void Initialize(Tick game, ArenaLevel level, Setup setup, Tuning tuning, int population) {
+    internal static void Initialize(Tick game, ArenaLevel level, Setup setup, Tuning tuning, int population) {
         ref var arena = ref game.State;
         arena.Setup = setup;
         arena.Tuning = tuning;
