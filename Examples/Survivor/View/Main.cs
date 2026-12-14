@@ -137,7 +137,8 @@ public partial class Main : Node3D {
             ),
             PlayMode.Online => match.Join(_protocol, Sample, play.Host, play.Port, play.Ticket, transport: play.Transport, entry: entry),
             PlayMode.Watch => match.Watch(_protocol, play.Host, play.Port, transport: play.Transport),
-            PlayMode.Replay => match.Replay(_protocol, play.ReplayPath),
+            // A recording holds inputs, not the Setup or tuning its match began with, and Survivor records no matches.
+            PlayMode.Replay => throw new ArgumentException("Survivor records no matches to replay. Its checks replay theirs."),
             _ => match.Local(Game.Hz, Sample)
         };
 
@@ -200,7 +201,7 @@ public partial class Main : Node3D {
             case Key.Escape:
                 _menu.Toggle();
                 break;
-            case Key.F1:
+            case Key.F2:
                 _dev.Toggle();
                 break;
             case Key.Space:

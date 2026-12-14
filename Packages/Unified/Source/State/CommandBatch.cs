@@ -38,6 +38,19 @@ public record struct CommandBatch<T> : IGameInput<CommandBatch<T>> where T : unm
 
     public static CommandBatch<T> Predict(CommandBatch<T> last) => default;
 
+    /// <summary>A late batch's commands go before the next tick's when both fit in one batch.</summary>
+    public static bool TryCarry(CommandBatch<T> late, ref CommandBatch<T> next) {
+        if (late.Count + next.Count > Capacity) {
+            return false;
+        }
+        var carried = late;
+        for (int i = 0; i < next.Count; i++) {
+            carried.Add(next[i]);
+        }
+        next = carried;
+        return true;
+    }
+
     public static string Layout => $"CommandBatch{Capacity}<{InputCodec.Layout<T>()}>";
 
     public static int Size => T.Size is >= 1 and <= 63 ? 1 + Capacity * T.Size

@@ -99,7 +99,7 @@ public sealed class InputGenerator : IIncrementalGenerator {
             }
             var property = field.AssociatedSymbol as IPropertySymbol;
             string name = property?.Name ?? field.Name;
-            if (name is "Size" or "Layout" or "Encode" or "Decode" or "Predict") {
+            if (name is "Size" or "Layout" or "Encode" or "Decode" or "Predict" or "TryCarry") {
                 Fail($"{type.Name}.{name} has the name of a generated member. Rename it.");
                 continue;
             }
@@ -442,6 +442,42 @@ public sealed class InputGenerator : IIncrementalGenerator {
                     : $"{inner}global::System.Runtime.CompilerServices.Unsafe.AsRef(in next.{member.Name}) = {value};");
             }
             code.AppendLine($"{inner}return next;");
+            code.AppendLine($"{body}}}");
+
+            code.AppendLine();
+            code.AppendLine($"{body}/// <summary>");
+            code.AppendLine($"{body}/// Keep the presses and commands of an input the room played too late. A press already held is kept once.");
+            code.AppendLine($"{body}/// Two different one-shot values, or commands past a batch's capacity, wait for the next tick.");
+            code.AppendLine($"{body}/// </summary>");
+            code.AppendLine($"{body}public static bool TryCarry({self} late, ref {self} next) {{");
+            code.AppendLine($"{inner}var carried = next;");
+            foreach (var member in predicted) {
+                if (member.Kind == Kind.Nested) {
+                    code.AppendLine($"{inner}var carried{member.Name} = next.{member.Name};");
+                    code.AppendLine($"{inner}if (!global::Unified.Net.InputCodec.TryCarry(late.{member.Name}, ref carried{member.Name})) {{");
+                    code.AppendLine($"{inner}    return false;");
+                    code.AppendLine($"{inner}}}");
+                } else if (member.Kind != Kind.Bool) {
+                    string comparer = $"global::System.Collections.Generic.EqualityComparer<{member.Type}>.Default";
+                    code.AppendLine($"{inner}if (!{comparer}.Equals(late.{member.Name}, default) && !{comparer}.Equals(next.{member.Name}, default) &&");
+                    code.AppendLine($"{inner}    !{comparer}.Equals(late.{member.Name}, next.{member.Name})) {{");
+                    code.AppendLine($"{inner}    return false;");
+                    code.AppendLine($"{inner}}}");
+                }
+            }
+            foreach (var member in predicted) {
+                string value = member.Kind switch {
+                    Kind.Nested => $"carried{member.Name}",
+                    Kind.Bool => $"late.{member.Name} || next.{member.Name}",
+                    _ => $"global::System.Collections.Generic.EqualityComparer<{member.Type}>.Default.Equals(next.{member.Name}, default) " +
+                        $"? late.{member.Name} : next.{member.Name}"
+                };
+                code.AppendLine(member.Property
+                    ? $"{inner}carried = carried with {{ {member.Name} = {value} }};"
+                    : $"{inner}global::System.Runtime.CompilerServices.Unsafe.AsRef(in carried.{member.Name}) = {value};");
+            }
+            code.AppendLine($"{inner}next = carried;");
+            code.AppendLine($"{inner}return true;");
             code.AppendLine($"{body}}}");
         }
 

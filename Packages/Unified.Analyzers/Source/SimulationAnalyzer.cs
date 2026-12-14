@@ -66,8 +66,18 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         isEnabledByDefault: true
     );
 
+    private static readonly DiagnosticDescriptor ChangedTemporary = new(
+        "UNI008",
+        "Change lost on a copy",
+        "'{0}' returns a copy of a struct, so '{1}' changes the copy and the change is lost. Make '{0}' a field, or copy it " +
+        "to a local, change that and assign it back.",
+        "Unified",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [FloatingPoint, ExternalState, CopiedReference, EngineApi, StaticState, UnnamedEvent];
+        [FloatingPoint, ExternalState, CopiedReference, EngineApi, StaticState, UnnamedEvent, ChangedTemporary];
 
     public override void Initialize(AnalysisContext context) {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
@@ -114,7 +124,23 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
                 OperationKind.TypeOf
             );
             start.RegisterOperationAction(InspectCopy, OperationKind.VariableDeclarator, OperationKind.SimpleAssignment);
+            start.RegisterOperationAction(InspectTemporary, OperationKind.Invocation);
         });
+    }
+
+    // queued.Orders.TryAdd(order) compiles when Orders is a property of a struct, but adds to the getter's copy. The
+    // compiler is silent because the property could be meant to be read. Applies everywhere, views included.
+    private static void InspectTemporary(OperationAnalysisContext context) {
+        var call = (IInvocationOperation)context.Operation;
+        var method = call.TargetMethod;
+        // Only the struct's own methods: ToString and other inherited or overridden members do not change it.
+        if (method.IsStatic || method.IsReadOnly || method.IsOverride || method.MethodKind != MethodKind.Ordinary ||
+            call.Instance is not IPropertyReferenceOperation { Property.ReturnsByRef: false } instance ||
+            instance.Type is not INamedTypeSymbol { IsValueType: true, IsReadOnly: false, IsRefLikeType: false, TypeKind: TypeKind.Struct } type ||
+            !SymbolEqualityComparer.Default.Equals(method.ContainingType.OriginalDefinition, type.OriginalDefinition)) {
+            return;
+        }
+        context.ReportDiagnostic(Diagnostic.Create(ChangedTemporary, call.Syntax.GetLocation(), instance.Property.Name, method.Name));
     }
 
     private static void InspectCopy(OperationAnalysisContext context) {

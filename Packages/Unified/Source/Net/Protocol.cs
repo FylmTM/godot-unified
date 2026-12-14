@@ -14,6 +14,13 @@ public interface IGameInput<T> where T : unmanaged, IEquatable<T>, IGameInput<T>
     /// <summary>The input assumed for a tick that has not arrived. Generated inputs clear their one-shot members.</summary>
     static virtual T Predict(T last) => last;
 
+    /// <summary>
+    /// Fold what must not be lost from an input the room played too late into the next one: generated inputs keep
+    /// one-shot presses and commands, so a pick sent on a bad connection lands a few ticks late instead of never.
+    /// False leaves <paramref name="next"/> unchanged when it has no room, and the room tries again a tick later.
+    /// </summary>
+    static virtual bool TryCarry(T late, ref T next) => true;
+
     /// <summary>Describes the encoded format. A change gives the protocol a different fingerprint.</summary>
     static virtual string Layout => typeof(T).FullName ?? typeof(T).Name;
 }
@@ -24,6 +31,7 @@ public static class InputCodec {
     public static string Layout<T>() where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Layout;
     public static T Decode<T>(ReadOnlySpan<byte> source) where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Decode(source);
     public static T Predict<T>(T last) where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Predict(last);
+    public static bool TryCarry<T>(T late, ref T next) where T : unmanaged, IEquatable<T>, IGameInput<T> => T.TryCarry(late, ref next);
 }
 
 /// <summary>Use the same rules fingerprint, tick rate and state digest for recording, playback, server and peers.</summary>

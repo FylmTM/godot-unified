@@ -14,6 +14,7 @@ internal static class Program {
         ScenarioChecks.Run();
         SessionChecks.Run();
         NetworkChecks.Run();
+        CarryChecks.Run();
         NetworkChecks.CommandTicks();
         ArithmeticChecks.Run();
         StateChecks.Run();

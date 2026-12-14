@@ -25,6 +25,9 @@ public sealed class LocalServer<TInput> : IDisposable
         internal readonly TInput[] Inputs = new TInput[window];
         internal PlayerRef Member = member;
         internal TInput Last;
+        // Inputs that arrived after their tick was played, oldest first. Their presses and commands fold into the next
+        // inputs the room plays, as many as fit each tick.
+        internal readonly Queue<TInput> Late = new();
         internal TInput Entry;
         internal int EntryTick;
         internal Guid Ticket;
@@ -34,6 +37,7 @@ public sealed class LocalServer<TInput> : IDisposable
     }
 
     private const int PendingLimit = 32;
+    private const int LateLimit = 4;
     private const int HandshakeTimeoutMs = 5000;
     private readonly List<(Channel Link, long Started)> _waiting = [];
     private readonly List<Peer> _spectators = [];
@@ -59,6 +63,8 @@ public sealed class LocalServer<TInput> : IDisposable
     public int Rejected { get; private set; }
     /// <summary>Inputs finalized without the player's own value because it arrived later than RoomOptions.LateInput.</summary>
     public int Replaced { get; private set; }
+    /// <summary>Late inputs whose presses and commands were folded into a later tick instead of being lost.</summary>
+    public int Carried { get; private set; }
     public int Tick => _session.Verified.Tick;
     /// <summary>Close admission while allowing existing players to reconnect with their ticket.</summary>
     public bool Open { get; set; } = true;
@@ -145,6 +151,7 @@ public sealed class LocalServer<TInput> : IDisposable
                 seat.Member = default;
                 seat.Ticket = default;
                 seat.Last = default;
+                seat.Late.Clear();
                 return true;
             }
         }
@@ -190,6 +197,12 @@ public sealed class LocalServer<TInput> : IDisposable
             } else if (seat.Peer != null) {
                 input = _session.Repeat(seat.Last);
                 Replaced++;
+            }
+            if (!Joining(slot, tick)) {
+                while (seat.Late.TryPeek(out var arrived) && TInput.TryCarry(arrived, ref input)) {
+                    seat.Late.Dequeue();
+                    Carried++;
+                }
             }
             seat.Last = input;
             Authority<TInput>.Submit(_session, tick, slot, member, input);
@@ -393,8 +406,15 @@ public sealed class LocalServer<TInput> : IDisposable
             peer.Total = 0;
             seat.Received = tick;
             if (tick > Tick) {
-                // An input for a tick already finalized without it is dropped. The row tells the client.
                 seat.Inputs[tick % seat.Inputs.Length] = input;
+            } else if (tick != seat.EntryTick) {
+                // The tick was played without it. Its presses and commands go with the player's next played inputs.
+                // A join tick plays the entry instead, by design, so its input is not owed.
+                // A replaced tick takes a full batch, so the queue drains while the player keeps up.
+                if (seat.Late.Count >= LateLimit * seat.Inputs.Length) {
+                    throw new InvalidDataException("Too many late inputs waiting to be played.");
+                }
+                seat.Late.Enqueue(input);
             }
         }
     }
@@ -566,6 +586,8 @@ public sealed class LocalServer<TInput> : IDisposable
         assigned.Ticket = ticket;
         assigned.Attempt = attempt;
         assigned.Received = Tick;
+        // A new connection starts clean: presses carried from before a drop would land long after they were made.
+        assigned.Late.Clear();
         Connected++;
     }
 

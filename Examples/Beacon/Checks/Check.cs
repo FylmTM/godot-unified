@@ -146,12 +146,15 @@ public partial class Main {
             return (shown, held);
         }
         var never = CrowdRows<Wisp>.Never;
+        CrowdRows<Wisp>.Rule always = static (in Wisp _) => true;
         if (unconfirmed == 0 ||
             Count(new(predicted, predicted)) != (predicted.Count, 0) ||
             Count(new(predicted, verified)) != (predicted.Count - unconfirmed, 0) ||
             Count(new(predicted, verified, confirmSpawn: never)) != (predicted.Count, 0) ||
             Count(new(verified, predicted)) != (verified.Count + unconfirmed, unconfirmed) ||
-            Count(new(verified, predicted, confirmRemoval: never)) != (verified.Count, 0)) {
+            Count(new(verified, predicted, confirmRemoval: never)) != (verified.Count, 0) ||
+            Count(new(predicted, verified, confirmSpawn: always)) != (predicted.Count - unconfirmed, 0) ||
+            Count(new(verified, predicted, confirmRemoval: always)) != (verified.Count + unconfirmed, unconfirmed)) {
             throw new InvalidOperationException("A crowd should wait for confirmed spawns and hold confirmed rows that prediction removed.");
         }
     }

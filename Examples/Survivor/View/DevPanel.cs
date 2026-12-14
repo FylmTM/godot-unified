@@ -3,7 +3,7 @@ using Godot;
 namespace Survivor.View;
 
 /// <summary>
-/// F1 in a debug build. Each button sends a dev order with the local player's next input. The rules apply it only when
+/// F2 in a debug build, beside the library's F1 diagnostics. Each button sends a dev order with the local player's next input. The rules apply it only when
 /// the host's Setup allows dev orders, which a debug host sets and a shipped one never does.
 /// </summary>
 internal partial class DevPanel : CanvasLayer {
@@ -21,7 +21,7 @@ internal partial class DevPanel : CanvasLayer {
     public override void _Ready() {
         Layer = 3;
         var column = new VBoxContainer();
-        column.AddChild(new Label { Text = "Dev orders (F1)" });
+        column.AddChild(new Label { Text = "Dev orders (F2)" });
         column.AddChild(_state);
         Add(column, $"+{XpGift} XP", Order.GiveXp(XpGift));
         Add(column, "Next wave", Order.SkipWave());

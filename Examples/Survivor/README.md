@@ -18,7 +18,7 @@ play solo, host, join or watch. A guest plays the host's difficulty and
 record.
 
 Picks travel as orders in the input, so two presses in one tick both
-count, in order. In a debug build F1 opens the dev orders: XP, the next
+count, in order. In a debug build F2 opens the dev orders: XP, the next
 wave and spawns. A debug host allows them through its Setup. A shipped
 host ignores them, including from a debug guest.
 

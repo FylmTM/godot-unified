@@ -94,9 +94,14 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
    `RoomOptions.LateInput`, 100 ms by default. It then plays the input that
    player's own client would predict, so one slow or loading player never
    pauses the group. Their client accepts the replacement and skips ahead.
-   `Replaced` counts these on both ends. A replaced press is lost, so a
-   one-shot action on a slow connection can need a second press. Use an
-   infinite span to wait instead. A player who goes silent is replaced every
+   `Replaced` counts these on both ends. When the replaced input arrives,
+   its one-shot presses and commands fold into the player's next played
+   input, so a pick on a slow connection lands a few ticks late rather than
+   never. Commands keep their order and wait while a batch is full. A press
+   already held that tick counts once, and two different one-shot values
+   take separate ticks. `Carried` counts the folded inputs. A join tick
+   plays the entry, so its input is not owed. Use an infinite span to wait
+   instead of replacing. A player who goes silent is replaced every
    tick and catches up from the journal if they return.
    `RoomOptions.IdleTimeout` drops a silent connection. UDP waits for a
    measured round trip and deviation before resending and doubles the wait

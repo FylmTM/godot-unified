@@ -37,6 +37,9 @@ internal sealed partial class Stage {
         public Vector3 Heading = Vector3.Forward;
     }
 
+    /// <summary>Gems drawn in the last render, for checks.</summary>
+    internal int GemsShown { get; private set; }
+
     /// <summary>Where the camera looks: the followed player.</summary>
     public Vector3 Focus => _focus;
 
@@ -118,10 +121,12 @@ internal sealed partial class Stage {
             confirmRemoval: CrowdRows<Gem>.Never
         );
         _gems.Begin();
+        GemsShown = 0;
         foreach (var id in gems) {
             ref readonly var gem = ref gems.Read(id);
             float age = (tick - gem.Born) / (float)Game.Hz;
             _gems.Add(new Vector3(gem.Position.X.ToSingle(), 0.4f + 0.1f * Mathf.Sin(age * 4), gem.Position.Y.ToSingle()), age * 2, 0, 0);
+            GemsShown++;
         }
         _gems.End();
         AgeEffects(frames);

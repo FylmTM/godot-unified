@@ -141,7 +141,8 @@ as a single press. If two purchases must both count, a
 carries up to four requests in order, including duplicates. A command
 is a `[GameInput]` struct of 1–63 encoded bytes. The batch is itself a
 valid input, and a game with held controls includes it as a field.
-Prediction never repeats a batch. For several kinds of command, give the
+Prediction never repeats a batch. A batch the room played too late is
+not lost: its commands go ahead of the player's next ones. For several kinds of command, give the
 command a kind enum and read the fields that kind uses.
 
 Append with `Add` when the game guarantees space. Otherwise use `TryAdd`.

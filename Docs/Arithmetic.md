@@ -27,7 +27,10 @@ instead of a bare `int`. UNI004 applies everywhere: it catches a row
 taken from `Edit` into a `var` copy and then changed, by assignment,
 `ref`, `with` or a method such as `Countdown.Start`, which leaves the
 stored row as it was. Writing the copy back with `rows.Edit(id) = copy`
-is fine. Use a tick counter
+is fine. UNI008 also applies everywhere: it catches a method that changes
+a struct returned by a property, such as `pressed.Orders.TryAdd(order)`
+on a positional record, which adds to the getter's copy. Use a field
+there. Use a tick counter
 and store the random generator state in the frame. The checks inspect
 operations in the selected files. They cannot see through other assemblies,
 detect all mutable globals or prove determinism. The optional native physics

@@ -30,6 +30,7 @@ internal static class Program {
         EngineAndStatics();
         GameplayScope();
         GeneratedInputs();
+        ChangedTemporaries();
         Console.WriteLine("Analyzers passed. Edited copies, engine reads, statics, scopes and input formats report as expected.");
     });
 
@@ -58,6 +59,43 @@ internal static class Program {
         Check(found.Any(d => d.Id == "UNI004" && d.GetMessage().Contains("'arena'")));
         // Views copy rows on purpose, but an edited copy is the same mistake anywhere.
         Check(Run((View, source)).Count(d => d.Id == "UNI004") == 2);
+    }
+
+    // A command queued on a positional record's property lands on the getter's copy. Fields, ref returns, readonly
+    // members, enums and inherited members are fine.
+    private static void ChangedTemporaries() {
+        const string source = """
+            using Unified;
+            enum Mode { Idle, Busy }
+            struct Tap : System.IEquatable<Tap> {
+                public byte Power;
+                public bool Equals(Tap other) => Power == other.Power;
+            }
+            struct Queue {
+                public int Count;
+                public void Add() => Count++;
+                public readonly int Peek() => Count;
+                public override string ToString() => "queue";
+            }
+            record struct Pressed(bool Dash, Queue Orders);
+            struct Held { public Queue Orders; }
+            class Hud {
+                private Pressed[] _pressed = new Pressed[2];
+                private Held[] _held = new Held[2];
+                private Queue _queue;
+                private ref Queue Shared => ref _queue;
+                private Mode Mode => Mode.Idle;
+                void Send() {
+                    _pressed[0].Orders.Add();
+                    _held[0].Orders.Add();
+                    Shared.Add();
+                    int count = _pressed[0].Orders.Peek();
+                    string text = _pressed[0].Orders.ToString() + Mode.ToString();
+                }
+            }
+            """;
+        var found = Run((View, source)).Where(d => d.Id == "UNI008").ToList();
+        Check(found.Count == 1 && found[0].GetMessage().Contains("'Orders'") && found[0].GetMessage().Contains("'Add'"), string.Join("\n", found));
     }
 
     private static void EngineAndStatics() {

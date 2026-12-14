@@ -10,7 +10,8 @@ using static Survivor.View.Driver;
 namespace Survivor.View;
 
 public partial class Main {
-    private const string CheckRecordPath = "user://survivor-check.cfg";
+    // One file per process, so checks running side by side never read each other's record.
+    private static readonly string CheckRecordPath = $"user://survivor-check-{System.Environment.ProcessId}.cfg";
     private const string ReplayPath = "res://Checks/Survivor.replay";
     private const int ScenarioTicks = 480;
     private const int LateJoinTick = 320;
@@ -355,7 +356,8 @@ public partial class Main {
         int hurt = 0;
         foreach (var id in enemies) {
             ref readonly var enemy = ref enemies.Read(id);
-            if (enemy.Position.IsWithin(ground, Tuning.BlastRadius)) {
+            // An enemy born on the blast tick, such as one split off by it, had no health to compare.
+            if (enemy.Position.IsWithin(ground, Tuning.BlastRadius) && health.ContainsKey(id)) {
                 Expect(enemy.Health <= health[id] - Tuning.BlastEnemyDamage, $"{id} inside the blast lost only {health[id] - enemy.Health} health.");
                 hurt++;
             }
@@ -508,10 +510,22 @@ public partial class Main {
             Sounds<LeveledUp>();
             Sounds<PlayerDied>();
             Sounds<BarrelExploded>();
+            int unconfirmed = 0;
             for (int tick = 0; tick < 30_000 && over == null; tick++) {
                 _game.Tick();
                 Present(1.0 / Game.Hz);
+                // A gem appears once its kill is confirmed and goes as soon as it is collected.
+                var frames = _game.Frames(0);
+                var predicted = frames.Predicted.Read(frames.Predicted.State<ArenaState>().Gems);
+                var verified = frames.Verified.Read(frames.Verified.State<ArenaState>().Gems);
+                int confirmed = 0;
+                foreach (var id in predicted) {
+                    confirmed += verified.Contains(id) ? 1 : 0;
+                }
+                unconfirmed += predicted.Count - confirmed;
+                Expect(_stage.GemsShown == confirmed, $"{_stage.GemsShown} gems drawn of {confirmed} confirmed at tick {_game.PredictedTick}.");
             }
+            Expect(unconfirmed > 0, "No predicted gem waited for confirmation, so the gem policy went untested.");
             Expect(over != null && early > 0, $"Round {round + 1} ended {over} after {early} predicted announcements.");
             Present(1.0 / Game.Hz);
             Expect(sounds > 0 && _feedback.Played == sounds, $"{_feedback.Played} sounds played for {sounds} emitted events.");
