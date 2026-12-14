@@ -70,6 +70,14 @@ a_crafted_block_is_refused :: proc(t: ^testing.T) {
 			},
 			.Block_Rejected,
 		},
+		{
+			"a live item with a null generation",
+			proc(state: ^toy.State) {
+				_, handle, _ := sim.spawn(&state.things)
+				state.things.slots[handle.index].generation = 0
+			},
+			.Block_Rejected,
+		},
 		{"a dirty unused item", proc(state: ^toy.State) {state.things.items[31].life = 1}, .Block_Rejected},
 		{"a negative high water", proc(state: ^toy.State) {state.things.high_water = -5}, .Block_Rejected},
 		{"a count past the live slots", proc(state: ^toy.State) {state.things.count += 1}, .Block_Rejected},

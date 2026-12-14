@@ -350,6 +350,11 @@ depends on `sim.drawing` (or on anything a draw does) fails them like any other 
 
 ## Tables and handles
 
+Write items only while their slot is live. A spawn expects zeroed storage, so loading a snapshot rejects nonzero
+free items and live slots with generation zero. Saving and restoring a large top-level table can skip the zero
+tail beyond its high water mark. All slot generations still travel with the checkpoint, including after a clear.
+Ring capacity, portable snapshot bytes and the checksum format stay the same.
+
 A `Table` is a fixed-capacity array of the game's items inside the State, so it is plain data, rolled back, hashed
 and snapshotted with the block; its zero value is empty. Indices are stable (no swap-remove), and a freed slot is
 zeroed, so equal states hash equal. Anything that refers to an item across ticks (the block, an event, a view, a

@@ -297,6 +297,8 @@ table_violation :: proc(fields: Table_Fields, at: uintptr) -> string {
 		switch {
 		case slot_alive(slot) && index >= int(high_water):
 			return fmt.tprintf("a Table's slot %d is alive at or past its high_water %d", index, high_water)
+		case slot_alive(slot) && slot.generation == 0:
+			return fmt.tprintf("a Table's live slot %d has a null generation", index)
 		case slot_alive(slot):
 			alive += 1
 		case index >= int(high_water) && slot.next_free != 0:
