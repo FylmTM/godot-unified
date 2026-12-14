@@ -143,13 +143,12 @@ allowing existing players to return. `RoomRejectedException.Reason` explains
 a failed handshake. The Godot host surfaces it as `DisconnectReason`.
 
 A warm reconnect resends unsent controls and receives missing rows.
-A cold join loads a [verified table snapshot](State.md) in a scratch game
-or replays a bounded journal of final inputs for worlds with entities or
-native physics. Native pointers never cross processes. Transfers are
-checked before replacement. Snapshot transfers are capped at 32 MiB.
-The journal defaults to 64 MiB per room. It stores whole rows from the
-beginning and stops growing when full. Play continues. A world requiring
-journal recovery can no longer admit cold joins once that history expires.
+A cold join loads a [verified snapshot](State.md) of the whole world,
+including entities, tables and physics, into a scratch game, so joining ten
+minutes in costs the same as joining after ten seconds. Native pointers
+never cross processes. Transfers are checked against the referee's digest
+before replacement and are capped at 32 MiB. `RoomOptions.HistoryBytes`
+keeps final inputs from the start so a recording can begin mid-match.
 Check `CanJoin` and `CanWatch` before offering the actions.
 
 ## Recording and diagnosis

@@ -53,5 +53,5 @@ iteration, nested loops, growth and invalidation. The
 from typed table loops.
 
 Components and solver resources share the session's in-process rollback
-ring. For recovery across processes, rooms with entities use input replay.
-A table-only game can also save a [portable snapshot](State.md).
+ring. A [snapshot](State.md) writes entities, components, tables and
+physics for late joiners and saved games.

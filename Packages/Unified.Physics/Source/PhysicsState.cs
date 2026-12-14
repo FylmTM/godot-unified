@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Unified;
 
 // The frame copies this component along with the rest of the entity. Only physics may create or replace it.
-internal readonly record struct BodyHandle(ulong Id);
+internal readonly record struct BodyHandle(ulong Id, uint Warp = 0);
 
 internal sealed class PhysicsState : IFrameExtension {
     private Native.World? _world;
@@ -15,6 +15,7 @@ internal sealed class PhysicsState : IFrameExtension {
     private PhysicsEvent[] _events = [];
     private int _eventCount;
     private ulong[] _overlaps = [];
+    private const int MaxSnapshot = 32 * 1024 * 1024;
 
     internal PhysicsState(Vector3 gravity, int workerCount) => _world = Native.Open(gravity, workerCount);
 
@@ -80,6 +81,49 @@ internal sealed class PhysicsState : IFrameExtension {
         }
         other._snapshotDigest = _snapshotCurrent ? _snapshotDigest : Native.Digest(_world!);
         other._snapshotCurrent = other._pendingRestore = true;
+    }
+
+    public bool CanSave => true;
+
+    public void Save(BinaryWriter writer) {
+        Validate();
+        if (_snapshotCurrent) {
+            Write(writer, _snapshot!);
+            return;
+        }
+        using var saved = Native.CreateSnapshot();
+        if (saved.IsInvalid || Native.Save(_world!, saved) == 0) {
+            throw new InvalidOperationException("Failed to save the physics world.");
+        }
+        Write(writer, saved);
+    }
+
+    private static void Write(BinaryWriter writer, Native.Snapshot snapshot) {
+        int size = Native.Export(snapshot, default, 0);
+        var bytes = size > 0 ? new byte[size] : null;
+        if (bytes == null || Native.Export(snapshot, bytes, size) != size) {
+            throw new InvalidOperationException("Failed to write the physics world.");
+        }
+        writer.Write(size);
+        writer.Write(bytes);
+    }
+
+    // The frame ran the game's initializer, so this world exists with its own worker pool.
+    public void Load(BinaryReader reader) {
+        Validate();
+        int size = reader.ReadInt32();
+        if (size is <= 0 or > MaxSnapshot) {
+            throw new InvalidDataException("Invalid physics snapshot size.");
+        }
+        var bytes = reader.ReadBytes(size);
+        var snapshot = _snapshot ??= Native.CreateSnapshot();
+        if (bytes.Length != size || snapshot.IsInvalid || Native.Import(snapshot, bytes, size) == 0) {
+            throw new InvalidDataException("Invalid physics snapshot.");
+        }
+        _world ??= Native.Open(Vector3.Zero, 1);
+        Restore(snapshot);
+        _snapshotCurrent = false;
+        _eventCount = 0;
     }
 
     public bool TryAppendDigest(ref StateHash hash) {

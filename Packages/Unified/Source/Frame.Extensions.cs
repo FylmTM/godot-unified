@@ -8,6 +8,10 @@ internal interface IFrameExtension : IDisposable {
     void CopyTo(IFrameExtension destination);
     void OnDestroy(Frame frame, Entity entity) { }
     bool TryAppendDigest(ref StateHash hash) => false;
+    // Whether a snapshot can carry this extension to a late joiner instead of replaying the match.
+    bool CanSave => false;
+    void Save(BinaryWriter writer) => throw new NotSupportedException($"{GetType().Name} cannot be saved.");
+    void Load(BinaryReader reader) => throw new NotSupportedException($"{GetType().Name} cannot be loaded.");
 }
 
 public partial class Frame {

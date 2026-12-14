@@ -71,7 +71,7 @@ public sealed class LocalServer<TInput> : IDisposable
         }
         return false;
     }
-    private bool CanRecover => _session.Verified.ImageStorage != null || _journal.Count == Tick;
+    private bool CanRecover => _session.Verified.CanSave || _journal.Count == Tick;
 
     public LocalServer(Session<TInput> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
         : this(session, protocol, new IPEndPoint(IPAddress.Loopback, port), options) { }
@@ -498,7 +498,7 @@ public sealed class LocalServer<TInput> : IDisposable
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
         var peer = new Peer(link, restore ? Tick : tick);
         if (restore) {
-            if (_session.Verified.ImageStorage != null) {
+            if (_session.Verified.CanSave) {
                 using var buffer = new MemoryStream();
                 Snapshot.Save(buffer, _session, _protocol);
                 if (buffer.Length > Channel.MaxImage) {

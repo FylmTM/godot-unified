@@ -3,9 +3,12 @@ using System.Buffers.Binary;
 
 namespace Unified.Net;
 
-/// <summary>A verified save for a typed match. The protocol identifies the game and rules. Streams remain open.</summary>
+/// <summary>
+/// A verified save of a whole match: entities, components, tables and physics. Load it into a game built from the
+/// same code. The protocol identifies the game and rules. Streams remain open.
+/// </summary>
 public static class Snapshot {
-    private const uint Magic = 0x33534E55; // UNS3
+    private const uint Magic = 0x34534E55; // UNS4
 
     public static void Save<TInput>(
         Stream stream,
@@ -13,7 +16,9 @@ public static class Snapshot {
         Protocol<TInput> protocol
     ) where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
         var frame = session.Verified;
-        var storage = frame.ImageStorage ?? throw new InvalidOperationException("Use an input recording for a world with objects or physics.");
+        if (!frame.CanSave) {
+            throw new InvalidOperationException("This world cannot be saved. Use an input recording.");
+        }
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write(Magic);
         Span<byte> header = stackalloc byte[Protocol<TInput>.HeaderSize];
@@ -23,7 +28,7 @@ public static class Snapshot {
         protocol.EncodeRow(row, frame, session.LastInputs);
         writer.Write(row);
         writer.Write(Checksum(row));
-        storage.Save(writer);
+        frame.Save(writer);
         writer.Write(session.VerifiedHighestPlayer);
         writer.Write(StateHash.Match(frame));
     }
@@ -45,7 +50,6 @@ public static class Snapshot {
         stream.ReadExactly(header);
         protocol.ValidateHeader(header);
         using var scratch = session.Replica();
-        var storage = scratch.ImageStorage ?? throw new InvalidOperationException("Cannot restore this world from a table snapshot.");
         Span<byte> row = stackalloc byte[protocol.RowSize];
         stream.ReadExactly(row);
         if (reader.ReadUInt64() != Checksum(row)) {
@@ -72,7 +76,7 @@ public static class Snapshot {
             }
         }
         ulong expected = BinaryPrimitives.ReadUInt64LittleEndian(row);
-        storage.Load(reader);
+        scratch.Live.Load(reader);
         int highest = reader.ReadInt32();
         foreach (var player in players) {
             if (player.Id > highest) {

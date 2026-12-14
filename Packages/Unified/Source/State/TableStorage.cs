@@ -6,13 +6,13 @@ internal interface IGameStorage : IFrameExtension {
     TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged;
     void Append(ref StateHash hash);
     string? Compare(IGameStorage actual);
-    void Save(BinaryWriter writer);
-    void Load(BinaryReader reader);
 }
 
 internal sealed partial class GameStorage<TState> : IGameStorage where TState : unmanaged {
     private readonly List<ITableRows> _tables = [];
     internal TState Value;
+
+    public bool CanSave => true;
 
     public void Append(ref StateHash hash) {
         hash.AddValue(in Value);

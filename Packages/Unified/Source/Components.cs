@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Unified;
@@ -6,7 +9,51 @@ namespace Unified;
 // Each membership word covers one page. Growing the directory leaves existing refs intact.
 internal abstract class Components {
     protected static int NextIndex = -1;
+    // Snapshot loading finds a pool by its stable name. Types register when first used in this process.
+    protected static readonly ConcurrentDictionary<string, Func<Components>> Factories = new(StringComparer.Ordinal);
     internal ulong[] Members = [];
+
+    internal abstract int Slot { get; }
+
+    internal void Clear() => Array.Clear(Members);
+
+    internal abstract void Validate();
+    internal abstract void Save(BinaryWriter writer, int wordCount);
+    internal abstract void Load(BinaryReader reader, int wordCount);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Component types are used by the game that saved them.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Component types are used by the game that saved them.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "Component types are used by the game that saved them.")]
+    internal static Components? Create(string key) {
+        if (Factories.TryGetValue(key, out var factory)) {
+            return factory();
+        }
+        // A joiner may not have touched every component type yet. Find it in the loaded game assemblies.
+        int slash = key.IndexOf('/');
+        if (slash <= 0) {
+            return null;
+        }
+        string assemblyName = key[..slash];
+        Type? type = null;
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+            if (assembly.GetName().Name == assemblyName) {
+                type = assembly.GetType(key[(slash + 1)..]);
+                break;
+            }
+        }
+        if (type is not { IsValueType: true, ContainsGenericParameters: false }) {
+            return null;
+        }
+        try {
+            var pool = typeof(Components<>).MakeGenericType(type);
+            RuntimeHelpers.RunClassConstructor(pool.TypeHandle);
+        } catch (ArgumentException) {
+            return null;
+        } catch (TargetInvocationException) {
+            return null;
+        }
+        return Factories.TryGetValue(key, out factory) ? factory() : null;
+    }
 
     internal bool Contains(int index) {
         int page = index >> 6;
@@ -30,10 +77,61 @@ internal abstract class Components {
 
 internal sealed class Components<T> : Components where T : unmanaged {
     // Process-local lookup only. Never use discovery order for iteration, identity or serialization.
-    internal static readonly int Index = Interlocked.Increment(ref NextIndex);
+    internal static readonly int Index = Register();
     private T[]?[] _pages = [];
 
     internal override string Key => Identity.Name;
+    internal override int Slot => Index;
+
+    private static int Register() {
+        Factories.TryAdd(Identity.Name, static () => new Components<T>());
+        return Interlocked.Increment(ref NextIndex);
+    }
+
+    internal override void Validate() => StateLayout<T>.Validate();
+
+    internal override void Save(BinaryWriter writer, int wordCount) {
+        int length = Math.Min(Members.Length, wordCount);
+        while (length > 0 && Members[length - 1] == 0) {
+            length--;
+        }
+        writer.Write(ImageLayout<T>.Schema);
+        writer.Write(length);
+        for (int page = 0; page < length; page++) {
+            ulong mask = Members[page];
+            writer.Write(mask);
+            var values = _pages[page];
+            while (mask != 0) {
+                int slot = BitOperations.TrailingZeroCount(mask);
+                ImageLayout<T>.Write(writer, in values![slot]);
+                mask &= mask - 1;
+            }
+        }
+    }
+
+    internal override void Load(BinaryReader reader, int wordCount) {
+        if (reader.ReadUInt64() != ImageLayout<T>.Schema) {
+            throw new InvalidDataException($"Snapshot {typeof(T).Name} fields differ from the game.");
+        }
+        int length = reader.ReadInt32();
+        if (length < 0 || length > wordCount) {
+            throw new InvalidDataException($"Invalid snapshot {typeof(T).Name} count.");
+        }
+        Grow(length);
+        for (int page = 0; page < length; page++) {
+            ulong mask = reader.ReadUInt64();
+            Members[page] = mask;
+            if (mask == 0) {
+                continue;
+            }
+            var values = _pages[page] ??= new T[64];
+            while (mask != 0) {
+                int slot = BitOperations.TrailingZeroCount(mask);
+                values[slot] = ImageLayout<T>.Read(reader);
+                mask &= mask - 1;
+            }
+        }
+    }
 
     private static class Identity {
         internal static readonly string Name = $"{typeof(T).Assembly.GetName().Name}/{typeof(T).FullName}";

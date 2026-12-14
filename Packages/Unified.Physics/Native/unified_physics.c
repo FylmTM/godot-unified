@@ -884,6 +884,177 @@ int up_save(up_world* world, up_snapshot* snapshot) {
     return 1;
 }
 
+// Bytes are written in host order. Peers share a build, so structures copy as they are.
+typedef struct {
+    uint8_t* data;
+    int capacity;
+    int size;
+} writer;
+
+static void put(writer* out, const void* value, int size) {
+    if (size > 0 && out->size <= out->capacity - size) {
+        memcpy(out->data + out->size, value, (size_t)size);
+    }
+    out->size = out->size > INT_MAX - size ? INT_MAX : out->size + size;
+}
+
+static void put_int(writer* out, int value) {
+    put(out, &value, sizeof(value));
+}
+
+#define PUT_ARRAY(out, array) do { \
+    put_int((out), (array).count); \
+    put((out), (array).data, (array).count * (int)sizeof(*(array).data)); \
+} while (0)
+
+enum { SNAPSHOT_FORMAT = 0x31535055 }; // UPS1
+
+int up_snapshot_export(const up_snapshot* snapshot, uint8_t* bytes, int capacity) {
+    if (!snapshot || snapshot->state.size == 0 || capacity < 0 || (!bytes && capacity)) {
+        return -1;
+    }
+    writer out = {bytes, capacity, 0};
+    put_int(&out, SNAPSHOT_FORMAT);
+    put_int(&out, snapshot->state.size);
+    put(&out, snapshot->state.data, snapshot->state.size);
+    const terrain_list* meshes = &snapshot->catalog.meshes;
+    put_int(&out, meshes->count);
+    for (int i = 0; i < meshes->count; ++i) {
+        const terrain* item = meshes->data[i];
+        put_int(&out, item->shape_index);
+        put(&out, &item->body, sizeof(item->body));
+        put_int(&out, item->data->byteCount);
+        put(&out, item->data, item->data->byteCount);
+    }
+    const b3GeometryRegistry* hulls = &snapshot->catalog.hulls.registry;
+    put_int(&out, hulls->entries.count);
+    for (int i = 0; i < hulls->entries.count; ++i) {
+        const b3GeometryEntry* entry = &hulls->entries.data[i];
+        put(&out, &entry->contentHash, sizeof(entry->contentHash));
+        put_int(&out, entry->kind);
+        put_int(&out, entry->byteCount);
+        put(&out, entry->bytes, entry->byteCount);
+    }
+    PUT_ARRAY(&out, snapshot->active);
+    PUT_ARRAY(&out, snapshot->sensor_exits);
+    PUT_ARRAY(&out, snapshot->contact_exits);
+    PUT_ARRAY(&out, snapshot->joint_epochs);
+    return out.size == INT_MAX ? -1 : out.size;
+}
+
+typedef struct {
+    const uint8_t* data;
+    int size;
+    int offset;
+    bool ok;
+} reader;
+
+static const uint8_t* take(reader* in, int size) {
+    if (!in->ok || size < 0 || size > in->size - in->offset) {
+        in->ok = false;
+        return NULL;
+    }
+    const uint8_t* at = in->data + in->offset;
+    in->offset += size;
+    return at;
+}
+
+static int take_int(reader* in) {
+    int value = 0;
+    const uint8_t* at = take(in, sizeof(value));
+    if (at) {
+        memcpy(&value, at, sizeof(value));
+    }
+    return value;
+}
+
+#define TAKE_ARRAY(in, array) do { \
+    int count_ = take_int(in); \
+    int bytes_ = count_ < 0 || count_ > INT_MAX / (int)sizeof(*(array).data) ? -1 : count_ * (int)sizeof(*(array).data); \
+    const uint8_t* at_ = take((in), bytes_); \
+    if (at_) { \
+        b3Array_Resize((array), count_); \
+        if (count_) { \
+            memcpy((array).data, at_, (size_t)bytes_); \
+        } \
+    } \
+} while (0)
+
+int up_snapshot_import(up_snapshot* snapshot, const uint8_t* bytes, int size) {
+    if (!snapshot || !bytes || size <= 0) {
+        return 0;
+    }
+    reader in = {bytes, size, 0, true};
+    snapshot->state.size = 0;
+    b3FreeRegistry(&snapshot->catalog.hulls.registry);
+    clear_terrain(&snapshot->catalog.meshes);
+    if (take_int(&in) != SNAPSHOT_FORMAT) {
+        return 0;
+    }
+    int state = take_int(&in);
+    const uint8_t* keyframe = take(&in, state);
+    if (!keyframe || state == 0) {
+        return 0;
+    }
+    b3RecBufAppend(&snapshot->state, keyframe, state);
+    int meshes = take_int(&in);
+    for (int i = 0; in.ok && i < meshes; ++i) {
+        int shape = take_int(&in);
+        const uint8_t* body = take(&in, sizeof(uint64_t));
+        int count = take_int(&in);
+        const uint8_t* blob = take(&in, count);
+        b3MeshData header;
+        if (!blob || count < (int)sizeof(header)) {
+            in.ok = false;
+            break;
+        }
+        memcpy(&header, blob, sizeof(header));
+        if (header.byteCount != count) {
+            in.ok = false;
+            break;
+        }
+        terrain* item = calloc(1, sizeof(*item));
+        b3MeshData* data = b3Alloc(count);
+        if (!item || !data) {
+            free(item);
+            if (data) {
+                b3Free(data, count);
+            }
+            in.ok = false;
+            break;
+        }
+        memcpy(data, blob, (size_t)count);
+        item->references.value = 1;
+        item->shape_index = shape;
+        memcpy(&item->body, body, sizeof(item->body));
+        item->data = data;
+        b3Array_Push(snapshot->catalog.meshes, item);
+    }
+    int hulls = in.ok ? take_int(&in) : 0;
+    for (int i = 0; in.ok && i < hulls; ++i) {
+        const uint8_t* hash = take(&in, sizeof(uint64_t));
+        int kind = take_int(&in);
+        int count = take_int(&in);
+        const uint8_t* blob = take(&in, count);
+        if (!blob || kind != b3_geometryHull) {
+            in.ok = false;
+            break;
+        }
+        uint64_t content;
+        memcpy(&content, hash, sizeof(content));
+        b3AppendGeometry(&snapshot->catalog.hulls.registry, b3_geometryHull, content, blob, count);
+    }
+    TAKE_ARRAY(&in, snapshot->active);
+    TAKE_ARRAY(&in, snapshot->sensor_exits);
+    TAKE_ARRAY(&in, snapshot->contact_exits);
+    TAKE_ARRAY(&in, snapshot->joint_epochs);
+    if (!in.ok || in.offset != in.size) {
+        snapshot->state.size = 0;
+        return 0;
+    }
+    return 1;
+}
+
 int up_restore(up_world* world, const up_snapshot* snapshot) {
     if (!world || !snapshot || snapshot->state.size == 0) {
         return 0;

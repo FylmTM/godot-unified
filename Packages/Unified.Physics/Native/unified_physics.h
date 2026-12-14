@@ -97,4 +97,8 @@ UP_API void up_snapshot_destroy(up_snapshot* snapshot);
 UP_API int up_snapshot_copy(const up_snapshot* src, up_snapshot* dst);
 UP_API int up_save(up_world* world, up_snapshot* snapshot);
 UP_API int up_restore(up_world* world, const up_snapshot* snapshot);
+// Write a saved world to bytes for a late joiner on the same build. Returns the size, writing only when it fits.
+UP_API int up_snapshot_export(const up_snapshot* snapshot, uint8_t* bytes, int capacity);
+// Read bytes written by up_snapshot_export. Returns 0 for malformed input and leaves the snapshot unusable.
+UP_API int up_snapshot_import(up_snapshot* snapshot, const uint8_t* bytes, int size);
 UP_API uint64_t up_digest(up_world* world);

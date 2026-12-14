@@ -146,8 +146,8 @@ replacing the last good save. Load into a fresh match with the same
 initializer and protocol, then replace the live match only on success.
 The save includes player assignments, the previous verified inputs for
 prediction, private fields, inline arrays and table allocation order.
-Past events stay silent. A recording is still useful to watch the turns
-that led to the save or restore a game with native physics.
+Entities, components and physics bodies are saved too. Past events stay
+silent. A recording is still useful to watch the turns that led to the save.
 
 The [headless check](../Examples/Deckbuilder/Checks/Check.cs) saves during
 a prediction, resolves another round, reloads during a later prediction

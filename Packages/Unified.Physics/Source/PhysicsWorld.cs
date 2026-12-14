@@ -69,8 +69,10 @@ public readonly partial struct PhysicsWorld {
         }
     }
 
-    private ulong Id(Entity entity) => _frame.TryRead<BodyHandle>(entity, out var handle)
-        ? handle.Id
+    private ulong Id(Entity entity) => Handle(entity).Id;
+
+    private BodyHandle Handle(Entity entity) => _frame.TryRead<BodyHandle>(entity, out var handle)
+        ? handle
         : throw new InvalidOperationException($"{entity} has no physics body.");
 
     public bool Has(Entity entity) {
@@ -170,14 +172,26 @@ public readonly partial struct PhysicsWorld {
     }
 
     public BodyState Read(Entity entity) {
-        Check(Native.Read(State.Read(), Id(entity), out var value), entity);
-        return new BodyState(value.Position, value.Rotation, value.Linear, value.Angular, value.Awake != 0, value.Enabled != 0);
+        var handle = Handle(entity);
+        Check(Native.Read(State.Read(), handle.Id, out var value), entity);
+        return new BodyState(
+            value.Position,
+            value.Rotation,
+            value.Linear,
+            value.Angular,
+            value.Awake != 0,
+            value.Enabled != 0,
+            handle.Warp
+        );
     }
 
+    /// <summary>Teleport a body. Its <see cref="BodyState.Warp"/> grows so views snap to the new pose.</summary>
     public void SetPose(Entity entity, Vector3 position, Quaternion rotation) {
         Validate(position);
         Validate(rotation);
-        Check(Native.Pose(State.Edit(), Id(entity), position, rotation), entity);
+        var handle = Handle(entity);
+        Check(Native.Pose(State.Edit(), handle.Id, position, rotation), entity);
+        _frame.Set(entity, handle with { Warp = unchecked(handle.Warp + 1) });
     }
 
     public void SetVelocity(Entity entity, Vector3 linear, Vector3 angular = default) {

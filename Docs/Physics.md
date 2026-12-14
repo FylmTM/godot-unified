@@ -193,13 +193,14 @@ integer-backed. The engine allows `BodyState` pose mirrors with finite float
 fields and compares their exact bits. Use native point transforms for
 gameplay and reserve visual interpolation for the view.
 
-For physics, a late join or cold reconnect replays the server's verified
-inputs in a temporary world and installs the result without publishing past
-effects. Recovery time grows with match duration. Budget `RoomOptions.HistoryBytes`
-for the entire match, including one digest per tick. Once this space is
-exhausted, the room can keep playing but cannot recover a fresh physics
-client. Use a recording for persistence. The table snapshot API rejects
-frames with bodies.
+A late join or cold reconnect loads a snapshot of the solver along with
+the entities and installs it without publishing past effects. Its size
+follows the world, not the match length: the yard in the
+[snapshot check](../Tests/Physics/SnapshotChecks.cs), with terrain, a hull,
+crates and two joints, is about 22 KB. The check continues a snapshot in a
+second process and compares every digest. Peers must run the same build of
+the native library. The game's initializer must enable physics as the saved
+game did.
 
 ## Building and distributing
 

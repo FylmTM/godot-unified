@@ -4,7 +4,7 @@ using static Unified.Tests.Assertions;
 namespace PhysicsTests;
 
 internal static class Program {
-    private static int Main(string[] args) => RunChecks(() => {
+    private static int Main(string[] args) => args is ["--continue-snapshot", var file] ? SnapshotChecks.Continue(file) : RunChecks(() => {
         SessionCorrection();
         BodyChecks.Run();
         LevelChecks.Run();
@@ -14,6 +14,7 @@ internal static class Program {
         ConstraintChecks.Run();
         MixedReplay.Run();
         NetworkReplay.Run();
+        SnapshotChecks.Run();
         bool benchmark = args.Contains("--bench");
         StackReplay.Run(benchmark);
         StackReplay.Workers(benchmark);

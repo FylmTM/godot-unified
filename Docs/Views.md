@@ -139,6 +139,14 @@ _wisps = new TableViews<Wisp, MeshInstance3D>(root, () => wisp.Instantiate<MeshI
 _wisps.Present(views.Predicted.Read(state.Wisps));
 ```
 
+A wrong prediction can spawn a boss that a correction then removes. For
+rows that must never flash in and out, pass the verified rows as well. A
+new row then waits for confirmation and stays while it is predicted.
+
+```csharp
+_bosses.Present(views.Predicted.Read(state.Bosses), views.Verified.Read(state.Bosses));
+```
+
 Nodes keep their binding while the same handle exists. When a row
 disappears, `Released` runs before the node is hidden and processing
 is disabled. Stop any independent tweens there. The next spawn can
@@ -160,7 +168,9 @@ The first pose snaps. A different key also snaps. Include the owner or
 spawn identity if replay can reuse the same handle for a different actor.
 Increment a teleport counter in simulation state for an instant move.
 A changed counter snaps even when a render skipped the teleport tick or
-rollback undid the teleport. Keep the counter unchanged during a dash that
+rollback undid the teleport. A physics body counts its own:
+`physics.SetPose` increases `BodyState.Warp`, so pass the mirrored pose's
+`Warp` as the teleport. Keep the counter unchanged during a dash that
 should travel over several ticks. Call `Reset()` when pooling a node or
 restarting a session that can reuse keys.
 

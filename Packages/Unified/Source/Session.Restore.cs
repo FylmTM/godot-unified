@@ -1,18 +1,14 @@
 namespace Unified;
 
-public partial class Frame {
-    internal IGameStorage? ImageStorage => _next == 0 && _extensions?.Count == 1 && TryGetExtension<IGameStorage>(out var game)
-        ? game
-        : null;
-}
-
 public readonly partial struct ReadOnlyFrame {
-    internal IGameStorage? ImageStorage => Source.ImageStorage;
+    internal bool CanSave => Source.CanSave;
+    internal void Save(BinaryWriter writer) => Source.Save(writer);
 }
 
 public sealed partial class Session<TInput> {
     internal ReadOnlySpan<TInput> LastInputs => At(_verified).Inputs;
-    internal IGameStorage? ImageStorage => _live.ImageStorage;
+    // The frame a snapshot loads into before Seed copies it to the verified checkpoint.
+    internal Frame Live => _live;
     internal int HighestPlayer => Math.Max(_live.HighestPlayer, VerifiedHighestPlayer);
     internal int VerifiedHighestPlayer => At(_verified).State.HighestPlayer;
     internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);

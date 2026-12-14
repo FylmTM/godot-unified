@@ -80,13 +80,18 @@ public readonly ref struct Terrain(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<
 }
 
 [SolverData]
+/// <summary>
+/// A body's pose and motion. <paramref name="Warp"/> grows with every <c>SetPose</c>. Pass it to
+/// <c>ViewTrack.BlendWeight</c> as the teleport so a respawn snaps instead of gliding across the map.
+/// </summary>
 public readonly record struct BodyState(
     Vector3 Position,
     Quaternion Rotation,
     Vector3 LinearVelocity,
     Vector3 AngularVelocity,
     bool Awake,
-    bool Enabled
+    bool Enabled,
+    uint Warp = 0
 );
 
 public enum ContactPhase {

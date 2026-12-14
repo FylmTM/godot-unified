@@ -207,6 +207,12 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_restore")]
     internal static partial int Restore(World world, Snapshot source);
 
+    [LibraryImport(Library, EntryPoint = "up_snapshot_export")]
+    internal static partial int Export(Snapshot snapshot, Span<byte> bytes, int capacity);
+
+    [LibraryImport(Library, EntryPoint = "up_snapshot_import")]
+    internal static partial int Import(Snapshot snapshot, ReadOnlySpan<byte> bytes, int size);
+
     [LibraryImport(Library, EntryPoint = "up_digest")]
     internal static partial ulong Digest(World world);
 }

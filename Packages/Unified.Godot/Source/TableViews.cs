@@ -22,7 +22,13 @@ public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node 
     public event Action<TNode, Handle<T>>? Released;
 
     /// <summary>Call once each render with the latest rows from the chosen timeline. Keep no borrowed rows.</summary>
-    public void Present(TableReader<T> rows) {
+    public void Present(TableReader<T> rows) => Present(rows, rows);
+
+    /// <summary>
+    /// Show predicted rows, but only once each has been confirmed. A boss that prediction spawns and a
+    /// correction removes never appears. Pass the same table from the predicted and verified frames.
+    /// </summary>
+    public void Present(TableReader<T> rows, TableReader<T> confirmed) {
         foreach (var (id, node) in _active) {
             if (!rows.Contains(id)) {
                 Release(id, node);
@@ -30,6 +36,9 @@ public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node 
         }
         foreach (var id in rows) {
             bool spawned = !_active.TryGetValue(id, out var node);
+            if (spawned && !confirmed.Contains(id)) {
+                continue;
+            }
             if (spawned) {
                 node = Acquire();
                 _active.Add(id, node);

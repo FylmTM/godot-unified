@@ -99,6 +99,21 @@ public partial class Main {
             if (!node.Visible || root.GetChildCount() != 1 || binds != 2 || releases != 1) {
                 throw new InvalidOperationException("Reappearing wisp should reuse one node with a fresh binding.");
             }
+            var verified = frames.Verified.Read(game.Verified.Wisps);
+            var cautious = new TableViews<Wisp, MeshInstance3D>(
+                root,
+                () => Wisp.Instantiate<MeshInstance3D>(),
+                (MeshInstance3D node, Handle<Wisp> id, in Wisp row, bool spawned) => { }
+            );
+            cautious.Present(predicted, verified);
+            if (cautious.Count != 0 || root.GetChildCount() != 1) {
+                throw new InvalidOperationException("A predicted wisp should wait for confirmation.");
+            }
+            cautious.Present(predicted, predicted);
+            cautious.Present(predicted, verified);
+            if (cautious.Count != 1) {
+                throw new InvalidOperationException("A confirmed wisp should stay while it is predicted.");
+            }
         } finally {
             root.Free();
         }
