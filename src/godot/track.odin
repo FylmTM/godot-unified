@@ -105,11 +105,24 @@ track_warp :: proc(track: ^Track, shown: ^u8, warp: u8) -> (warped: bool) {
 	return true
 }
 
-// Records the pose at tick - 1 before a new `tick` (`prev`, has_prev false: unknown). After a rollback it is the
-// corrected one: if the history has tick - 1 the difference goes into the error offset. If the history lacks tick - 1
-// (the renderer skipped a frame, or the sim published several ticks at once), the last shown pose starts it instead,
-// with `prev` as its correction: the display never jumps, it glides.
-track_push_prev :: proc(track: ^Track, tick: u32, prev: Pose, has_prev: bool, smoothing := SMOOTHING_DEFAULT) {
+// Records the pose at tick - 1 before a new tick. If the sim left the newest sample intact (Frame_Data.resim_from
+// is later), a skipped render frame is ordinary motion. Otherwise correct the old prediction, using the last shown
+// pose when the renderer missed tick - 1. A zero resim_from means unknown.
+track_push_prev :: proc(
+	track: ^Track,
+	tick: u32,
+	prev: Pose,
+	has_prev: bool,
+	smoothing := SMOOTHING_DEFAULT,
+	resim_from: u32 = 0,
+) {
+	if has_prev && track.n > 0 {
+		latest := track.hist[(track.head - 1) & 3].tick
+		if resim_from > latest && tick > latest {
+			if tick - 1 != latest do track_push(track, tick - 1, prev, smoothing)
+			return
+		}
+	}
 	if _, known := track_at(track, tick - 1); !known && track.has_out && track.n > 0 {
 		start := track.out // the error offset is in it already
 		track.err_pos, track.err_rot = {}, IDENTITY
@@ -165,32 +178,54 @@ track_sample_decayed :: proc(
 		if dmath.length(current.pos - prev.pos) <= smoothing.teleport_dist {
 			base.pos = prev.pos + (current.pos - prev.pos) * alpha
 			base.rot = nlerp(prev.rot, current.rot, alpha)
+		} else {
+			// A distance-only teleport also ends any earlier correction, including its rotation.
+			track.err_pos, track.err_rot = {}, IDENTITY
 		}
 	}
+	out := base
 	if smoothing.tau_s > 0 {
 		keep := decay
 		if smoothing.ramp_dist > 0 && track.err_pos != {} {
-			keep = ramp_decay(dmath.length(track.err_pos), dt_s, smoothing)
+			keep = ramp_decay(dmath.length(track.err_pos), dt_s, decay, smoothing)
 		}
 		track.err_pos *= keep
-		track.err_rot = nlerp(IDENTITY, err_rot_or_identity(track), keep)
+		// Decay the angle itself. Normalized lerp takes a different path through a large turn at each frame rate.
+		if track.err_rot != {} && track.err_rot != IDENTITY {
+			rotation := transmute(quaternion128)track.err_rot
+			track.err_rot = transmute([4]f32)linalg.quaternion_slerp_f32(1, rotation, keep)
+			out.rot = qnormalize(qmul(track.err_rot, base.rot))
+		}
 		if dmath.length(track.err_pos) < 1e-4 do track.err_pos = {}
 	} else {
 		track.err_pos, track.err_rot = {}, IDENTITY
 	}
-	out := Pose{base.pos + track.err_pos, qnormalize(qmul(err_rot_or_identity(track), base.rot))}
+	out.pos += track.err_pos
 	track.out = out
 	track.has_out = true
 	return out
 }
 
-// How much of an error of length `err` is left after `dt_s` with a ramp: the decay rate goes from 1 / tau_s (no
-// error) to 1 / ramp_tau_s (an error of ramp_dist or more), and stays exponential, so it never overshoots.
+// Outside the ramp the rate is constant. Inside it, integrate the rate as the error shrinks, so splitting a frame
+// does not change the result. For x = error / ramp_dist, dx/dt = -x * ((1-x)/tau_s + x/ramp_tau_s).
 @(private)
-ramp_decay :: proc(err, dt_s: f32, smoothing: Smoothing) -> f32 {
-	far := min(err / smoothing.ramp_dist, 1)
-	rate := (1 - far) / smoothing.tau_s + far / smoothing.ramp_tau_s
-	return math.exp(-max(dt_s, 0) * rate)
+ramp_decay :: proc(err, dt_s, decay: f32, smoothing: Smoothing) -> f32 {
+	if dt_s <= 0 do return 1
+	x := err / smoothing.ramp_dist
+	outside := f32(1)
+	keep := decay
+	if x > 1 {
+		far := math.exp(-dt_s / smoothing.ramp_tau_s)
+		if far * x >= 1 do return far
+		// The error crossed ramp_dist during this frame. Only the time left belongs to the ramp.
+		inside := max(dt_s - smoothing.ramp_tau_s * math.ln(x), 0)
+		outside = 1 / x
+		keep = math.exp(-inside / smoothing.tau_s)
+		x = 1
+	}
+	if keep == 0 do return 0
+	rate := 1 - x + x * (smoothing.tau_s / smoothing.ramp_tau_s)
+	return outside * keep / (keep + (1 - keep) * rate)
 }
 
 // Whether two shown poses are the same within float noise (1e-6 in each position component, in view units, and in

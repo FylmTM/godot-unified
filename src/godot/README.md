@@ -97,7 +97,10 @@ world origin).
 
 The host remembers every keyed item's pose, so a view or instance seen at tick − 1 interpolates from it and games
 never pass previous poses. After a rollback the remembered pose is the old prediction, so the host sends an estimate
-of the corrected one (`poses.odin`); a correction glides over the smoothing's `tau_s`, it never pops.
+of the corrected one (`poses.odin`). The hand-off remembers how far back the sim went across dropped frames.
+A skipped frame during a steady run adds no correction. If the sim revised a pose the player already saw, the
+position and angle errors decay over the smoothing's `tau_s`. A distance ramp follows the shrinking error even within a long
+render frame. A teleport clears any unfinished correction, including rotation.
 
 The host never guesses a teleport the sim can name: each thing has a **warp epoch** that moves on where it
 teleports, pushed with the view (`View_Item.warp`): a body's is physics' (`physics.body_warp`, moved on by every

@@ -8,6 +8,8 @@ GLUE := godot.Glue(g.Game, View, MultiView) {
 	sample_input = sample_input,
 	fill_frame   = fill_frame,
 	data         = Data,
+	// Local controls predict immediately. Let corrections decay over one tick. Teammates follow final poses.
+	view_policy  = {{View_Player, {remote = .Verified, smoothing = {tau_s = 1.0 / g.TICK_HZ}}}},
 }
 
 @(export, link_name = "minimal_3d_init")

@@ -901,7 +901,14 @@ scene_sync :: proc(root: gd.Node, frame: ^Frame_Data, fresh: bool, alpha: f32, d
 			if scene_view.mode == .Other do continue
 			track_warp(&scene_view.track, &scene_view.warp, item.warp) // teleported: snaps
 			smoothing := kind_of(item.kind).smoothing
-			track_push_prev(&scene_view.track, frame.tick, {item.prev_pos, item.prev_rot}, item.has_prev, smoothing)
+			track_push_prev(
+				&scene_view.track,
+				frame.tick,
+				{item.prev_pos, item.prev_rot},
+				item.has_prev,
+				smoothing,
+				frame.resim_from,
+			)
 			track_push(&scene_view.track, frame.tick, {item.pos, item.rot}, smoothing)
 		}
 		// on the verified timeline, a view whose key left stays until playback reaches the tick it left at; leaving, its
@@ -947,17 +954,21 @@ scene_sync :: proc(root: gd.Node, frame: ^Frame_Data, fresh: bool, alpha: f32, d
 		scene_view := entry.view
 		if scene_view == nil || scene_view.mode == .Other || entry.phase == .Lingering do continue // lingering: unpinned, an exit animation may move it
 		if !alive(scene_view.id) do continue
-		smoothing := kind_of(scene_view.kind).smoothing
-		decay := &decays[scene_view.kind]
-		if decay^ < 0 do decay^ = track_decay(dt, smoothing)
-		pose := track_sample_decayed(&scene_view.track, frame.tick, alpha, decay^, dt, smoothing) // sim units
-		// Remote.Verified: the late pose and data (a snap from the prediction, no glide); hidden until its first sample
-		late, applies, sample, sample_data := verified_players_pose(scene_view)
-		hold_back(scene_view, applies && sample == nil)
-		if applies && sample == nil do continue
-		if applies {
-			pose = late
+		pose, late, sample, sample_data := verified_players_pose(scene_view)
+		hold_back(scene_view, late && sample == nil)
+		if late {
+			// Keep the newest predicted samples for a handoff, but never smooth from a pose nobody saw.
+			if scene_view.track.has_out {
+				scene_view.track.has_out = false
+				scene_view.track.err_pos, scene_view.track.err_rot = {}, IDENTITY
+			}
+			if sample == nil do continue
 			if sample.data_type != nil && len(sample_data) > 0 do set_data(scene_view, sample_data, false)
+		} else {
+			smoothing := kind_of(scene_view.kind).smoothing
+			decay := &decays[scene_view.kind]
+			if decay^ < 0 do decay^ = track_decay(dt, smoothing)
+			pose = track_sample_decayed(&scene_view.track, frame.tick, alpha, decay^, dt, smoothing)
 		}
 		pose.pos = to_view_units(pose.pos)
 		// before every other node's _process (priority -1000): a view's script reads it. An unchanged pose (a crate at
@@ -1284,7 +1295,7 @@ multi_sync :: proc(frame: ^Frame_Data, fresh: bool, alpha: f32, dt: f32) {
 			multi := &V.multis[view_index]
 			view_pos, view_rot := pos, rot
 			if multi.smooth && item.key != 0 {
-				view_pos, view_rot = multi_smooth(multi, &item, prev, frame.tick, fresh, alpha, dt)
+				view_pos, view_rot = multi_smooth(multi, &item, prev, frame, fresh, alpha, dt)
 			}
 			view_pos = to_view_units(view_pos) // the origin only: the mesh is the view's content, `scale` a multiplier
 			if multi.is_2d do view_pos.z = 0
@@ -1430,7 +1441,7 @@ multi_smooth :: proc(
 	multi: ^Multi_View,
 	item: ^Multi_Out,
 	prev: Remembered_Pose, // its tick - 1 pose (item.has_prev)
-	tick: u32,
+	frame: ^Frame_Data,
 	fresh: bool,
 	alpha: f32,
 	dt: f32,
@@ -1438,6 +1449,7 @@ multi_smooth :: proc(
 	pos: [3]f32,
 	rot: [4]f32,
 ) {
+	tick := frame.tick
 	smoothing := api.multi_policy[multi.kind].smoothing
 	entry, found := &multi.tracks[item.key]
 	if !found {
@@ -1449,7 +1461,7 @@ multi_smooth :: proc(
 	if fresh && entry.seen != V.fresh_count {
 		entry.seen = V.fresh_count
 		track_warp(&entry.track, &entry.warp, item.warp) // teleported: snaps
-		track_push_prev(&entry.track, tick, {prev.pos, prev.rot}, item.has_prev, smoothing)
+		track_push_prev(&entry.track, tick, {prev.pos, prev.rot}, item.has_prev, smoothing, frame.resim_from)
 		track_push(&entry.track, tick, {item.pos, item.rot}, smoothing)
 	}
 	pose := track_sample_decayed(&entry.track, tick, alpha, multi.decay, dt, smoothing)

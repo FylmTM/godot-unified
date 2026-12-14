@@ -23,6 +23,9 @@ everyone: Godot's `ui_*` actions, so the project has no InputMap of its own.
   (`Data_Hud`, read by an ordinary scene as `Unified.data.hud`). The window stretches its 2D (`canvas_items`,
   `expand`): the HUD is laid out at the project's size and scales with the window, as every example's UI is, while
   the 3D renders at the window's own resolution.
+- **Two timelines.** Local capsules move and squash on prediction. Other players' capsules follow verified ticks
+  a little later, so their throws squash them once when the displayed player reaches the throw. The balls and
+  HUD follow the prediction, so a teammate's ball can appear before their squash. The throw has no collision.
 - **Co-op.** Players are handles, so someone who leaves and comes back gets their capsule and balls back in whatever
   slot is free.
 

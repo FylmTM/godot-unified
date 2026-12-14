@@ -153,6 +153,22 @@ track_teleports_snap :: proc(t: ^testing.T) {
 	testing.expect(t, near(pose.pos, {100, 0, 0}))
 }
 
+// A fallback teleport during an unfinished correction must discard both offsets, just like an explicit warp.
+@(test)
+track_jump_ends_a_glide :: proc(t: ^testing.T) {
+	track: godot.Track
+	godot.track_push(&track, 1, at(0))
+	_ = godot.track_sample(&track, 1, 1, 0)
+	godot.track_push(&track, 1, {{1, 0, 0}, quat_yaw_angle(1)})
+	_ = godot.track_sample(&track, 1, 1, 0.01)
+	godot.track_push(&track, 2, at(10))
+	jump := godot.track_sample(&track, 2, 0.25, 0.01)
+	testing.expectf(t, godot.pose_unchanged(jump, at(10)), "a jump took the old correction with it: %v", jump)
+	godot.track_push(&track, 3, at(11))
+	walk := godot.track_sample(&track, 3, 0.5, 0.01)
+	testing.expect(t, godot.pose_unchanged(walk, at(10.5)))
+}
+
 @(test)
 track_rotation_interpolates_and_smooths :: proc(t: ^testing.T) {
 	smoothing := godot.SMOOTHING_DEFAULT
@@ -167,6 +183,20 @@ track_rotation_interpolates_and_smooths :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(yaw_of(pose.rot) - 1) < 1e-3, "no rotation jump: %v", yaw_of(pose.rot))
 	for _ in 0 ..< 120 do pose = godot.track_sample(&track, 2, 1, 1.0 / 60, smoothing)
 	testing.expectf(t, abs(yaw_of(pose.rot) - 0.5) < 1e-3, "converged: %v", yaw_of(pose.rot))
+}
+
+// A large turn corrected in one frame or over six frames leaves the same fraction of its angle.
+@(test)
+track_rotation_follows_elapsed_time :: proc(t: ^testing.T) {
+	for frames in ([]int{1, 6}) {
+		track: godot.Track
+		godot.track_push(&track, 1, {{}, quat_yaw_angle(2.8)})
+		_ = godot.track_sample(&track, 1, 1, 0)
+		godot.track_push(&track, 1, at(0))
+		for _ in 0 ..< frames do _ = godot.track_sample(&track, 1, 1, 0.1 / f32(frames))
+		angle := yaw_of(track.out.rot)
+		testing.expectf(t, abs(angle - 2.8 * math.exp(f32(-1))) < 1e-4, "%d frames: %v", frames, angle)
+	}
 }
 
 // 2D angles in turns (about +Z): round trip across the circle, a quarter turn is +x to +y, interpolation through a
@@ -467,6 +497,30 @@ track_push_prev_glides :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(start.pos.x - glide.pos.x) < 1e-4, "no jump after skipped ticks: %v", start.pos.x)
 }
 
+// A 64 Hz player at four metres per second. A 32 Hz render loop misses every other published tick.
+@(test)
+track_skipped_frames_follow_motion :: proc(t: ^testing.T) {
+	track: godot.Track
+	for frame in 1 ..= 32 {
+		tick := u32(frame * 2)
+		x := f32(tick) / 16
+		godot.track_push_prev(&track, tick, at(x - 1.0 / 16), true, resim_from = tick - 1)
+		godot.track_push(&track, tick, at(x))
+		pose := godot.track_sample(&track, tick, 0.5, 1.0 / 32)
+		testing.expectf(t, abs(pose.pos.x - (x - 1.0 / 32)) < 1e-5, "tick %d: %v", tick, pose.pos.x)
+	}
+	// A correction to the last shown tick arrived in the skipped frame. It still glides.
+	last := track.out
+	godot.track_push_prev(&track, 66, at(3), true, resim_from = 64)
+	godot.track_push(&track, 66, at(3))
+	testing.expect(t, godot.pose_unchanged(godot.track_sample(&track, 66, 0, 0), last))
+	// Skipping ordinary motion again must keep decaying that real correction, without adding another.
+	godot.track_push_prev(&track, 68, at(3.1), true, resim_from = 67)
+	godot.track_push(&track, 68, at(3.2))
+	shown := godot.track_sample(&track, 68, 0, 0.1)
+	testing.expectf(t, abs(shown.pos.x - (3.1 + (last.pos.x - 3) * math.exp(f32(-1)))) < 1e-5, "glide: %v", shown)
+}
+
 // Rotation about +Y by `yaw` radians (Godot's up axis).
 quat_yaw_angle :: proc(yaw: f32) -> [4]f32 {
 	return {0, math.sin(yaw * 0.5), 0, math.cos(yaw * 0.5)}
@@ -694,12 +748,37 @@ smoothing_ramp :: proc(t: ^testing.T) {
 	plain := godot.smoothing_of({tau_s = 0.2})
 	ramp := godot.smoothing_of({tau_s = 0.2, ramp_dist = 2, ramp_tau_s = 0.05})
 	large_ramp, large_plain := correction_left(ramp, 3, 0.05), correction_left(plain, 3, 0.05)
-	testing.expectf(t, large_ramp < large_plain / 2, "large: %v vs %v", large_ramp, large_plain)
+	// The first 0.05 * ln(3/2) seconds take the error down to 2. The remainder is inside the ramp.
+	testing.expectf(
+		t,
+		large_ramp < large_plain && abs(large_ramp - 1.218775) < 1e-4,
+		"large: %v vs %v",
+		large_ramp,
+		large_plain,
+	)
 	tiny_ramp, tiny_plain := correction_left(ramp, 0.001, 0.05), correction_left(plain, 0.001, 0.05)
 	testing.expectf(t, abs(tiny_ramp - tiny_plain) < 1e-5, "tiny: %v vs %v", tiny_ramp, tiny_plain)
 	for dt in ([]f32{0.016, 0.1, 1, 10}) {
 		rest := correction_left(ramp, 3, dt)
 		testing.expectf(t, rest >= 0 && rest <= 3, "no overshoot at dt %v: %v", dt, rest)
+	}
+}
+
+// A frame straddling the ramp boundary must shed as much error as shorter frames over the same time.
+@(test)
+smoothing_ramp_follows_elapsed_time :: proc(t: ^testing.T) {
+	for far in ([]f32{0.05, 0.3}) {
+		ramp := godot.smoothing_of({tau_s = 0.2, ramp_dist = 2, ramp_tau_s = far})
+		for distance in ([]f32{1, 3}) {
+			whole := correction_left(ramp, distance, 0.15)
+			track: godot.Track
+			godot.track_push(&track, 1, at(0), ramp)
+			_ = godot.track_sample(&track, 1, 1, 0, ramp)
+			godot.track_push(&track, 1, at(distance), ramp)
+			for _ in 0 ..< 15 do _ = godot.track_sample(&track, 1, 1, 0.01, ramp)
+			split := distance - track.out.pos.x
+			testing.expectf(t, abs(whole - split) < 1e-5, "one frame: %v, fifteen: %v", whole, split)
+		}
 	}
 }
 
