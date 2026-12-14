@@ -12,7 +12,7 @@ Pose :: struct {
 
 IDENTITY :: [4]f32{0, 0, 0, 1}
 
-// How a view kind's track smooths rollback corrections (Glue.view_policy, Glue.multi_policy): the error offset decays
+// How a view kind's track smooths rollback corrections (UnifiedView.smoothing_s and teleport_dist, Glue.multi_policy): the error offset decays
 // exponentially, and a jump longer than teleport_dist snaps. In a policy every zero field is its default
 // (smoothing_of fills them in); the track procs take a filled-in one.
 Smoothing :: struct {
@@ -22,11 +22,6 @@ Smoothing :: struct {
 	// A correction or a tick-to-tick move longer than this (sim units; the default, 4, suits metres) snaps instead of
 	// smoothing or interpolating: the fallback for teleports the sim marks with no `warp` (View_Item.warp).
 	teleport_dist: f32,
-	// An error this long or longer decays with ramp_tau_s instead of tau_s, a shorter one with a time constant between
-	// the two (by its length): a large correction closes fast and the last centimetres stay soft. 0: no ramp.
-	ramp_dist:     f32,
-	// The time constant at ramp_dist (> 0 when ramp_dist is set).
-	ramp_tau_s:    f32,
 }
 
 // The smoothing of a kind that sets none: a correction decays over 0.1 s, a jump of more than 4 sim units snaps.
@@ -135,7 +130,7 @@ track_at :: proc(track: ^Track, tick: u32) -> (Pose, bool) {
 // The pose to display: between ticks `tick - 1` and `tick` at `alpha`, plus the decaying correction error.
 // `dt_s` is the render frame's duration (drives the decay).
 track_sample :: proc(track: ^Track, tick: u32, alpha: f32, dt_s: f32, smoothing := SMOOTHING_DEFAULT) -> Pose {
-	return track_sample_decayed(track, tick, alpha, track_decay(dt_s, smoothing), dt_s, smoothing)
+	return track_sample_decayed(track, tick, alpha, track_decay(dt_s, smoothing), smoothing)
 }
 
 // How much of a correction is left after a render frame of `dt_s`: the same for every view in a frame.
@@ -144,15 +139,13 @@ track_decay :: proc(dt_s: f32, smoothing := SMOOTHING_DEFAULT) -> f32 {
 	return smoothing.tau_s > 0 ? math.exp(-max(dt_s, 0) / smoothing.tau_s) : 0
 }
 
-// track_sample with the kind's track_decay computed once per frame for all its views; `dt_s` is used only for a ramp
-// (Smoothing.ramp_dist), whose decay depends on each track's error.
+// track_sample with the kind's track_decay computed once per frame for all its views.
 @(private)
 track_sample_decayed :: proc(
 	track: ^Track,
 	tick: u32,
 	alpha: f32,
 	decay: f32,
-	dt_s: f32,
 	smoothing := SMOOTHING_DEFAULT,
 ) -> Pose {
 	current, ok := track_at(track, tick)
@@ -168,12 +161,8 @@ track_sample_decayed :: proc(
 		}
 	}
 	if smoothing.tau_s > 0 {
-		keep := decay
-		if smoothing.ramp_dist > 0 && track.err_pos != {} {
-			keep = ramp_decay(dmath.length(track.err_pos), dt_s, smoothing)
-		}
-		track.err_pos *= keep
-		track.err_rot = nlerp(IDENTITY, err_rot_or_identity(track), keep)
+		track.err_pos *= decay
+		track.err_rot = nlerp(IDENTITY, err_rot_or_identity(track), decay)
 		if dmath.length(track.err_pos) < 1e-4 do track.err_pos = {}
 	} else {
 		track.err_pos, track.err_rot = {}, IDENTITY
@@ -182,15 +171,6 @@ track_sample_decayed :: proc(
 	track.out = out
 	track.has_out = true
 	return out
-}
-
-// How much of an error of length `err` is left after `dt_s` with a ramp: the decay rate goes from 1 / tau_s (no
-// error) to 1 / ramp_tau_s (an error of ramp_dist or more), and stays exponential, so it never overshoots.
-@(private)
-ramp_decay :: proc(err, dt_s: f32, smoothing: Smoothing) -> f32 {
-	far := min(err / smoothing.ramp_dist, 1)
-	rate := (1 - far) / smoothing.tau_s + far / smoothing.ramp_tau_s
-	return math.exp(-max(dt_s, 0) * rate)
 }
 
 // Whether two shown poses are the same within float noise (1e-6 in each position component, in view units, and in

@@ -1,5 +1,5 @@
 extends Node2D
-# A pooled kind that appears on verified (ext/ext.odin's GLUE.view_policy): what happens to each instance, as pool2d.gd.
+# A pooled kind that appears on verified (its marker's appear): what happens to each instance, as pool2d.gd.
 
 ## In order: {what (ready, reused, despawned, cancelled), id, key, serial}.
 static var log: Array[Dictionary] = []

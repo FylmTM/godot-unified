@@ -24,8 +24,6 @@ GLUE := godot.Glue(g.Game, View, MultiView) {
 	sample_input = sample_input,
 	fill_frame   = fill_frame,
 	data         = Data,
-	// teammates on the verified timeline: a few ticks late, never corrected (src/godot/README.md)
-	view_policy  = {{View_Player, {remote = .Verified}}},
 	event_key    = event_key,
 	input_values = Input_Values,
 }

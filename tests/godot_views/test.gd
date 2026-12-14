@@ -403,12 +403,14 @@ func _initialize() -> void:
 # jump (a warp: no glide through the gap between the walk's two stretches); its data is its sample's; its events
 # arrive CONFIRMED only, when its pose reaches their tick. The predicted3d kind keeps the remote player on the
 # prediction; the thing's view follows the remote timeline while it shows the remote player, the prediction while it
-# shows the local one.
+# shows the local one; the ball3d kind (timeline Verified) plays every view late, its own showing no player.
 func check_remote_views(session: UnifiedSession, views: Node, me: int) -> void:
 	var remote: Node3D = null
 	var local: Node3D = null
 	var predicted: Node3D = null
 	var thing: Node3D = null
+	var ball: Node3D = null
+	var ball_late := [0, 0, 0]  # frames the ball matched the remote view / were compared / it was behind the local one
 	var compared_frames := 0  # frames the four views were compared in (away from a jump)
 	var predicted_off: Array[float] = []  # predicted3d x away from the local player's view's (the same walk)
 	var off_walk: Array[float] = []  # remote x outside the walk's two stretches: a glide across a jump
@@ -428,6 +430,8 @@ func check_remote_views(session: UnifiedSession, views: Node, me: int) -> void:
 				continue
 			if view_marker.kind == "rider3d":
 				thing = child as Node3D
+			elif view_marker.kind == "ball3d":
+				ball = child as Node3D
 			elif view_marker.kind == "predicted3d":
 				predicted = child as Node3D
 			elif view_marker.kind == "remote3d" and view_marker.key == me:
@@ -443,6 +447,10 @@ func check_remote_views(session: UnifiedSession, views: Node, me: int) -> void:
 		if phase < 14 or phase > 30:
 			continue  # near a jump the views may stand on either side of it
 		compared_frames += 1
+		if ball != null:
+			ball_late[1] += 1
+			ball_late[0] += int(absf(ball.position.x - x) < 0.01)
+			ball_late[2] += int(ball.position.x < local.position.x - 0.01)
 		if absf(predicted.position.x - local.position.x) > 0.01:
 			predicted_off.append(predicted.position.x - local.position.x)
 		if session.tick % REMOTE_PERIOD < REMOTE_PERIOD / 2:
@@ -466,9 +474,11 @@ func check_remote_views(session: UnifiedSession, views: Node, me: int) -> void:
 		and local != null and predicted != null and thing != null, [remote, local, predicted, thing])
 	if remote == null or local == null:
 		return
-	check("a Remote.Predicted kind showing the remote player stays on the prediction: no lag",
+	check("a Predicted kind showing the remote player stays on the prediction: no lag",
 		compared_frames > 0 and predicted_off.is_empty(), predicted_off)
 	check("it snaps across a warp: never posed between the walk's two stretches", off_walk.is_empty(), off_walk)
+	check("a Verified kind's view that shows no player plays on the verified timeline: with the remote view, behind",
+		ball != null and ball_late[1] > 5 and ball_late[0] == ball_late[1] and ball_late[2] > 0, ball_late)
 	check("a thing's view showing the remote player is on the verified timeline, the local player on the prediction",
 		thing_remote[1] > 5 and thing_local[1] > 5 and thing_remote[0] == thing_remote[1] \
 		and thing_local[0] == thing_local[1], [thing_remote, thing_local])
@@ -500,7 +510,7 @@ func check_remote_views(session: UnifiedSession, views: Node, me: int) -> void:
 	# library. So a count, which the walk above ran long enough to see: HELD_MIN frames whose clock had to be held 2 ticks
 	# or more behind. (The local player's view, on the prediction, is at the shown tick.)
 	var held := frames_held(remote_poses)
-	check("a remote player's view of a Remote.Verified kind plays back behind the newest verified tick: never past its clock",
+	check("a remote player's view of a Verified Remote kind plays back behind the newest verified tick: never past its clock",
 		compared > 20 and held >= HELD_MIN and ahead.is_empty(),
 		{held = held, frames = compared, ahead = ahead.slice(0, 3)})
 	# Each event arrives in the first frame whose pose reached its tick: after the frame before's pose tick, at most

@@ -472,7 +472,7 @@ quat_yaw_angle :: proc(yaw: f32) -> [4]f32 {
 	return {0, math.sin(yaw * 0.5), 0, math.cos(yaw * 0.5)}
 }
 
-// ---- warp epochs and per-kind smoothing (Glue.view_policy)
+// ---- warp epochs and per-kind smoothing (a kind's smoothing)
 
 // A 3-unit respawn that reaches the view as a rollback correction (shorter than teleport_dist): without a warp it
 // glides from the old place; with the epoch bumped it is on the new pose in the first frame.
@@ -687,23 +687,7 @@ smoothing_per_kind :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(heavy - math.exp(f32(-0.5))) < 1e-3, "tau 0.2 after 0.1 s: %v", heavy)
 }
 
-// The ramp: a large error closes faster than the plain decay, a tiny one as the plain decay, and it never overshoots
-// whatever the frame's length.
-@(test)
-smoothing_ramp :: proc(t: ^testing.T) {
-	plain := godot.smoothing_of({tau_s = 0.2})
-	ramp := godot.smoothing_of({tau_s = 0.2, ramp_dist = 2, ramp_tau_s = 0.05})
-	large_ramp, large_plain := correction_left(ramp, 3, 0.05), correction_left(plain, 3, 0.05)
-	testing.expectf(t, large_ramp < large_plain / 2, "large: %v vs %v", large_ramp, large_plain)
-	tiny_ramp, tiny_plain := correction_left(ramp, 0.001, 0.05), correction_left(plain, 0.001, 0.05)
-	testing.expectf(t, abs(tiny_ramp - tiny_plain) < 1e-5, "tiny: %v vs %v", tiny_ramp, tiny_plain)
-	for dt in ([]f32{0.016, 0.1, 1, 10}) {
-		rest := correction_left(ramp, 3, dt)
-		testing.expectf(t, rest >= 0 && rest <= 3, "no overshoot at dt %v: %v", dt, rest)
-	}
-}
-
-// ---- other players on the verified timeline (Remote.Verified): history, playback pose and clock
+// ---- other players on the verified timeline (Timeline.Verified_Remote): history, playback pose and clock
 
 @(test)
 verified_pose_interpolates_between_final_ticks :: proc(t: ^testing.T) {

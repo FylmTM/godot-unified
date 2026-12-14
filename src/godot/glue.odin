@@ -208,9 +208,6 @@ Glue :: struct($G, $View, $MultiView: typeid) where intrinsics.type_is_specializ
 	fill_frame:   proc(frame: ^Frame(G, View, MultiView)),
 	// Optional: the game's session data types, a union of `Data_` structs (Unified.<name>, push_data).
 	data:         typeid,
-	// Optional: how the host shows each scene view kind whose policy isn't the default, by its type:
-	// `{{View_Crate, {smoothing = {tau_s = 0.2}}}, {View_Enemy, {appear = .Verified}}}`. Each kind at most once.
-	view_policy:  []View_Kind_Policy,
 	// Optional: what only scripts know for sample_input (a camera's look direction), a plain struct: scripts set its
 	// fields on Unified.input, sample_input reads them with input_values(T).
 	input_values: typeid,
@@ -222,9 +219,9 @@ Glue :: struct($G, $View, $MultiView: typeid) where intrinsics.type_is_specializ
 	// Optional: how the host shows each MultiMesh kind (a MultiMesh kind has no data: its instances' fields are
 	// Multi_View_Item's). A kind whose smoothing is left zero interpolates its keyed instances and lets corrections pop
 	// (no state per instance: the cheap default for thousands); one that sets it gives each keyed instance a track
-	// whose corrections glide like a scene view's (`godot.SMOOTHING_DEFAULT` for the defaults). `pose = .Script` and
-	// `remote = .Verified` are a scene view's only.
-	multi_policy: [MultiView]View_Policy,
+	// whose corrections glide like a scene view's (`godot.SMOOTHING_DEFAULT` for the defaults). A scene view kind's
+	// policy is its scene's UnifiedView marker's (View_Marker).
+	multi_policy: [MultiView]Multi_Policy,
 
 	// Main thread, optional: where an event (the game's union) goes, named the way push_view names a view, by kind
 	// and subject: `godot.to_view(View_Player, subject.player)`, `to_view(View_Gate, subject.entity)`,
@@ -239,19 +236,11 @@ Glue :: struct($G, $View, $MultiView: typeid) where intrinsics.type_is_specializ
 // class ViewCard. A variant without it is named by its whole type name.
 VIEW_PREFIX :: "View_"
 
-// One entry of Glue.view_policy: a scene view kind (a variant of the game's View union) and its policy.
-View_Kind_Policy :: struct {
-	kind:   typeid,
-	policy: View_Policy, // zero: host-posed, SMOOTHING_DEFAULT, from the prediction
-}
-
-// How the host shows one view kind (Glue.view_policy, Glue.multi_policy); the zero value is the default.
-View_Policy :: struct {
+// How the host shows one MultiMesh kind (Glue.multi_policy); the zero value is the default.
+Multi_Policy :: struct {
 	appear:    Appear,
-	pose:      Posed_By,
-	smoothing: Smoothing, // zero fields: their defaults (smoothing_of)
-	remote:    Remote, // a scene view of another player: from the prediction or the verified timeline
-	// MultiMesh kinds: the custom data channels (0..3) that hold a game time (a sim.Game_Time stamp, in ticks, as an
+	smoothing: Smoothing, // zero: no track per instance; else its zero fields are their defaults (smoothing_of)
+	// The custom data channels (0..3) that hold a game time (a sim.Game_Time stamp, in ticks, as an
 	// f32: exact for 2^24 ticks). The host writes the seconds since it, at the shown game time
 	// (UnifiedSession.shown_time), into the instance's buffer every frame, so a shader's animation (a clip's frame, a
 	// hit flash) follows the session's clock: smooth between ticks, still under a pause, and right after a rollback or
@@ -259,19 +248,34 @@ View_Policy :: struct {
 	ages:      bit_set[0 ..< 4;u8],
 }
 
-// How a scene view that shows a player who isn't local is posed (View_Policy.remote). The local players' views,
-// data-only views (a Control: no pose to delay), the views of things that show no player, MultiMesh instances and every
-// view in a replay (all its ticks are final) always follow the prediction.
-Remote :: enum u8 {
+// A scene view kind's settings on its scene's UnifiedView marker (the Inspector), as the session reads them when it
+// starts (Start.view_markers). The zero value is the marker's defaults but for the smoothing, whose zero fields are
+// SMOOTHING_DEFAULT's (smoothing_of).
+View_Marker :: struct {
+	appear:    Appear, // UnifiedView.appear
+	timeline:  Timeline, // UnifiedView.timeline
+	smoothing: Smoothing, // UnifiedView.smoothing_s (tau_s; 0 snaps) and teleport_dist
+}
+
+// Which ticks a scene view kind's views are posed from (UnifiedView.timeline). Data-only views (a Control: no pose
+// to delay), MultiMesh instances and every view in a replay (all its ticks are final) always follow the prediction.
+Timeline :: enum u8 {
 	// From the prediction, like every view: at once, corrected when a rollback says otherwise. The default.
 	Predicted,
-	// From final ticks only, played back VERIFIED_DELAY_TICKS behind the newest verified tick (verified_players.odin):
-	// a few ticks late (about the round trip more), and never corrected, so another player never snaps back; its
-	// view data and events come on the same clock. For a game whose remote players' movements are hard to predict (a
-	// shooter's teammates). The cost, on the session thread: every tick stepped as final runs one more full
-	// fill_frame (nearly twice the fill cost while remote players mispredict), and a third with an `appear =
-	// .Verified` kind (that fill remembers poses, this one doesn't: they aren't shared), plus a copy of each such
-	// player view per fill. With no .Verified kind, a release build pays a nil check.
+	// A view that shows a player who isn't local plays on the verified timeline (below); the local players' views and
+	// the views of things that show no player follow the prediction. For a game whose remote players' movements are
+	// hard to predict (a shooter's teammates).
+	Verified_Remote,
+	// Every view of the kind plays on the verified timeline, the local players' too: a thing whose mispredicted motion
+	// must never show (a scoreboard's ball, a shard that may not snap). At most VERIFIED_PER_TICK views of such kinds
+	// a tick: the rest follow the prediction (reported once).
+	//
+	// The verified timeline: final ticks only, played back VERIFIED_DELAY_TICKS behind the newest verified tick
+	// (verified_players.odin): a few ticks late (about the round trip more), and never corrected, so it never snaps
+	// back; its view data and events come on the same clock. The cost, on the session thread: every tick stepped as
+	// final runs one more full fill_frame (nearly twice the fill cost while the prediction is wrong), and a third with
+	// an `appear = VERIFIED` kind (that fill remembers poses, this one doesn't: they aren't shared), plus a copy of each
+	// such view per fill. With every kind PREDICTED, a release build pays a nil check.
 	Verified,
 }
 
@@ -291,15 +295,6 @@ Appear :: enum u8 {
 // with `verified` the newest verified tick.
 appear_now :: proc(appear: Appear, since, verified: u32) -> bool {
 	return appear == .Predicted || since <= verified
-}
-
-// Who sets a scene view's root pose.
-Posed_By :: enum u8 {
-	Host, // the host sets the root's position and rotation before any other node's _process: the default
-	// The host calls the root script's `_sim_pose(position: Vector3, rotation: Quaternion)` (2D: `(position:
-	// Vector2, rotation: float)`) with the pose it would have set, in view units, whenever it changes, and leaves the
-	// root alone: the script may draw it elsewhere (what the local player holds, at render rate from the camera).
-	Script,
 }
 
 // An event's subject as the host reads it (Glue.event_key): its first sim.Player field, and its first handle or
@@ -402,6 +397,9 @@ Start :: struct {
 	dumps:        string,
 	quit:         bool, // Replay: the session ends at the recording's last tick (--quit-at-end) instead of pausing there
 	clip:         Replay_Clip, // Replay: where it starts and ends, its speed, whom it follows, its clock (the --replay-* flags)
+	// Each scene view kind's marker settings, by kind (api.view_names' order): the session reads them from the view
+	// scenes (views_read_markers). A kind past its end has the defaults. Read during api.start only.
+	view_markers: []View_Marker,
 }
 
 @(private)
@@ -709,7 +707,7 @@ push_multi_view :: proc(
 	}
 }
 
-// Whether a kind's policy (Glue.view_policy's or multi_policy's, as installed) makes it appear on verified: only
+// Whether a kind's policy (its marker's or Glue.multi_policy's, as applied) makes it appear on verified: only
 // then is it pushed into appear-on-verified's Frame, and its pose memory looks its keys up in that fill's.
 @(private)
 kind_appears_verified :: proc(policies: []Kind_Policy, kind: u8) -> bool {

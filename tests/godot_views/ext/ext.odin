@@ -18,15 +18,16 @@ View :: union {
 	View_Plain3D,
 	View_Decoy2D,
 	View_Card, // a Control: data only, never posed
-	View_Scripted3D, // posed by its script (GLUE.view_policy: pose = .Script)
+	View_Scripted3D, // posed by its script (its root script has _sim_pose)
 	View_Bench2D, // the view benchmark's player view
-	View_Remote3D, // another player's on the verified timeline (GLUE.view_policy: remote = .Verified)
+	View_Remote3D, // another player's on the verified timeline (its marker: timeline Verified Remote)
 	View_Rider3D, // a thing's that shows a player (a car's driver), the same policy
 	View_Predicted3D, // a kind left on the prediction, showing the remote player
 	View_Pool2D, // a pooled kind (its marker's `pool`): views reused for new keys (pool_views)
-	View_Pool_Late2D, // a pooled kind that appears on verified (GLUE.view_policy: appear = .Verified)
+	View_Pool_Late2D, // a pooled kind that appears on verified (its marker: appear Verified)
 	View_Churn3D, // the view benchmark's churn (bench_frame): instanced for every new key, freed when it goes
 	View_Churn_Pool3D, // the same churn, pooled
+	View_Ball3D, // a thing that shows no player, every view on the verified timeline (its marker: timeline Verified)
 }
 
 // The pooled kinds' data: the view's key, so a reused view's script can tell its data is its new key's (pool2d's
@@ -61,7 +62,8 @@ View_Plain3D :: struct {
 View_Scripted3D :: struct {}
 View_Bench2D :: struct {}
 View_Rider3D :: struct {}
-// The predicted3d view's data, like View_Remote3D's but wider than any `.Verified` kind's: forced onto the verified
+View_Ball3D :: struct {}
+// The predicted3d view's data, like View_Remote3D's but wider than any verified-timeline kind's: forced onto the verified
 // timeline (verified_check.gd, --verified-players), its samples need the dev UI's wider slots.
 View_Predicted3D :: struct {
 	tick:  u32,
@@ -202,8 +204,8 @@ BLINK_TO :: 40
 BLINK_PERIOD :: 64
 // The remote3d walk (remote_walk, remote_x): along x at REMOTE_SPEED a tick, REMOTE_JUMP further from the middle of
 // each REMOTE_PERIOD ticks, back to 0 at its start; each jump a warp. A player no session has (never local) shows it,
-// the local player too, a predicted3d view of the remote player, and a thing (key REMOTE_THING) that shows the remote
-// player for the first half of each period and the local one the second. The remote player gets an Event_Spawned at
+// the local player too, a predicted3d view of the remote player, a thing (key REMOTE_THING) that shows the remote
+// player for the first half of each period and the local one the second, and a ball3d thing that shows no player. The remote player gets an Event_Spawned at
 // its walk's position every REMOTE_EVENT_EVERY ticks (drawn_tick). A second remote player (REMOTE_BLINK) walks its own
 // lane for ticks REMOTE_BLINK_FROM ..< REMOTE_BLINK_TO of every REMOTE_BLINK_PERIOD only, a new view each time.
 REMOTE_SPEED :: 0.01
@@ -232,14 +234,6 @@ GLUE := godot.Glue(toy.Game, View, MultiView) {
 	view_scale = VIEW_SCALE,
 	event_key = event_key,
 	input_values = Input_Values,
-	view_policy = {
-		{View_Remote3D, {remote = .Verified}},
-		{View_Scripted3D, {appear = .Verified, pose = .Script}},
-		{View_Rider3D, {remote = .Verified}},
-		{View_Predicted3D, {remote = .Predicted}},
-		{View_Plain3D, {smoothing = {tau_s = 0.05}}},
-		{View_Pool_Late2D, {appear = .Verified}},
-	},
 	// Multi2D's custom channel 3 holds a game time (tick 4): the host writes the seconds since it, at the shown time
 	multi_policy = #partial{.Smooth3D = {smoothing = godot.SMOOTHING_DEFAULT}, .Multi2D = {ages = {3}}},
 }
@@ -568,6 +562,9 @@ remote_walk :: proc(f: ^Frame) {
 	godot.push_view(f, sim.entity(REMOTE_THING), predicted, predicted_data)
 	item.player = REMOTE_PLAYER if f.tick % REMOTE_PERIOD < REMOTE_PERIOD / 2 else f.local_players[0]
 	godot.push_view(f, sim.entity(REMOTE_THING), item, View_Rider3D{})
+	ball := item
+	ball.player = {}
+	godot.push_view(f, sim.entity(REMOTE_THING), ball, View_Ball3D{})
 	if phase := f.tick % REMOTE_BLINK_PERIOD; phase >= REMOTE_BLINK_FROM && phase < REMOTE_BLINK_TO {
 		blink := godot.View_Item {
 			pos = {REMOTE_SPEED * f32(phase - REMOTE_BLINK_FROM), 0, 5},

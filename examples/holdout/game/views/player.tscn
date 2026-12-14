@@ -49,6 +49,7 @@ script = ExtResource("1")
 [node name="UnifiedView" type="UnifiedView" parent="."]
 unique_name_in_owner = true
 kind = "player"
+timeline = 1
 
 [node name="Body" type="Node3D" parent="."]
 

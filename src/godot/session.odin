@@ -228,13 +228,6 @@ register_session_class :: proc() {
 	)
 	gd.bind_property(
 		class,
-		"devui_visible",
-		proc(session: ^Session_Node) -> bool {return dev_visible()},
-		proc(session: ^Session_Node, visible: bool) {dev_set_visible(visible)},
-		doc = "The dev UI is shown (F1 toggles it; always false in a build without it).",
-	)
-	gd.bind_property(
-		class,
 		"debug_draw",
 		proc(session: ^Session_Node) -> string {return debug_draw_wanted()},
 		proc(session: ^Session_Node, groups: string) {debug_draw_want(groups)},
@@ -316,7 +309,7 @@ register_session_class :: proc() {
 		class,
 		"shown_time",
 		proc(session: ^Session_Node) -> f64 {return session.shown_time},
-		doc = "The game time the views are posed at this frame, in ticks: between the two newest ticks' game times by the views' interpolation, so it moves at render rate; it stands still while the game is paused (the co-op pause, a paused single player or replay) and follows a replay's seek. A view times a stamp from the sim with it: [code](Unified.session.shown_time - data.started) / Unified.tick_hz[/code] seconds, smooth between ticks and right after a rollback (on the frame of the stamp's own tick it is up to a tick short: clamp at 0). (A view on the verified timeline, [code]Remote.Verified[/code], is posed on an older tick: this is the predicted one's.)",
+		doc = "The game time the views are posed at this frame, in ticks: between the two newest ticks' game times by the views' interpolation, so it moves at render rate; it stands still while the game is paused (the co-op pause, a paused single player or replay) and follows a replay's seek. A view times a stamp from the sim with it: [code](Unified.session.shown_time - data.started) / Unified.tick_hz[/code] seconds, smooth between ticks and right after a rollback (on the frame of the stamp's own tick it is up to a tick short: clamp at 0). (A view on the verified timeline, [member UnifiedView.timeline], is posed on an older tick: this is the predicted one's.)",
 	)
 	gd.bind_property(
 		class,
@@ -1151,6 +1144,7 @@ session_launch :: proc(session: ^Session_Node, request: Start) -> bool {
 		request.dumps = fmt.tprintf("%s/feedback", gd.OS_get_user_data_dir(gd.OS_singleton()))
 	}
 	views_check_index()
+	request.view_markers = views_read_markers()
 	views_session_reset() // the last session's views belong to it, even where this one has the same keys
 	// data_reset's signals run scripts: one that takes the node out of the tree ends this node's sessions
 	// (session_exit), and then this start starts nothing (a node not yet in the tree starts its session as it enters)

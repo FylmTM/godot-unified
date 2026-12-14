@@ -1,5 +1,5 @@
 # unified:godot's verified timeline forced by the dev UI (`--verified-players`, which the suite passes): run headless by
-# `uni test --suite godot-bindings` on the view test game (ext/). Its predicted3d kind is no `.Verified` kind and its
+# `uni test --suite godot-bindings` on the view test game (ext/). Its predicted3d kind is on no verified timeline and its
 # data is wider than any that is, so its samples need the slots the switch widens to when it is first on: the remote
 # player's predicted3d view plays late, behind the verified tick, with its sample's whole data.
 # Prints one line per check and "VERIFIED TESTS: <n> failed"; exits with the failure count.
@@ -49,7 +49,7 @@ func _initialize() -> void:
 		check("forced onto the verified timeline: its data is its sample's, never past the verified tick, behind it",
 			frames.size() >= 40 and ahead.is_empty() and behind.size() >= BEHIND_MIN,
 			{behind = behind.size(), frames = frames.size(), ahead = ahead.slice(0, 3)})
-		check("its data, wider than any .Verified kind's, is its sample's whole", predicted.get("torn") == 0,
+		check("its data, wider than any verified-timeline kind's, is its sample's whole", predicted.get("torn") == 0,
 			predicted.get("torn"))
 	session.leave()
 	for i in 50:

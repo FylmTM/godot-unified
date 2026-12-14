@@ -19,106 +19,109 @@ import "unified:sim"
 // The game-independent face of the installed driver (main thread).
 @(private)
 Api :: struct {
-	installed:       bool, // false: no game, or `problems` say why it wasn't installed
-	problems:        []string, // what install found wrong with the game (reported at load; nothing registered)
-	game_name:       string,
-	tick_hz:         int,
-	view_names:      []string, // the View union's kinds (its variants' names without View_, lowercased), by kind
-	multi_names:     []string, // the MultiView enum's members, lowercased, by kind
-	view_union:      ^runtime.Type_Info, // the View union (the class EnumView names its kinds)
-	multi_enum:      ^runtime.Type_Info, // the MultiView enum (the class EnumMultiView)
-	level_enum:      ^runtime.Type_Info, // the State's level enum (the class EnumLevel; nil: no level field)
-	is_2d:           bool, // a sim.Position is a Vector2 (Glue.is_2d)
-	view_scale:      f32, // view units per sim unit (Glue.view_scale; 1 when unset)
-	view_policy:     []Kind_Policy, // each view kind's policy (Glue.view_policy, the default elsewhere), filled in
-	multi_policy:    []Kind_Policy, // Glue.multi_policy by kind, filled in
-	appear_verified: bool, // some kind appears on verified: the driver fills verified ticks too (verified_state)
-	remote_verified: bool, // some kind poses remote players on the verified timeline (Remote.Verified)
-	events:          []Event_Layout, // the game's event union, by kind (events.odin)
-	commands:        []Command_Layout, // the game's command union, by kind (command.odin)
-	commands_type:   typeid, // the union itself
-	data:            []Data_Layout, // the game's session data types (Glue.data), by kind
-	constants:       Data_Layout, // the constants' type (type nil: none)
-	constants_bytes: []u8, // the constants' value (install's)
-	input_values:    Data_Layout, // Glue.input_values (type nil: none)
-	view_types:      []^runtime.Type_Info, // each view kind's struct (the class ViewX; size 0: no data), by kind
+	installed:         bool, // false: no game, or `problems` say why it wasn't installed
+	problems:          []string, // what install found wrong with the game (reported at load; nothing registered)
+	game_name:         string,
+	tick_hz:           int,
+	view_names:        []string, // the View union's kinds (its variants' names without View_, lowercased), by kind
+	multi_names:       []string, // the MultiView enum's members, lowercased, by kind
+	view_union:        ^runtime.Type_Info, // the View union (the class EnumView names its kinds)
+	multi_enum:        ^runtime.Type_Info, // the MultiView enum (the class EnumMultiView)
+	level_enum:        ^runtime.Type_Info, // the State's level enum (the class EnumLevel; nil: no level field)
+	is_2d:             bool, // a sim.Position is a Vector2 (Glue.is_2d)
+	view_scale:        f32, // view units per sim unit (Glue.view_scale; 1 when unset)
+	// Each scene view kind's policy: its marker's as the last session start read it (Start.view_markers), the
+	// default before any. Main thread.
+	view_policy:       []Kind_Policy,
+	multi_policy:      []Kind_Policy, // Glue.multi_policy by kind, filled in
+	multi_appear:      bool, // some MultiMesh kind appears on verified (Glue.multi_policy)
+	appear_verified:   bool, // some kind appears on verified: the driver fills verified ticks too (verified_state)
+	verified_timeline: bool, // some scene view kind plays on the verified timeline (Timeline, not .Predicted)
+	events:            []Event_Layout, // the game's event union, by kind (events.odin)
+	commands:          []Command_Layout, // the game's command union, by kind (command.odin)
+	commands_type:     typeid, // the union itself
+	data:              []Data_Layout, // the game's session data types (Glue.data), by kind
+	constants:         Data_Layout, // the constants' type (type nil: none)
+	constants_bytes:   []u8, // the constants' value (install's)
+	input_values:      Data_Layout, // Glue.input_values (type nil: none)
+	view_types:        []^runtime.Type_Info, // each view kind's struct (the class ViewX; size 0: no data), by kind
 	// The implicit padding of each view kind's struct and each session data type (sim.padding_runs), by kind: push_view
 	// and push_data zero it in the Frame's copy, so a value's bytes are the same whenever its fields are.
-	view_padding:    [][]sim.Byte_Run,
-	data_padding:    [][]sim.Byte_Run,
-	setup:           Data_Layout, // the game's Setup (sim.Game's; the class UnifiedSetup, no fields for sim.No_Setup)
-	setup_default:   []u8, // Game.setup's bytes: a new UnifiedSetup's
-	profile:         Data_Layout, // the game's Profile (the class UnifiedProfile, Unified.profile)
+	view_padding:      [][]sim.Byte_Run,
+	data_padding:      [][]sim.Byte_Run,
+	setup:             Data_Layout, // the game's Setup (sim.Game's; the class UnifiedSetup, no fields for sim.No_Setup)
+	setup_default:     []u8, // Game.setup's bytes: a new UnifiedSetup's
+	profile:           Data_Layout, // the game's Profile (the class UnifiedProfile, Unified.profile)
 	// Why a Setup's bytes can't be a session's ("" when they can: sim.setup_violation).
-	setup_problem:   proc(bytes: []u8) -> string,
+	setup_problem:     proc(bytes: []u8) -> string,
 	// A Setup or Profile from `key=value,...` (sim.struct_from_text), starting from `start`'s bytes, in place; "" or
 	// why not (the session flags --setup and --profile).
-	setup_text:      proc(bytes: []u8, text: string) -> string,
-	profile_text:    proc(bytes: []u8, text: string) -> string,
-	enum_types:      []^runtime.Type_Info, // the enums the event, command, data, constants and input types use
-	sample_input:    proc(), // main thread: the game's sample_input into the host's sample
-	start:           proc(request: Start) -> (ok: bool, err: string),
-	stop:            proc(), // ask the session to end (it keeps running until it has said goodbye)
-	hurry:           proc(), // a new session waits: cut the goodbye to at most HURRY_US after the stop
+	setup_text:        proc(bytes: []u8, text: string) -> string,
+	profile_text:      proc(bytes: []u8, text: string) -> string,
+	enum_types:        []^runtime.Type_Info, // the enums the event, command, data, constants and input types use
+	sample_input:      proc(), // main thread: the game's sample_input into the host's sample
+	start:             proc(request: Start) -> (ok: bool, err: string),
+	stop:              proc(), // ask the session to end (it keeps running until it has said goodbye)
+	hurry:             proc(), // a new session waits: cut the goodbye to at most HURRY_US after the stop
 	// Lets a session started with Start.hold take its first step (the main thread, once the frame that started it is
 	// over); nothing for one that isn't held.
-	release:         proc(),
+	release:           proc(),
 	// Ends the session thread (stopping it first) and waits for it, freeing nothing: its last messages (the Result) can
 	// still be popped, its last Frame read. Nothing when it was joined already.
-	join:            proc(),
-	wait:            proc(), // join the session thread (stopping it first), then free the session: its Frames go
-	running:         proc() -> bool, // a session's thread runs (until it ended, after a goodbye)
-	exists:          proc() -> bool, // a session exists, running or ended, until wait frees it: its Frame may be shown
-	front:           proc() -> (frame: ^Frame_Data, fresh: bool),
-	pop:             proc() -> (message: Message, ok: bool),
+	join:              proc(),
+	wait:              proc(), // join the session thread (stopping it first), then free the session: its Frames go
+	running:           proc() -> bool, // a session's thread runs (until it ended, after a goodbye)
+	exists:            proc() -> bool, // a session exists, running or ended, until wait frees it: its Frame may be shown
+	front:             proc() -> (frame: ^Frame_Data, fresh: bool),
+	pop:               proc() -> (message: Message, ok: bool),
 	// The oldest queued event of the shown timeline (`epoch`: the shown Frame's, Frame_Data.epoch) if its tick is at
 	// most `shown` (the tick of the Frame on screen), taken; newer ones stay queued for the frame that shows their tick.
 	// Events queued on an older timeline (before a replay's seek) are dropped: they were never shown and never will be.
-	next_event:      proc(shown: u32, epoch: u32) -> (event: Event_Message, ok: bool),
+	next_event:        proc(shown: u32, epoch: u32) -> (event: Event_Message, ok: bool),
 	// The single-player pause (UnifiedSession.paused): asks the session thread to pause its host or go on (refused
 	// while it has other players), and whether it is paused now. Nothing, and false, with no session.
-	set_paused:      proc(paused: bool),
-	paused:          proc() -> bool,
+	set_paused:        proc(paused: bool),
+	paused:            proc() -> bool,
 	// When the host was last heard from, on the real clock (netcode.now_us; 0: not yet, or no session):
 	// UnifiedSession.host_silent_ms.
-	heard:           proc() -> i64,
+	heard:             proc() -> i64,
 	// Asks a paused single-player session to step `ticks` exact ticks (the control socket's step): the goal its
 	// `stepped` count reaches when they are done (false: no session).
-	step:            proc(ticks: u32) -> (goal: u32, ok: bool),
+	step:              proc(ticks: u32) -> (goal: u32, ok: bool),
 	// The steps the session thread took so far (of every `step` asked of this session) and the predicted tick it reached.
-	stepped:         proc() -> (taken: u32, tick: u32),
+	stepped:           proc() -> (taken: u32, tick: u32),
 	// The main thread wants a copy of the newest state with every Frame (the dev UI's Inspector, the control socket).
-	set_want_state:  proc(want: bool),
-	events_dropped:  proc() -> int, // events that found their queue full, this session
+	set_want_state:    proc(want: bool),
+	events_dropped:    proc() -> int, // events that found their queue full, this session
 	// The session thread's frame hook since the last call (events tracked, fill_frame, the Frame published), reset.
-	take_fill_stats: proc() -> Fill_Stats,
+	take_fill_stats:   proc() -> Fill_Stats,
 	// How late the session thread woke from its sleeps since the last call, reset (wake.odin).
-	take_wake_stats: proc() -> Wake_Summary,
-	state:           proc() -> (state: any, tick: u32), // the newest predicted state and its tick (while want_state)
+	take_wake_stats:   proc() -> Wake_Summary,
+	state:             proc() -> (state: any, tick: u32), // the newest predicted state and its tick (while want_state)
 	// What the shown tick changed against the tick before (sim.state_changes; the Inspector's op log): its lines (at
 	// most `limit`, temp-allocated), how many there are, and the two ticks (0: nothing published yet).
-	changes:         proc(limit: int) -> (lines: []string, total: int, tick, before: u32),
-	inputs:          proc() -> any, // an Inputs_View of the newest frame, for the Input panel (while want_state)
+	changes:           proc(limit: int) -> (lines: []string, total: int, tick, before: u32),
+	inputs:            proc() -> any, // an Inputs_View of the newest frame, for the Input panel (while want_state)
 	// The oldest command a verified tick carried that the dev UI hasn't logged yet, taken (dev UI builds).
-	next_confirmed:  proc() -> (note: Command_Note, ok: bool),
+	next_confirmed:    proc() -> (note: Command_Note, ok: bool),
 	// The session's recording so far, appended to `snapshot` and `log` (dev UI builds; false: none yet).
-	recording:       proc(snapshot, log: ^[dynamic]u8) -> (info: Recording_Info, ok: bool),
-	event_key:       proc(event: ^sim.Raw_Event, subject: Subject) -> (kind: int, key: u64, route: Event_Route), // Glue.event_key (nil: by subject; kind -1: not a View variant)
-	result:          proc() -> string, // the finished session's result JSON (after a Result message)
-	send:            proc(command: sim.Raw_Command, local: int) -> bool, // queue local player `local`'s command (false: full)
+	recording:         proc(snapshot, log: ^[dynamic]u8) -> (info: Recording_Info, ok: bool),
+	event_key:         proc(event: ^sim.Raw_Event, subject: Subject) -> (kind: int, key: u64, route: Event_Route), // Glue.event_key (nil: by subject; kind -1: not a View variant)
+	result:            proc() -> string, // the finished session's result JSON (after a Result message)
+	send:              proc(command: sim.Raw_Command, local: int) -> bool, // queue local player `local`'s command (false: full)
 	// Ask the session to add local player `local` (1 ..< LOCAL_MAX) with this name and Profile's bytes, or to remove it.
 	// `explicit`: `profile` is the script's own (add_local_player's argument), else Unified.profile's
-	local_player:    proc(local: int, add: bool, name: string, profile: []u8, explicit := false) -> bool,
+	local_player:      proc(local: int, add: bool, name: string, profile: []u8, explicit := false) -> bool,
 	// Ask a running single-player session to open to friends (Host_Online, Host_Direct on `port`) or to close (Single).
-	open:            proc(mode: Mode, port: int) -> bool,
-	replay_control:  proc(control: Replay_Control) -> bool, // queue a control for a running replay (false: full)
-	replay_clock:    proc(target: u32), // the frame clock's tick: step the replay up to it (Replay_Clip.fps)
+	open:              proc(mode: Mode, port: int) -> bool,
+	replay_control:    proc(control: Replay_Control) -> bool, // queue a control for a running replay (false: full)
+	replay_clock:      proc(target: u32), // the frame clock's tick: step the replay up to it (Replay_Clip.fps)
 	// The State's `level` field (a sim.Active_Level): its byte offset (-1: none), and each level's scene (the res:// path
 	// its .level file names, "": none), in Game.levels' order.
-	level_offset:    int,
-	level_scenes:    []string,
-	// The session's sampler of the verified timeline (nil: none; Remote.Verified, or a dev UI build): verified_players.odin.
-	sampler:         proc() -> ^Verified_Sampler,
+	level_offset:      int,
+	level_scenes:      []string,
+	// The session's sampler of the verified timeline (nil: none; a kind's Timeline, or a dev UI build): verified_players.odin.
+	sampler:           proc() -> ^Verified_Sampler,
 }
 
 api: Api
@@ -419,14 +422,10 @@ install :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: any = ni
 	for file, i in game.levels do api.level_scenes[i] = strings.clone(level.scene_of(file.bytes))
 	api.view_policy = make([]Kind_Policy, len(view_names))
 	api.multi_policy = make([]Kind_Policy, len(multi_names))
-	for &policy in api.view_policy do policy = kind_policy({}, false)
-	for entry in glue.view_policy {
-		api.view_policy[view_kind_index(View, entry.kind)] = kind_policy(entry.policy, false)
-		api.appear_verified ||= entry.policy.appear == .Verified
-		api.remote_verified ||= entry.policy.remote == .Verified
-	}
-	for policy, kind in glue.multi_policy do api.multi_policy[int(kind)] = kind_policy(policy, true)
-	for policy in glue.multi_policy do api.appear_verified ||= policy.appear == .Verified
+	view_policy_set(nil)
+	for policy, kind in glue.multi_policy do api.multi_policy[int(kind)] = multi_kind_policy(policy)
+	for policy in glue.multi_policy do api.multi_appear ||= policy.appear == .Verified
+	api.appear_verified = api.multi_appear
 	for variant in sim.union_variants(glue.data) do append_elem(&kept_data, data_layout(variant))
 	api.data = kept_data[:]
 	api.data_padding = make([][]sim.Byte_Run, len(api.data))
@@ -501,6 +500,7 @@ install :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: any = ni
 		if (request.mode == .Host_Online || request.mode == .Join_Online) && lobby == nil {
 			return false, "online play is not available in this build"
 		}
+		view_policy_set(request.view_markers)
 		driver := new(This_Driver)
 		driver.alloc = context.allocator
 		driver.game = game
@@ -534,19 +534,19 @@ install :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: any = ni
 			driver.verified_out.verified_fill = true
 		}
 		// the dev UI can force it on for every kind; a replay has none: every tick it shows is final
-		if (api.remote_verified || DEVUI) && request.mode != .Replay {
-			kinds := make([dynamic]u8, context.temp_allocator)
+		if (api.verified_timeline || DEVUI) && request.mode != .Replay {
+			kinds, all := make([dynamic]u8, context.temp_allocator), make([dynamic]u8, context.temp_allocator)
 			// the largest data of its kinds; of every kind for the dev UI's switch (widened when it is first on)
 			data_stride, forced_stride := 0, 0
 			for policy, kind in api.view_policy {
 				size := api.view_types[kind].size
-				if policy.remote == .Verified {
-					append(&kinds, u8(kind))
+				if policy.timeline != .Predicted {
+					append(policy.timeline == .Verified ? &all : &kinds, u8(kind))
 					data_stride = max(data_stride, size)
 				}
 				if DEVUI do forced_stride = max(forced_stride, size)
 			}
-			driver.sampler = verified_sampler_new(kinds[:], data_stride, forced_stride)
+			driver.sampler = verified_sampler_new(kinds[:], data_stride, forced_stride, all[:])
 		}
 		input_sample_reset()
 		triple_init(&driver.states)
@@ -875,47 +875,52 @@ fill_inputs_view :: proc(
 @(private)
 Kind_Policy :: struct {
 	appear:    Appear,
-	pose:      Posed_By,
 	smoothing: Smoothing, // smoothing_of(policy.smoothing)
 	tracks:    bool, // scene views always; a MultiMesh kind when its policy sets a smoothing
-	remote:    Remote, // scene views only
-	ages:      bit_set[0 ..< 4;u8], // MultiMesh kinds only: View_Policy.ages
+	timeline:  Timeline, // scene views only
+	ages:      bit_set[0 ..< 4;u8], // MultiMesh kinds only: Multi_Policy.ages
 }
 
 @(private)
-kind_policy :: proc(policy: View_Policy, multi: bool) -> Kind_Policy {
+multi_kind_policy :: proc(policy: Multi_Policy) -> Kind_Policy {
 	return {
 		appear    = policy.appear,
-		pose      = policy.pose,
 		smoothing = smoothing_of(policy.smoothing),
-		tracks    = !multi || policy.smoothing != {},
-		remote    = policy.remote,
-		ages      = multi ? policy.ages : {},
+		tracks    = policy.smoothing != {},
+		ages      = policy.ages,
 	}
 }
 
-// What install refuses in a kind's policy (`kind`: its MultiView member's name, or its View type).
+// Main thread, when a session starts (and at install: nil, every kind's default): each scene view kind's policy
+// from its marker's settings (`markers`, by kind; a kind past its end: the defaults), and whether some kind appears
+// on verified or plays on the verified timeline.
 @(private)
-policy_problems :: proc(policy: View_Policy, kind: string, multi: bool, problems: ^[dynamic]string) {
+view_policy_set :: proc(markers: []View_Marker) {
+	api.appear_verified, api.verified_timeline = api.multi_appear, false
+	for &policy, kind in api.view_policy {
+		marker := kind < len(markers) ? markers[kind] : View_Marker{}
+		policy = {
+			appear    = marker.appear,
+			smoothing = smoothing_of(marker.smoothing),
+			tracks    = true,
+			timeline  = marker.timeline,
+		}
+		api.appear_verified ||= marker.appear == .Verified
+		api.verified_timeline ||= marker.timeline != .Predicted
+	}
+}
+
+// What install refuses in a MultiMesh kind's policy (`kind`: its MultiView member's name).
+@(private)
+policy_problems :: proc(policy: Multi_Policy, kind: string, problems: ^[dynamic]string) {
 	finite :: proc(value: f32) -> bool {return value == value && value > -1e30 && value < 1e30}
 	smoothing := policy.smoothing
-	field := multi ? fmt.tprintf("Glue.multi_policy[.%s]", kind) : fmt.tprintf("Glue.view_policy's %s", kind)
-	if multi && policy.pose == .Script {
-		append(problems, fmt.aprintf("%s: pose = .Script is for scene views (an instance has no script)", field))
-	}
-	if multi && policy.remote != .Predicted {
-		append(problems, fmt.aprintf("%s: remote = .Verified is for scene views (an instance shows no player)", field))
-	}
-	if !multi && policy.ages != {} {
-		append(problems, fmt.aprintf("%s: ages are MultiMesh custom data channels (a scene view ages its own)", field))
-	}
-	distances_ok := finite(smoothing.teleport_dist) && smoothing.teleport_dist >= 0
-	distances_ok &&= finite(smoothing.ramp_dist) && smoothing.ramp_dist >= 0
-	if !finite(smoothing.tau_s) || !finite(smoothing.ramp_tau_s) || !distances_ok {
-		append(problems, fmt.aprintf("%s: the smoothing's fields must be finite, its distances not negative", field))
-	}
-	if smoothing.ramp_dist > 0 && !(smoothing.ramp_tau_s > 0) {
-		append(problems, fmt.aprintf("%s: a smoothing with ramp_dist needs ramp_tau_s > 0", field))
+	field := fmt.tprintf("Glue.multi_policy[.%s]", kind)
+	if !finite(smoothing.tau_s) || !finite(smoothing.teleport_dist) || smoothing.teleport_dist < 0 {
+		append(
+			problems,
+			fmt.aprintf("%s: the smoothing's fields must be finite, its teleport_dist not negative", field),
+		)
 	}
 }
 
@@ -923,8 +928,7 @@ policy_problems :: proc(policy: View_Policy, kind: string, multi: bool, problems
 // fill_frame, no sample_input for a game with an Input (or one for a game without), a bad view_scale, a MultiView enum
 // that doesn't count up from 0, sim.game_violation, netcode.game_violation, a Glue.data, constants, input values or
 // View kind type that isn't a struct, isn't plain (pointers, platform-sized integers, f64) or holds one of Godot's
-// own types, a View kind larger than VIEW_DATA_MAX, a view policy it refuses (or one naming a type that is no View
-// kind, or a kind twice). A game's own test calls it (the template's `the_extension_installs`), so `uni test` reports these in a
+// own types, a View kind larger than VIEW_DATA_MAX, a MultiMesh policy it refuses. A game's own test calls it (the template's `the_extension_installs`), so `uni test` reports these in a
 // second, without Godot. The list and its strings live as long as the process.
 install_problems :: proc {
 	install_problems_with_constants,
@@ -1038,19 +1042,7 @@ problems_of :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: type
 			multi_enum   = MultiView,
 			level_enum   = level_enum,
 		}, &problems)
-	for entry, i in glue.view_policy {
-		if view_kind_index(View, entry.kind) < 0 {
-			append(
-				&problems,
-				fmt.aprintf("Glue.view_policy names %v, which is not a variant of %v", entry.kind, typeid_of(View)),
-			)
-		}
-		for earlier in glue.view_policy[:i] {
-			if earlier.kind == entry.kind do append(&problems, fmt.aprintf("Glue.view_policy names %v twice", entry.kind))
-		}
-		policy_problems(entry.policy, fmt.tprint(entry.kind), false, &problems)
-	}
-	for policy, kind in glue.multi_policy do policy_problems(policy, fmt.tprint(kind), true, &problems)
+	for policy, kind in glue.multi_policy do policy_problems(policy, fmt.tprint(kind), &problems)
 	return problems[:]
 }
 

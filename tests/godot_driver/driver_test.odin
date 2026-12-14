@@ -91,9 +91,13 @@ GLUE := godot.Glue(toy.Game, View, MultiView) {
 		sync.atomic_add(&seen.extracted, 1)
 	},
 	view_scale = 10, // event positions stay in sim units across the hand-off: the main thread maps them
-	// the driver also fills verified ticks (fill_verified) and samples them (verified_players.odin)
-	view_policy = {{View_Dot, {appear = .Verified, remote = .Verified}}},
 }
+
+// The dot's marker settings, as a session reads them from its scene (every start passes them): it appears on verified
+// and plays remote players on the verified timeline, so the driver also fills verified ticks (fill_verified) and
+// samples them (verified_players.odin).
+@(private = "file")
+MARKERS := []godot.View_Marker{{appear = .Verified, timeline = .Verified_Remote}}
 
 @(private = "file")
 FAILING := netcode.Lobby {
@@ -218,7 +222,7 @@ replay_wait :: proc(ms: int, done: proc(frame: ^godot.Frame_Data) -> bool) -> (f
 // their ticks; the timeline's epoch moves with a jump; the session ends with a replay result.
 @(private = "file")
 replay_plays :: proc(t: ^testing.T) {
-	ok, err := godot.api.start({mode = .Replay, arg = REPLAY_DIR, name = "viewer"})
+	ok, err := godot.api.start({view_markers = MARKERS, mode = .Replay, arg = REPLAY_DIR, name = "viewer"})
 	if !testing.expectf(t, ok, "replay start: %s", err) do return
 	defer if godot.api.running() { 	// a failed check below leaves no session for the next one to trip over
 		godot.api.stop()
@@ -272,14 +276,20 @@ driver_sessions :: proc(t: ^testing.T) {
 		sync.atomic_store(&seen.dx, 1)
 		godot.api.sample_input()
 		ok, err := godot.api.start({
-			mode     = .Single,
-			seed     = 7,
-			ticks    = 24,
-			name     = "solo",
-			scripted = false,
+			view_markers = MARKERS,
+			mode         = .Single,
+			seed         = 7,
+			ticks        = 24,
+			name         = "solo",
+			scripted     = false,
 		})
 		testing.expect(t, ok, err)
-		testing.expect(t, godot.api.sampler() != nil, "a .Verified kind: the session samples the verified timeline")
+		testing.expect(t, godot.api.sampler() != nil, "a kind on the verified timeline: the session samples it")
+		testing.expect(
+			t,
+			godot.api.appear_verified && godot.api.verified_timeline,
+			"the start's marker settings are the kinds' policy",
+		)
 		godot.api.sample_input() // the main thread's sample (the session took none yet: a start clears it)
 		for amount in ([]i32{3, -1, 8}) {
 			command := sim.command_make(toy.Command, toy.Command_Bump{amount})
@@ -373,9 +383,15 @@ driver_sessions :: proc(t: ^testing.T) {
 		}
 		setup: [sim.SETUP_MAX]u8
 		copy(setup[:], sim.bytes_of(&bonus))
-		ok, err := godot.api.start(
-			{mode = .Single, seed = 7, ticks = 20, name = "solo", setup = setup, has_setup = true},
-		)
+		ok, err := godot.api.start({
+			view_markers = MARKERS,
+			mode         = .Single,
+			seed         = 7,
+			ticks        = 20,
+			name         = "solo",
+			setup        = setup,
+			has_setup    = true,
+		})
 		testing.expect(t, ok, err)
 		start := time.tick_now()
 		for sync.atomic_load(&seen.hold) != 2 && time.duration_seconds(time.tick_since(start)) < WAIT_S {
@@ -413,7 +429,9 @@ driver_sessions :: proc(t: ^testing.T) {
 	// Unified.profile's.
 	{
 		sync.atomic_store(&seen.color, 0)
-		ok, err := godot.api.start({mode = .Single, seed = 7, ticks = 8, name = "solo", scripted = true})
+		ok, err := godot.api.start(
+			{view_markers = MARKERS, mode = .Single, seed = 7, ticks = 8, name = "solo", scripted = true},
+		)
 		testing.expect(t, ok, err)
 		messages := make([dynamic]godot.Message, context.temp_allocator)
 		testing.expect(t, drain(&messages, WAIT_MS, is_result), "the scripted session ends with a result")
@@ -426,7 +444,9 @@ driver_sessions :: proc(t: ^testing.T) {
 	// refused, Slot_Taken: tests/netcode, a_refused_local_player_taken_back_keeps_the_connection.)
 	{
 		sync.atomic_store(&seen.second_color, 0)
-		ok, err := godot.api.start({mode = .Single, seed = 7, ticks = 48, name = "solo", scripted = true})
+		ok, err := godot.api.start(
+			{view_markers = MARKERS, mode = .Single, seed = 7, ticks = 48, name = "solo", scripted = true},
+		)
 		testing.expect(t, ok, err)
 		for frame, _ := godot.api.front(); frame == nil || frame.tick < 4; frame, _ = godot.api.front() {
 			time.sleep(time.Millisecond)
@@ -441,7 +461,7 @@ driver_sessions :: proc(t: ^testing.T) {
 
 	// Online without a lobby service: refused before a thread starts.
 	{
-		ok, err := godot.api.start({mode = .Host_Online})
+		ok, err := godot.api.start({view_markers = MARKERS, mode = .Host_Online})
 		testing.expect(t, !ok && err != "", "online needs a lobby")
 	}
 
@@ -449,7 +469,7 @@ driver_sessions :: proc(t: ^testing.T) {
 	{
 		godot.lobby = &FAILING
 		defer godot.lobby = nil
-		ok, _ := godot.api.start({mode = .Host_Online})
+		ok, _ := godot.api.start({view_markers = MARKERS, mode = .Host_Online})
 		testing.expect(t, ok)
 		for godot.api.running() do time.sleep(time.Millisecond)
 		messages := make([dynamic]godot.Message, context.temp_allocator)
@@ -473,7 +493,7 @@ driver_sessions :: proc(t: ^testing.T) {
 		seen.closes, seen.pumps = 0, 0
 		godot.lobby = &OPENING
 		defer godot.lobby = nil
-		ok, _ := godot.api.start({mode = .Host_Online, seed = 3})
+		ok, _ := godot.api.start({view_markers = MARKERS, mode = .Host_Online, seed = 3})
 		testing.expect(t, ok)
 		messages := make([dynamic]godot.Message, context.temp_allocator)
 		got_code := drain(&messages, WAIT_MS, proc(message: godot.Message) -> bool {
@@ -506,7 +526,7 @@ driver_sessions :: proc(t: ^testing.T) {
 	// Hosting direct on loopback only (a tool run): the join code is the address a friend types, 127.0.0.1 and the
 	// bound port.
 	{
-		ok, err := godot.api.start({mode = .Host_Direct, seed = 3, port = 0, local = true})
+		ok, err := godot.api.start({view_markers = MARKERS, mode = .Host_Direct, seed = 3, port = 0, local = true})
 		testing.expect(t, ok, err)
 		messages := make([dynamic]godot.Message, context.temp_allocator)
 		testing.expect(t, drain(&messages, WAIT_MS, proc(message: godot.Message) -> bool {
@@ -543,22 +563,14 @@ driver_sessions :: proc(t: ^testing.T) {
 		godot.install(&toy.GAME, missing)
 		testing.expect(t, !godot.api.installed)
 		testing.expectf(t, len(godot.api.problems) == 1, "no sample_input: %v", godot.api.problems)
-		// a view policy install refuses: a script-posed MultiMesh kind on the verified timeline, a ramp without its time
-		// constant, age channels on a scene view kind (they are MultiMesh custom data)
+		// a MultiMesh policy install refuses: a negative distance
 		policies := GLUE
 		policies.multi_policy = {
-			.Spark = {pose = .Script, remote = .Verified},
+			.Spark = {smoothing = {teleport_dist = -1}},
 		}
-		policies.view_policy = {{View_Dot, {smoothing = {ramp_dist = 2}, ages = {0}}}}
 		godot.install(&toy.GAME, policies)
 		testing.expect(t, !godot.api.installed)
-		testing.expectf(t, len(godot.api.problems) == 4, "the four policy problems: %v", godot.api.problems)
-		// a policy for a type that is no View kind, and one kind twice
-		kinds := GLUE
-		kinds.view_policy = {{Stats, {}}, {View_Dot, {}}, {View_Dot, {}}}
-		godot.install(&toy.GAME, kinds)
-		testing.expect(t, !godot.api.installed)
-		testing.expectf(t, len(godot.api.problems) == 2, "not a kind, a kind twice: %v", godot.api.problems)
+		testing.expectf(t, len(godot.api.problems) == 1, "the policy problem: %v", godot.api.problems)
 	}
 
 	// A game without an Input (sim.No_Input): its Glue has no sample_input, the main thread's sample does nothing,
@@ -567,8 +579,10 @@ driver_sessions :: proc(t: ^testing.T) {
 		godot.install(&toy.STILL, STILL_GLUE)
 		testing.expectf(t, godot.api.installed, "a Glue without sample_input installs: %v", godot.api.problems)
 		sync.atomic_store(&seen.bumps, 0)
+		// no marker settings: every kind's defaults
 		ok, err := godot.api.start({mode = .Single, seed = 7, ticks = 24, name = "solo"})
 		testing.expect(t, ok, err)
+		testing.expect(t, !godot.api.appear_verified && !godot.api.verified_timeline, "no settings: the defaults")
 		godot.api.sample_input()
 		for amount in ([]i32{3, -1}) {
 			testing.expect(t, godot.api.send(sim.command_make(toy.Command, toy.Command_Bump{amount}), 0))
@@ -598,7 +612,7 @@ driver_sessions :: proc(t: ^testing.T) {
 		testing.expectf(t, godot.api.installed, "an empty View union installs: %v", godot.api.problems)
 		testing.expect_value(t, len(godot.api.view_names), 0)
 		filled := sync.atomic_load(&seen.extracted)
-		ok, err := godot.api.start({mode = .Single, seed = 7, ticks = 24, name = "solo"})
+		ok, err := godot.api.start({view_markers = MARKERS, mode = .Single, seed = 7, ticks = 24, name = "solo"})
 		testing.expect(t, ok, err)
 		godot.api.sample_input()
 		messages := make([dynamic]godot.Message, context.temp_allocator)
@@ -703,7 +717,9 @@ watchdog_freezes :: proc(t: ^testing.T) {
 	godot.watchdog_fire = proc() {sync.atomic_store(&seen.spin, 2)} 	// let fill_frame go instead of aborting
 	sync.atomic_store(&seen.spin, 0)
 	extracted := sync.atomic_load(&seen.extracted)
-	ok, err := godot.api.start({mode = .Single, seed = 5, name = "frozen", watchdog = true, dumps = dumps})
+	ok, err := godot.api.start(
+		{view_markers = MARKERS, mode = .Single, seed = 5, name = "frozen", watchdog = true, dumps = dumps},
+	)
 	testing.expectf(t, ok, "start: %s", err)
 	for i := 0; i < 2000 && sync.atomic_load(&seen.extracted) < extracted + 40; i += 1 do time.sleep(time.Millisecond)
 	sync.atomic_store(&seen.spin, 1)
@@ -758,7 +774,9 @@ watchdog_freezes :: proc(t: ^testing.T) {
 // replay moves into arrives once in each state, in tick order, on the new timeline only.
 @(private = "file")
 replay_events_after_a_seek :: proc(t: ^testing.T) {
-	ok, err := godot.api.start({mode = .Single, seed = 11, ticks = 96, name = "recorder", scripted = true})
+	ok, err := godot.api.start(
+		{view_markers = MARKERS, mode = .Single, seed = 11, ticks = 96, name = "recorder", scripted = true},
+	)
 	if !testing.expectf(t, ok, "start: %s", err) do return
 	messages := make([dynamic]godot.Message, context.temp_allocator)
 	testing.expect(t, drain(&messages, WAIT_MS, is_result), "the recorded session ends")
@@ -775,7 +793,7 @@ replay_events_after_a_seek :: proc(t: ^testing.T) {
 	_ = os.write_entire_file(dir + "/snapshot.unis", snapshot[:])
 	_ = os.write_entire_file(dir + "/inputs.unil", log_bytes[:])
 
-	ok, err = godot.api.start({mode = .Replay, arg = dir, name = "viewer"})
+	ok, err = godot.api.start({view_markers = MARKERS, mode = .Replay, arg = dir, name = "viewer"})
 	if !testing.expectf(t, ok, "replay start: %s", err) do return
 	defer godot.api.wait()
 	testing.expect(t, godot.api.replay_control({kind = .Speed, speed = 4}))
@@ -878,9 +896,13 @@ replay_cuts_around_an_event :: proc(t: ^testing.T) {
 		delete(args.replay_after)
 		return args.clip
 	}
-	ok, err := godot.api.start(
-		{mode = .Replay, arg = dir, name = "viewer", clip = replay_at(fmt.tprintf("%s#%d", name, n), "3", "5")},
-	)
+	ok, err := godot.api.start({
+		view_markers = MARKERS,
+		mode         = .Replay,
+		arg          = dir,
+		name         = "viewer",
+		clip         = replay_at(fmt.tprintf("%s#%d", name, n), "3", "5"),
+	})
 	if !testing.expectf(t, ok, "replay start: %s", err) do return
 	frame, shown := replay_wait(WAIT_MS, proc(frame: ^godot.Frame_Data) -> bool {return frame.replay.at != 0})
 	if testing.expect(t, shown, "the clip is shown") {
@@ -909,7 +931,7 @@ replay_cuts_around_an_event :: proc(t: ^testing.T) {
 	godot.api.wait()
 	second := replay_at(fmt.tprintf("%s#%d", name, n), "3", "5")
 	second.player = 2
-	ok, err = godot.api.start({mode = .Replay, arg = dir, name = "viewer", clip = second})
+	ok, err = godot.api.start({view_markers = MARKERS, mode = .Replay, arg = dir, name = "viewer", clip = second})
 	if testing.expectf(t, ok, "replay start: %s", err) {
 		frame, shown = replay_wait(WAIT_MS, proc(frame: ^godot.Frame_Data) -> bool {return frame.replay.at != 0})
 		testing.expectf(
@@ -925,7 +947,9 @@ replay_cuts_around_an_event :: proc(t: ^testing.T) {
 	// --replay-player 1 on a recording from tick 0, where nobody holds a slot yet (the first step applies the joins):
 	// it follows the slot's first holder, as following P1 by default does
 	clear(&messages)
-	ok, err = godot.api.start({mode = .Replay, arg = dir, name = "viewer", clip = {player = 1}})
+	ok, err = godot.api.start(
+		{view_markers = MARKERS, mode = .Replay, arg = dir, name = "viewer", clip = {player = 1}},
+	)
 	if testing.expectf(t, ok, "replay start: %s", err) {
 		frame, shown = replay_wait(WAIT_MS, proc(frame: ^godot.Frame_Data) -> bool {return frame.local_player != 0})
 		testing.expectf(
@@ -957,7 +981,9 @@ replay_cuts_around_an_event :: proc(t: ^testing.T) {
 	}
 	for refusal, i in refusals {
 		if i == 2 && left > 0 do continue // the recording has a leave
-		ok, err = godot.api.start({mode = .Replay, arg = dir, name = "viewer", clip = replay_at(refusal.anchor)})
+		ok, err = godot.api.start(
+			{view_markers = MARKERS, mode = .Replay, arg = dir, name = "viewer", clip = replay_at(refusal.anchor)},
+		)
 		if !testing.expectf(t, ok, "replay start: %s", err) do continue
 		clear(&messages)
 		failed := drain(&messages, WAIT_MS, proc(message: godot.Message) -> bool {
@@ -976,7 +1002,7 @@ replay_cuts_around_an_event :: proc(t: ^testing.T) {
 // what is asked (the control socket's step), and goes on when unpaused.
 @(private = "file")
 sessions_start_paused :: proc(t: ^testing.T) {
-	ok, err := godot.api.start({mode = .Single, seed = 7, name = "solo", hold = true})
+	ok, err := godot.api.start({view_markers = MARKERS, mode = .Single, seed = 7, name = "solo", hold = true})
 	if !testing.expectf(t, ok, "start: %s", err) do return
 	time.sleep(60 * time.Millisecond)
 	frame, _ := godot.api.front()
@@ -1013,7 +1039,7 @@ sessions_start_paused :: proc(t: ^testing.T) {
 	godot.api.wait()
 
 	// Start.paused itself (a restart's: the waiting start carries what was set meanwhile)
-	ok, err = godot.api.start({mode = .Single, seed = 7, name = "solo", paused = true})
+	ok, err = godot.api.start({view_markers = MARKERS, mode = .Single, seed = 7, name = "solo", paused = true})
 	if !testing.expectf(t, ok, "start: %s", err) do return
 	waited = time.tick_now()
 	for !godot.api.paused() && time.duration_seconds(time.tick_since(waited)) < WAIT_S do time.sleep(time.Millisecond)
@@ -1031,7 +1057,7 @@ sessions_start_paused :: proc(t: ^testing.T) {
 // (both done, the removal first) never sends what the removed one queued.
 @(private = "file")
 local_commands_stay_their_players :: proc(t: ^testing.T) {
-	ok, err := godot.api.start({mode = .Single, seed = 7, name = "solo"})
+	ok, err := godot.api.start({view_markers = MARKERS, mode = .Single, seed = 7, name = "solo"})
 	if !testing.expectf(t, ok, "start: %s", err) do return
 	defer godot.api.wait()
 	godot.api.sample_input()
@@ -1070,7 +1096,7 @@ local_commands_stay_their_players :: proc(t: ^testing.T) {
 fill_frame_writing_is_reported :: proc(t: ^testing.T) {
 	sync.atomic_store(&seen.scribble, true)
 	defer sync.atomic_store(&seen.scribble, false)
-	ok, err := godot.api.start({mode = .Single, seed = 7, ticks = 40, name = "solo"})
+	ok, err := godot.api.start({view_markers = MARKERS, mode = .Single, seed = 7, ticks = 40, name = "solo"})
 	if !testing.expectf(t, ok, "start: %s", err) do return
 	messages := make([dynamic]godot.Message, context.temp_allocator)
 	testing.expect(t, drain(&messages, WAIT_MS, is_result), "the session ends")

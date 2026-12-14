@@ -9,3 +9,4 @@ script = ExtResource("1")
 
 [node name="UnifiedView" type="UnifiedView" parent="."]
 kind = "plain3d"
+smoothing_s = 0.05

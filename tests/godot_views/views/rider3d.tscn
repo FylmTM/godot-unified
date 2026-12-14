@@ -9,3 +9,4 @@ script = ExtResource("1")
 
 [node name="UnifiedView" type="UnifiedView" parent="."]
 kind = "rider3d"
+timeline = 1

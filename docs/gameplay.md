@@ -40,8 +40,9 @@ each time; the views show the newest guess and are told when it changes.
   its undo on CANCELLED, anything final (a score, an unlock) on CONFIRMED (Events).
 - Whatever teleports pushes a warp epoch with its view (`View_Item.warp`; Filling a frame): a body's is
   `physics.body_warp` (every physics teleport moves it on); a thing that is no one body keeps a `u8` in its state.
-- A kind whose spawns must never show mispredicted is `Appear.Verified`; its smoothing and who poses it are its
-  policy, in its `Glue.view_policy` / `multi_policy` entry (Filling a frame).
+- A kind whose spawns must never show mispredicted appears on verified; one whose motion must never snap back plays
+  on the verified timeline; both, and its smoothing, are its scene's `UnifiedView` settings (a MultiMesh kind's are
+  its `Glue.multi_policy` entry); a root whose script has `_sim_pose` poses itself (View kinds).
 - What a view shows of the rules' next move (the item a grab would take, the next upgrade) calls the proc `tick`
   calls, from `fill_frame`, so the two cannot disagree. A preview that follows the player's own input (a piece under
   the cursor, an aim line) reads `Frame.local_inputs`, the newest sample, not the state's, which trails it by the
@@ -52,7 +53,7 @@ each time; the views show the newest guess and are told when it changes.
   the view poses it at `(UnifiedSession.shown_time - started) / tick_hz` seconds (clamped at 0: the stamp's own tick
   shows up to a tick early), so a rollback or a replay seek shows the frame the state says, smooth between ticks. A
   MultiMesh crowd does the same in its shader: the stamp goes in a custom data channel its kind's policy names in
-  `ages` (`View_Policy.ages`), and the host writes the seconds since it at the shown time.
+  `ages` (`Multi_Policy.ages`), and the host writes the seconds since it at the shown time.
 
 **Re-simulation** (`src/sim/README.md`)
 - `tick` reads the block, the World and the inputs only: no package state, no clock, no files (`src/lint/README.md`,

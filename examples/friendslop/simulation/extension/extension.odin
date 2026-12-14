@@ -26,7 +26,6 @@ GLUE := godot.Glue(g.Game, View, MultiView) {
 	fill_frame   = fill_frame,
 	data         = Data,
 	// an item the local player holds is drawn at their hand, at render rate (marker_view.gd)
-	view_policy  = {{View_Marker, {pose = .Script}}},
 	event_key    = event_key,
 	input_values = Input_Values,
 }

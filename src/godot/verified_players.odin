@@ -1,5 +1,5 @@
-// Other players on the verified timeline (View_Policy.remote = .Verified): a scene view of such a kind that shows a
-// player who isn't local is posed from final ticks only, played back a few ticks behind the newest verified tick
+// Views on the verified timeline (UnifiedView.timeline, Timeline): a scene view of a Verified_Remote kind that shows a
+// player who isn't local, and every view of a Verified kind, is posed from final ticks only, played back a few ticks behind the newest verified tick
 // (VERIFIED_DELAY_TICKS, adapting to the gaps between samples), instead of from the prediction: it never corrects, and
 // it lags by about the round trip plus that delay. Its view data comes from the same samples and its events are
 // delivered when its pose reaches their tick, CONFIRMED only (the timeline is final: nothing is cancelled), so an effect
@@ -12,12 +12,12 @@
 // what the normal fill of that tick showed, kept in a ring by tick and dropped when a rollback re-simulates it. A tick
 // no fill showed has no sample: playback interpolates across it. The main thread keeps each view's samples and a
 // playback clock that runs at the tick rate, nudged toward its target by at most VERIFIED_RATE_MAX, never past the
-// newest verified tick, and reset when it strays VERIFIED_WINDOW_TICKS from the target. With no `.Verified` kind, a
+// newest verified tick, and reset when it strays VERIFIED_WINDOW_TICKS from the target. With every kind's timeline Predicted, a
 // release build has no sampler: a nil check.
 //
 // A sample's view data rides with it, whatever its kind's size: every holder of samples (the fills' ring, the queue to
 // the main thread, each view's history) keeps their data in one flat buffer beside them, a slot per sample. The
-// session's slots are as wide as its largest `.Verified` kind, allocated when it starts; the dev UI's switch, which
+// session's slots are as wide as its largest kind on the verified timeline, allocated when it starts; the dev UI's switch, which
 // forces every kind, widens them to the largest kind once, the first time it is on (the session thread's ring at once,
 // the queue with a second buffer the samples queued from then on use: the main thread may be reading the first). A
 // view's history has slots of its own kind's size, allocated when the view first plays late. Nothing allocates on a
@@ -196,10 +196,15 @@ verified_delay :: proc(gaps: Verified_Gaps) -> f64 {
 	return f64(clamp(gaps.peak, VERIFIED_DELAY_TICKS, VERIFIED_DELAY_MAX))
 }
 
-// Whether views of `kind` play on the verified timeline when they show a remote player: its policy says so, or the dev
-// UI forces it (`forced`).
+// Whether views of `kind` play on the verified timeline when they show a remote player: its timeline says so, or the
+// dev UI forces it (`forced`).
 verified_kind :: proc(kind: u8, forced: bool) -> bool {
-	return forced || (int(kind) < len(api.view_policy) && api.view_policy[kind].remote == .Verified)
+	return forced || (int(kind) < len(api.view_policy) && api.view_policy[kind].timeline != .Predicted)
+}
+
+// Whether every view of `kind` plays on the verified timeline (Timeline.Verified), whatever player it shows.
+verified_kind_all :: proc(kind: u8) -> bool {
+	return int(kind) < len(api.view_policy) && api.view_policy[kind].timeline == .Verified
 }
 
 // ---- the session thread
@@ -217,7 +222,8 @@ verified_generations: u64
 // recent predicted fills by tick, and the samples for the main thread (`queue`: verified_sampler_peek, queue_pop).
 Verified_Sampler :: struct {
 	generation:    u64,
-	kinds:         [256]bool, // the view kinds whose policy is .Verified
+	kinds:         [256]bool, // the view kinds on the verified timeline (Timeline, not .Predicted)
+	all:           [256]bool, // those whose every view is, not only remote players' (Timeline.Verified)
 	any_kind:      bool, // some is
 	forced_stride: int, // the slot width the dev UI's switch needs: the largest kind's data (0: no switch)
 	ring:          [VERIFIED_RING]Verified_Fill,
@@ -247,17 +253,19 @@ Verified_Fill :: struct {
 	data:    []u8, // its samples' view data, a slot each: its part of the sampler's ring_data
 }
 
-// A new sampler for a session whose `.Verified` view kinds are `kinds` (none: only the dev UI's switch turns it on).
-// Its samples carry up to `data_stride` bytes of view data, the largest View_ struct of those kinds, and up to
+// A new sampler for a session whose Verified_Remote view kinds are `kinds` and Verified ones `all` (none: only the dev
+// UI's switch turns it on). Its samples carry up to `data_stride` bytes of view data, the largest View_ struct of
+// those kinds, and up to
 // `forced_stride` once the dev UI's switch forces every kind: the largest of them all (0: a build without the switch).
 // Both are at most VIEW_DATA_MAX. It allocates (VERIFIED_RING × VERIFIED_PER_TICK + VERIFIED_QUEUE) × `data_stride`
 // bytes for their data, and that many at `forced_stride` the first time the switch is on (verified_sampler_live);
 // verified_sampler_free frees it.
-verified_sampler_new :: proc(kinds: []u8, data_stride: int, forced_stride := 0) -> ^Verified_Sampler {
+verified_sampler_new :: proc(kinds: []u8, data_stride: int, forced_stride := 0, all: []u8 = nil) -> ^Verified_Sampler {
 	assert(data_stride >= 0 && data_stride <= VIEW_DATA_MAX && forced_stride <= VIEW_DATA_MAX)
 	sampler := new(Verified_Sampler)
 	sampler.generation = sync.atomic_add(&verified_generations, 1) + 1
 	for kind in kinds do sampler.kinds[kind] = true
+	for kind in all do sampler.all[kind], sampler.kinds[kind] = true, true
 	sampler.any_kind = len(kinds) > 0
 	sampler.forced_stride = forced_stride
 	sampler.queue_stride = data_stride
@@ -325,13 +333,14 @@ verified_sampler_live :: proc(sampler: ^Verified_Sampler) -> bool {
 	return on
 }
 
-// The views of a fill of `tick` that may play on the verified timeline: every player view of a `.Verified` kind (a
-// local player's too: a view whose player changes needs its samples), every player view when forced.
+// The views of a fill of `tick` that may play on the verified timeline: every player view of a Verified_Remote kind (a
+// local player's too: a view whose player changes needs its samples), every view of a Verified kind, every player
+// view when forced.
 @(private)
 verified_collect :: proc(sampler: ^Verified_Sampler, out: ^Frame_Data, tick: u32, fill: ^Verified_Fill) {
 	fill.tick, fill.valid, fill.count = tick, true, 0
 	for &item in out.views[:out.n_views] {
-		if item.player == 0 || !(sampler.forced || sampler.kinds[item.kind]) do continue
+		if !sampler.all[item.kind] && (item.player == 0 || !(sampler.forced || sampler.kinds[item.kind])) do continue
 		if fill.count == VERIFIED_PER_TICK {
 			sync.atomic_store(&sampler.overflow, true)
 			break
@@ -452,7 +461,7 @@ verified_players_want :: proc(on: bool) {
 @(private)
 verified_players_sync :: proc(frame: ^Frame_Data, fresh: bool, dt_s: f32) {
 	sampler := api.installed && api.sampler != nil ? api.sampler() : nil
-	VP.wanted = (VP.forced || api.remote_verified) && sampler != nil
+	VP.wanted = (VP.forced || api.verified_timeline) && sampler != nil
 	generation := sampler != nil ? sampler.generation : 0
 	if !VP.wanted || generation != VP.generation {
 		verified_players_forget()
@@ -465,7 +474,7 @@ verified_players_sync :: proc(frame: ^Frame_Data, fresh: bool, dt_s: f32) {
 		report_once(
 			"verified-overflow",
 			fmt.tprintf(
-				"unified: more than %d views of .Verified kinds in one tick: the rest stay on the prediction",
+				"unified: more than %d views on the verified timeline in one tick: the rest stay on the prediction",
 				VERIFIED_PER_TICK,
 			),
 		)
@@ -540,9 +549,11 @@ verified_shown_tick :: proc(id: View_Id) -> f64 {
 // drops views past VERIFIED_PER_TICK, one with no samples stays on the prediction.
 @(private)
 verified_players_applies :: proc(scene_view: ^Scene_View) -> bool {
-	if !VP.wanted || scene_view.player == 0 || scene_view.mode == .Other do return false
-	if !verified_kind(scene_view.kind, VP.forced) do return false
-	for local in VP.locals do if local == scene_view.player do return false
+	if !VP.wanted || scene_view.mode == .Other do return false
+	if !verified_kind_all(scene_view.kind) {
+		if scene_view.player == 0 || !verified_kind(scene_view.kind, VP.forced) do return false
+		for local in VP.locals do if local == scene_view.player do return false
+	}
 	return !VP.overflowed || View_Id{scene_view.kind, scene_view.key} in VP.histories
 }
 

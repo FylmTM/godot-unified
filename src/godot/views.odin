@@ -92,7 +92,7 @@ VIEW_CALLBACK_NAMES := [View_Callback]string {
 // The names the host passes every frame or event, interned once at registration (gd.sn looks a name up by its text).
 NAMES: struct {
 	view_event: ^gd.StringName, // a scene view's _sim_event
-	sim_pose:   ^gd.StringName, // a script-posed view's _sim_pose (Posed_By.Script)
+	sim_pose:   ^gd.StringName, // a script-posed view's _sim_pose (pose_view)
 	sim_event:  ^gd.StringName, // UnifiedSession.sim_event (the signal)
 	data:       ^gd.StringName, // a scene view's `data` property
 	callbacks:  [View_Callback]^gd.StringName,
@@ -192,13 +192,17 @@ Sync_Stats :: struct {
 // ---- the marker classes
 
 Unified_View_Node :: struct {
-	using hdr:   gd.Instance_Header,
-	kind:        string,
-	key:         i64,
-	player:      i64,
-	linger_s:    f64,
-	pool:        bool, // the kind's views are kept for reuse instead of freed (pool_put)
-	parent_path: string, // where the kind's views spawn, from view_root ("": view_root itself)
+	using hdr:     gd.Instance_Header,
+	kind:          string,
+	key:           i64,
+	player:        i64,
+	linger_s:      f64,
+	pool:          bool, // the kind's views are kept for reuse instead of freed (pool_put)
+	parent_path:   string, // where the kind's views spawn, from view_root ("": view_root itself)
+	appear:        Appear, // the kind's View_Marker, read when a session starts (views_read_markers)
+	timeline:      Timeline,
+	smoothing_s:   f64, // Smoothing.tau_s (0: snaps)
+	teleport_dist: f64, // Smoothing.teleport_dist (0: every move snaps)
 }
 
 Unified_Multi_View_Node :: struct {
@@ -228,8 +232,12 @@ register_classes :: proc() {
 		parent = "Node",
 		size = size_of(Unified_View_Node),
 		doc_brief = "Marks a scene as the view of one kind of the game's scene views.",
-		doc = "A direct child of the scene's root. uni indexes the scenes by it (built into the game's extension); the host sets [member key] and keeps [member player] current. The root may be a Node3D (position and quaternion), a Node2D (position and rotation) or anything else (data only), posed before any other node's [code]_process[/code]; a kind the game's view policy script-poses is not posed: the host calls its script's [code]_sim_pose(position: Vector3, rotation: Quaternion)[/code] (2D: [code](position: Vector2, rotation: float)[/code]) with that pose whenever it changes. Its script declares [code]var data: ViewCard[/code] when its kind carries data (the kind's class: the host sets a new object before [code]_ready[/code] and whenever the data changes, so a setter sees the old value and the new one), and may define [code]_sim_event(event: UnifiedEvent, state: UnifiedSession.EventState)[/code] and the lifecycle callbacks [code]_sim_despawned()[/code] (its key is gone: it lingers [member linger_s], no longer posed, then is freed), [code]_sim_revived()[/code] (a rollback brought it back while it lingered), [code]_sim_cancelled()[/code] (a rollback removed it before its spawn tick was verified: freed at once) and, for a kind whose marker sets [member pool], [code]_sim_reused()[/code] (taken from the pool for a new item, instead of [code]_ready[/code]).",
-		init = proc(instance: rawptr) {(^Unified_View_Node)(instance).linger_s = LINGER_S},
+		doc = "A direct child of the scene's root. uni indexes the scenes by it (built into the game's extension); the host sets [member key] and keeps [member player] current. The root may be a Node3D (position and quaternion), a Node2D (position and rotation) or anything else (data only), posed before any other node's [code]_process[/code]; a root whose script defines [code]_sim_pose(position: Vector3, rotation: Quaternion)[/code] (2D: [code](position: Vector2, rotation: float)[/code]) is not posed: the host calls it with that pose, in view units, whenever it changes, and the script may draw the root elsewhere (what the local player holds, at render rate from the camera). The kind's [member appear], [member timeline], [member smoothing_s] and [member teleport_dist] are read from its scene when a session starts. Its script declares [code]var data: ViewCard[/code] when its kind carries data (the kind's class: the host sets a new object before [code]_ready[/code] and whenever the data changes, so a setter sees the old value and the new one), and may define [code]_sim_event(event: UnifiedEvent, state: UnifiedSession.EventState)[/code] and the lifecycle callbacks [code]_sim_despawned()[/code] (its key is gone: it lingers [member linger_s], no longer posed, then is freed), [code]_sim_revived()[/code] (a rollback brought it back while it lingered), [code]_sim_cancelled()[/code] (a rollback removed it before its spawn tick was verified: freed at once) and, for a kind whose marker sets [member pool], [code]_sim_reused()[/code] (taken from the pool for a new item, instead of [code]_ready[/code]).",
+		init = proc(instance: rawptr) {
+			node := (^Unified_View_Node)(instance)
+			node.linger_s = LINGER_S
+			node.smoothing_s, node.teleport_dist = f64(SMOOTHING_DEFAULT.tau_s), f64(SMOOTHING_DEFAULT.teleport_dist)
+		},
 		fini = proc(instance: rawptr) {
 			delete((^Unified_View_Node)(instance).kind)
 			delete((^Unified_View_Node)(instance).parent_path)
@@ -286,6 +294,40 @@ register_classes :: proc() {
 			node.parent_path = strings.clone(path)
 		},
 		doc = "Where this kind's views spawn: a node path from the session's view_root (a hand's container: [code]\"Hand\"[/code]); empty, or a path to no node (an error, once), view_root itself. The views are added at the end of its children: their order is the game's (a card's script moves itself, [method Node.move_child], when its data changes). A posed kind under another parent is posed in that parent's space.",
+	)
+	gd.bind_property(
+		class,
+		"appear",
+		proc(node: ^Unified_View_Node) -> i64 {return i64(node.appear)},
+		proc(node: ^Unified_View_Node, appear: i64) {node.appear = appear == 1 ? .Verified : .Predicted},
+		hint = .ENUM,
+		hint_string = "Predicted,Verified",
+		doc = "When this kind's views first show. Predicted (the default): at once, and [code]_sim_cancelled[/code] if a rollback removes one before its spawn tick is verified. Verified: once a verified tick has its key, so a mispredicted spawn never shows (an enemy that pops in, a pickup); from then on it is posed from the prediction. Its appear effect goes in [code]_ready[/code]. Costs one more fill of the views per step that re-simulated verified ticks, only while some kind asks for it.",
+	)
+	gd.bind_property(
+		class,
+		"timeline",
+		proc(node: ^Unified_View_Node) -> i64 {return i64(node.timeline)},
+		proc(node: ^Unified_View_Node, timeline: i64) {
+			node.timeline = timeline >= 0 && timeline <= i64(max(Timeline)) ? Timeline(timeline) : .Predicted
+		},
+		hint = .ENUM,
+		hint_string = "Predicted,Verified Remote,Verified",
+		doc = "Which ticks this kind's views are posed from. Predicted (the default): the prediction, at once, corrected (smoothed) when a rollback says otherwise. Verified Remote: a view that shows a player who isn't local plays final ticks only, a few ticks behind the newest verified tick, and never snaps back (a shooter's teammates); the local players' views and views of things that show no player stay on the prediction. Verified: every view of the kind plays final ticks, the local players' too (a ball whose mispredicted bounce must never show). Its view data and events come on the same clock. A data-only root (no pose) and every view in a replay follow the prediction. Costs about one more fill of the views per final tick while some kind asks for it.",
+	)
+	gd.bind_property(
+		class,
+		"smoothing_s",
+		proc(node: ^Unified_View_Node) -> f64 {return node.smoothing_s},
+		proc(node: ^Unified_View_Node, smoothing_s: f64) {node.smoothing_s = max(smoothing_s, 0)},
+		doc = "How a rollback correction fades, in seconds: after this long it has shrunk to 37%, after three times as long to 5%. 0: corrections snap.",
+	)
+	gd.bind_property(
+		class,
+		"teleport_dist",
+		proc(node: ^Unified_View_Node) -> f64 {return node.teleport_dist},
+		proc(node: ^Unified_View_Node, teleport_dist: f64) {node.teleport_dist = max(teleport_dist, 0)},
+		doc = "A correction or a tick-to-tick move longer than this, in sim units, snaps instead of gliding: the fallback for a teleport the sim marks with no warp. 0: every move snaps.",
 	)
 	unified_multi_view_class = {
 		name = "UnifiedMultiView",
@@ -474,15 +516,6 @@ instance_view :: proc(root: gd.Node, item: ^View_Out, frame: ^Frame_Data) -> ^Sc
 		for name, callback in NAMES.callbacks do hooks.callbacks[callback] = gd.has_script_method(node, name)
 		hooks.has_data = item.data_type != nil && declares_property(node, "data")
 		V.hooks[item.kind] = hooks
-		if kind_of(item.kind).pose == .Script && !hooks.has_sim_pose && scene_view.mode != .Other {
-			report_once(
-				fmt.tprintf("sim_pose:%s", kind),
-				fmt.tprintf(
-					"unified: view kind %q is script-posed (Glue.view_policy: pose) but its root's script has no _sim_pose(position, rotation): the host poses it",
-					kind,
-				),
-			)
-		}
 		if item.data_type != nil && !hooks.has_data {
 			report_once(
 				fmt.tprintf("data:%s", kind),
@@ -605,14 +638,40 @@ set_visible :: proc(node: gd.Node, visible: bool) {
 	}
 }
 
+// Main thread, when a session starts: each scene view kind's marker settings (Start.view_markers), its scene
+// instanced once to read them (its scene loaded now rather than at its first spawn) and freed; the defaults for a kind
+// whose scene doesn't load (reported now) or has no marker (reported at its first spawn). Temp-allocated.
+views_read_markers :: proc() -> []View_Marker {
+	markers := make([]View_Marker, len(api.view_names), context.temp_allocator)
+	for &marker, kind in markers {
+		packed_scene, ok := scene_for(u8(kind))
+		if !ok do continue
+		node := gd.PackedScene_instantiate(packed_scene, .GEN_EDIT_STATE_DISABLED)
+		if node.ptr == nil do continue
+		if found := find_marker(node); found.ptr != nil {
+			view := (^Unified_View_Node)(gd.instance_of(found, &unified_view_class))
+			marker = {
+				appear = view.appear,
+				timeline = view.timeline,
+				smoothing = {
+					tau_s         = view.smoothing_s > 0 ? f32(view.smoothing_s) : -1,
+					teleport_dist = view.teleport_dist > 0 ? f32(view.teleport_dist) : 1e-6,
+				},
+			}
+		}
+		gdi.object_destroy(node.ptr)
+	}
+	return markers
+}
+
 // A scene view kind's policy (the default for a kind out of range).
 kind_of :: proc(kind: u8) -> Kind_Policy {
 	return int(kind) < len(api.view_policy) ? api.view_policy[kind] : {smoothing = SMOOTHING_DEFAULT, tracks = true}
 }
 
-// Poses the root (set_pose), or hands the pose to its script's _sim_pose when its kind is script-posed.
+// Poses the root (set_pose), or hands the pose to its script's _sim_pose when it defines one.
 pose_view :: proc(scene_view: ^Scene_View, pose: Pose) {
-	if !scene_view.has_sim_pose || kind_of(scene_view.kind).pose != .Script {
+	if !scene_view.has_sim_pose {
 		set_pose(scene_view, pose)
 		return
 	}
@@ -950,8 +1009,8 @@ scene_sync :: proc(root: gd.Node, frame: ^Frame_Data, fresh: bool, alpha: f32, d
 		smoothing := kind_of(scene_view.kind).smoothing
 		decay := &decays[scene_view.kind]
 		if decay^ < 0 do decay^ = track_decay(dt, smoothing)
-		pose := track_sample_decayed(&scene_view.track, frame.tick, alpha, decay^, dt, smoothing) // sim units
-		// Remote.Verified: the late pose and data (a snap from the prediction, no glide); hidden until its first sample
+		pose := track_sample_decayed(&scene_view.track, frame.tick, alpha, decay^, smoothing) // sim units
+		// on the verified timeline: the late pose and data (a snap from the prediction, no glide); hidden until its first sample
 		late, applies, sample, sample_data := verified_players_pose(scene_view)
 		hold_back(scene_view, applies && sample == nil)
 		if applies && sample == nil do continue
@@ -1229,7 +1288,7 @@ multi_mesh :: proc(multi: ^Multi_View) -> bool {
 // its kind (usually one).
 multi_sync :: proc(frame: ^Frame_Data, fresh: bool, alpha: f32, dt: f32) {
 	if fresh do V.fresh_count += 1
-	// the clock View_Policy.ages channels age by: the game time the views are posed at
+	// the clock Multi_Policy.ages channels age by: the game time the views are posed at
 	shown_time := active != nil ? active.shown_time : f64(frame.time)
 	tick_hz := f64(max(frame.tick_hz, 1))
 	counts: [256]int
@@ -1452,6 +1511,6 @@ multi_smooth :: proc(
 		track_push_prev(&entry.track, tick, {prev.pos, prev.rot}, item.has_prev, smoothing)
 		track_push(&entry.track, tick, {item.pos, item.rot}, smoothing)
 	}
-	pose := track_sample_decayed(&entry.track, tick, alpha, multi.decay, dt, smoothing)
+	pose := track_sample_decayed(&entry.track, tick, alpha, multi.decay, smoothing)
 	return pose.pos, pose.rot
 }

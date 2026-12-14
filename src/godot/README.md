@@ -113,15 +113,23 @@ data are: the type is the kind. `push_view` takes the data and so names the kind
 lacks does not compile; nothing pairs a kind with its data at run time. A game whose screen is drawn from session data
 alone has no kinds (`View :: union {}`): no scene needs a marker, and a push does not compile. The kind's name is its type's without `View_`,
 lowercased (`card`: its scenes' marker, the view index, `EnumView.CARD`). A MultiMesh kind carries no data, so the
-MultiMesh kinds stay an enum. How a kind is shown is its **policy** (`Glue.view_policy`, by its type, only for a kind
-that isn't the default; `multi_policy`): Odin literals, not properties spread over the kinds' scenes: a kind's
-smoothing (a bullet, a heavy crate and a remote player want different ones) and, for a scene view, who poses its root.
-How it looks stays in its scene: the marker's linger time, the node its views spawn under and whether they are pooled.
-A script-posed kind's root is left alone and its script gets the pose the host would have set (`Posed_By.Script`), so
-it can draw what the local player holds at render rate from the camera. A MultiMesh kind keeps a track per instance
-only when its policy sets a smoothing: thousands of instances cost nothing per instance by default.
+MultiMesh kinds stay an enum.
 
-**Appear on verified** (`Appear.Verified`): a kind whose views must never show a mispredicted spawn. The session
+**A scene view kind's policy is its scene's**: the `UnifiedView` marker holds all of how the kind is shown, beside
+how it looks: when its views appear, which timeline poses them, how a correction fades (a bullet, a heavy crate and a
+remote player want different ones), its linger time, the node its views spawn under and whether they are pooled. One
+home, set in the Inspector by whoever builds the view. The session reads the kinds' markers when it starts, on the
+main thread, before the session thread fills anything (`View_Marker`, `Start.view_markers`): the timeline and appear
+settings decide what the session thread fills and samples, so they can't change mid-session, and an editor change
+needs a new session, not a build. Reading them instances each kind's scene once and frees it, so the view scenes load
+when the session starts instead of at each kind's first spawn. A root whose script defines `_sim_pose` is posed by
+it: the host leaves the root alone and hands it the pose it would have set, so it can draw what the local player
+holds at render rate from the camera. A MultiMesh kind's policy stays in Odin (`Glue.multi_policy`): its marker sits in
+any scene (a level, the play scene), and several instances may show one kind, so no scene is its one home. A
+MultiMesh kind keeps a track per instance only when its policy sets a smoothing: thousands of instances cost nothing
+per instance by default.
+
+**Appear on verified** (`UnifiedView.appear`, `Appear.Verified`): a kind whose views must never show a mispredicted spawn. The session
 thread knows since which tick each key is in the current timeline: the first fill that showed it, reset when a
 rollback re-simulates that tick, and confirmed by a fill of the newest verified tick (netcode's `verified_state`)
 that has it. Without that verified fill a key would never appear under steady mispredictions, since every predicted
@@ -129,16 +137,19 @@ fill gets re-simulated before it is verified; it costs one more `fill_frame` per
 only while some kind asks for it, in which every push of another kind (and every `push_data`) returns at once. The main thread creates the view once the newest verified tick reaches that tick;
 such a view is never cancelled.
 
-**Remote players on the verified timeline** (`Remote.Verified`, `verified_players.odin`): a kind whose views of other
-players must never snap back, at the price of showing them late. Only that: a view of such a kind that shows a player
-who isn't local plays final ticks; the local players' views, data-only views, the things a remote player carries and
-MultiMesh instances stay on the prediction (a game wanting a carried thing late too gives it a kind of its own that
-shows the player). Such a view's data and events follow its pose: each final tick's sample carries the view's data
+**The verified timeline** (`UnifiedView.timeline`, `Timeline`, `verified_players.odin`): a kind whose views must never
+snap back, at the price of showing them late. `Verified_Remote` is for other players: a view of such a kind that shows
+a player who isn't local plays final ticks; the local players' views, the things a remote player carries and views
+that show no player stay on the prediction (a game wanting a carried thing late too gives it a kind of its own that
+shows the player). `Verified` plays every view of the kind on final ticks, the local players' too: for a thing whose
+wrong guess must never show, a ball a remote player hits. Data-only views and MultiMesh instances always follow the
+prediction. Such a view's data and events follow its pose: each final tick's sample carries the view's data
 whole, in slots as wide as the largest kind that can be sampled, allocated when the session starts (the dev UI's switch,
 which forces every kind, widens them once when first on), never on a step otherwise; install refuses a kind past
 `godot.VIEW_DATA_MAX`, which bounds that memory; an event reaches it when playback reaches the event's tick, CONFIRMED
 only, never ahead of the body it belongs to, while the session's `sim_event` signal still has it on the prediction. A
-view whose player becomes local, or stops being, snaps between the timelines. Predicted is the default: a remote player
+`Verified_Remote` view whose player becomes local, or stops being, snaps between the timelines. Predicted is the
+default: a remote player
 in a co-op game is usually predicted well enough, and late is worse than corrected where players interact closely.
 
 **What a player sees is the game's choice, not a secret** (`src/sim/README.md`, Hidden information): every client
@@ -429,7 +440,7 @@ that every view kind has a scene and every indexed kind is one of them.
   note carries what `uni headless <game> -- replay` replays and checks, naming the first tick it computes
   differently.
 - **Every kind's remote players on the verified timeline** (dev UI builds; off unless switched on in the Conditions
-  panel or by `--verified-players`): `Remote.Verified` forced on for every kind, to compare with the prediction.
+  panel or by `--verified-players`): `Verified_Remote` forced on for every kind, to compare with the prediction.
 - **Debug draws and zones** (dev UI builds; `src/sim/README.md`, Debug draws and zones). The session's sim gets a
   Dev timed on the netcode's clock. The groups shown (the dev UI's draw toggles, `UnifiedSession.debug_draw`,
   `--draw`) go to the session thread as one mask, applied to the sim before each step, so only shown groups are kept;
@@ -490,7 +501,7 @@ are kept whole and marked, where the bake goes); `UnifiedCrowdBake` merges the c
 lighter surface that keeps its skin, and bakes every frame of each clip as the bones' skinning matrices into an Image
 whose header row is the clip table (`UnifiedCrowdClips`, a runtime file). The game's spatial shader includes
 `crowd_skin.gdshaderinc` and skins with the clip and seconds it picks (from its instance's custom data, with
-`View_Policy.ages` turning stamps into seconds), so its material needs the one texture, and the look stays the game's:
+`Multi_Policy.ages` turning stamps into seconds), so its material needs the one texture, and the look stays the game's:
 a marked part's UV2.x says which masked material drew it. `UnifiedCrowdCheck` holds the committed bake fresh and true:
 a hash of its inputs (the character's scenes, meshes and animations, the recipe, Godot's version and the bake's own
 version, never its code: a comment there stales nothing) says when it is stale, a bake now compared with it catches what

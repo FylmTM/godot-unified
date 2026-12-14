@@ -160,10 +160,8 @@ when DEVUI {
 	// Godot routes the dev UI's events itself, and a press on the dev UI releases the actions it triggered; only
 	// the polled game input needs telling that a dev text field has the keyboard.
 	dev_wants_keyboard :: proc() -> bool {return devui.wants_keyboard()}
-	dev_visible :: proc() -> bool {return devui.visible}
 	// The session thread copies the newest state and inputs only while a panel shows them.
 	dev_wants_state :: proc() -> bool {return devui.wants_state()}
-	dev_set_visible :: proc(visible: bool) {devui.visible = visible}
 
 	// The dev UI's draw-group toggles, as a mask by group index (debug_draw.odin).
 	dev_draw_toggles :: proc(names: []string) -> u64 {return devui.draw_groups(names)}
@@ -686,9 +684,7 @@ when DEVUI {
 	dev_init :: proc(visible: bool, lag: Netsim_Settings, verified_players: bool) {}
 	dev_shutdown :: proc() {}
 	dev_wants_keyboard :: proc() -> bool {return false}
-	dev_visible :: proc() -> bool {return false}
 	dev_wants_state :: proc() -> bool {return false}
-	dev_set_visible :: proc(visible: bool) {}
 	dev_session_started :: proc() {}
 	dev_event :: proc(tick: u32, id: u64, action: Event_Action, layout: ^Event_Layout, data: []u8) {}
 	dev_note :: proc(tick: u32, text: string) {}
