@@ -9,6 +9,7 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
     private readonly byte[] _row;
     private int _ticks;
     private bool _finished;
+    internal Action? Detach { get; set; }
 
     public Recording(Stream stream, Protocol<TInput> protocol) {
         _protocol = protocol;
@@ -25,7 +26,11 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
             throw new InvalidOperationException("Record each verified tick once, starting at tick one.");
         }
         _protocol.EncodeRow(_row, frame, inputs);
-        _stream.Write(_row);
+        WriteRow(_row);
+    }
+
+    internal void WriteRow(ReadOnlySpan<byte> row) {
+        _stream.Write(row);
         _ticks++;
     }
 
@@ -34,6 +39,8 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
             return;
         }
         _finished = true;
+        Detach?.Invoke();
+        Detach = null;
         Span<byte> end = stackalloc byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(end, ~_ticks);
         _stream.Write(end);

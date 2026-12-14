@@ -44,6 +44,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     private readonly byte[][] _rows;
     private readonly ulong _initial;
     private readonly InputJournal _journal;
+    private Recording<TInput>? _recording;
     private int _nextPlayer;
     private bool _disposed;
 
@@ -57,8 +58,14 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     /// <summary>A new player can take a free seat. Existing players can always present their own ticket.</summary>
     public bool CanJoin => Open && CanRecover && Array.Exists(_seats, static seat => seat.Ticket == Guid.Empty);
     public bool CanWatch => Open && CanRecover && Spectators < _options.SpectatorLimit;
-    public bool IsConnected(PlayerRef player) =>
-        player != default && Array.Exists(_seats, seat => seat.Member == player && seat.Peer != null);
+    public bool IsConnected(PlayerRef player) {
+        foreach (var seat in _seats) {
+            if (seat.Member == player && seat.Peer != null) {
+                return true;
+            }
+        }
+        return false;
+    }
     private bool CanRecover => _session.Verified.ImageStorage != null || _journal.Count == Tick;
 
     public LocalServer(Session<TInput, TEvent> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
@@ -93,10 +100,26 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         session.Finalized += Remember;
     }
 
+    /// <summary>Stream the same verified rows sent to clients. Dispose the recording to finish. Leaves the stream open.</summary>
+    public IDisposable Record(Stream output) {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_recording != null || _journal.Count != Tick) {
+            throw new InvalidOperationException("Recording requires a complete history and no other active recording.");
+        }
+        var record = new Recording<TInput>(output, _protocol);
+        for (int tick = 1; tick <= Tick; tick++) {
+            record.WriteRow(_journal.At(tick));
+        }
+        record.Detach = () => _recording = null;
+        _recording = record;
+        return record;
+    }
+
     private void Remember(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) {
         var row = _rows[frame.Tick % _rows.Length];
         _protocol.EncodeRow(row, frame, inputs);
         _journal.Append(row);
+        _recording?.WriteRow(row);
     }
 
     /// <summary>Retire a member permanently. The next occupant receives a fresh identity on the next step.</summary>
@@ -462,5 +485,6 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             peer.Dispose();
         }
         _datagrams?.Dispose();
+        _recording?.Dispose();
     }
 }

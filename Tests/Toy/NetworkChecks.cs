@@ -127,7 +127,7 @@ internal static partial class NetworkChecks {
         using var stranger = Start();
         using var replacement = new LocalClient<Tap, int>(stranger, Rules);
         replacement.Connect(server.Port);
-        Until(() => server.Rejected > 0, server.Pump);
+        Throws<RoomRejectedException>(() => Until(() => replacement.Connected, () => { server.Pump(); replacement.Pump(); }));
         Check(server.Connected == 1);
         b.Connect(server.Port);
         void Drive() {
@@ -138,11 +138,20 @@ internal static partial class NetworkChecks {
         }
         Until(() => left.Verified.Tick == 8 && right.Verified.Tick == 8, Drive);
         Check(b.Player == Second && cancelled > 0);
+        using var recording = new MemoryStream();
+        using var writer = server.Record(recording);
+        Throws<InvalidOperationException>(() => server.Record(Stream.Null));
         for (int i = 9; i <= 80; i++) {
             Check(a.Advance(new Tap((byte)(i % 3))));
             Check(b.Advance(new Tap((byte)(i % 4))));
             Until(() => left.Verified.Tick == i && right.Verified.Tick == i, Drive);
         }
+        writer.Dispose();
+        recording.Position = 0;
+        using var reviewed = Start();
+        var replay = new Playback<Tap>(recording, Rules);
+        while (replay.Step(reviewed)) { }
+        Check(Digest(reviewed.Verified) == Digest(referee.Verified));
         Check(awards.Count == 80 && awards.SequenceEqual(confirmations));
         Check(Digest(left.Verified) == Digest(right.Verified) && Digest(left.Verified) == Digest(referee.Verified));
     }
@@ -162,7 +171,7 @@ internal static partial class NetworkChecks {
         using var game = Start();
         using var mismatched = new LocalClient<Tap, int>(game, new(42, 64, 2, _ => 99));
         mismatched.Connect(server.Port);
-        Until(() => server.Rejected == 2, server.Pump);
+        Throws<RoomRejectedException>(() => Until(() => mismatched.Connected, () => { server.Pump(); mismatched.Pump(); }));
         Check(server.Connected == 0);
     }
 

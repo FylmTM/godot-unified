@@ -20,6 +20,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private int _sent;
     private bool _disposed;
     private long _attempt;
+    private long _started;
     private string _host = "";
     private int _port;
     private bool _recovering;
@@ -31,12 +32,13 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private byte[]? _image;
     private Session<TInput, TEvent>? _joining;
 
-    internal const int BufferLimit = 16;
-    /// <summary>Last accepted local input. May run ahead of prediction on a slow connection.</summary>
-    public int InputTick { get; private set; }
     private int _lastProgress;
     private int _holdUntil;
     private int _nextFeedback;
+    internal const int BufferLimit = 16;
+
+    /// <summary>Last accepted local input. May run ahead of prediction on a slow connection.</summary>
+    public int InputTick { get; private set; }
     public bool CanAdvance => Connected && !_watch && _session.Verified.Tick >= _holdUntil &&
         InputTick - _session.Verified.Tick < _local.Length && InputTick - _lastProgress < _session.PredictionWindow;
     public Guid Ticket { get; }
@@ -81,6 +83,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         }
         // Different tries from this machine can arrive in reverse order.
         _attempt = Math.Max(System.Diagnostics.Stopwatch.GetTimestamp(), _attempt + 1);
+        _started = Environment.TickCount64;
         _host = host;
         _port = port;
         _watch = watch;
@@ -88,7 +91,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             ? new Socket(SocketType.Stream, ProtocolType.Tcp)
             : new Socket(SocketType.Dgram, ProtocolType.Udp);
         try {
-            if (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address)) {
+            if (_transport == RoomTransport.Datagram && IPAddress.TryParse(host, out var address)) {
                 _connecting.Connect(address, port);
                 Hello();
             } else {
@@ -135,6 +138,10 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     public void Pump() {
         ObjectDisposedException.ThrowIf(_disposed, this);
         try {
+            const int handshakeTimeoutMs = 15000;
+            if (!Connected && (_link != null || _connect != null) && Environment.TickCount64 - (_link?.LastReceive ?? _started) > handshakeTimeoutMs) {
+                throw new SocketException((int)SocketError.TimedOut);
+            }
             if (_connect != null) {
                 if (!_connect.IsCompleted) {
                     return;
