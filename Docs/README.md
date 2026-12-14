@@ -26,6 +26,7 @@ round per tick.
 |---|---|---|
 | [Minimal](../Examples/Minimal) | Race to five shards with six ticks of delay | [Update](../Examples/Minimal/Simulation/Game.cs) and [PilotView](../Examples/Minimal/View/PilotView.cs) |
 | [Beacon](../Examples/Beacon) | Defend a crystal solo. Press F2 to host, join or watch a room | [Rules and combat](../Examples/Beacon/Simulation/Battle.cs) and [launch modes](../Examples/Beacon/View/Launch.cs) |
+| [Drift](../Examples/Drift) | Enter for solo or Tab for two local drivers. Host two racers and join with a third | [Race](../Examples/Drift/Simulation/Race.cs) and [input routing](../Examples/Drift/View/Main.cs) |
 | [Deckbuilder](../Examples/Deckbuilder) | Click two cards, resolve with Enter, save with F5 and restore with F9 | [Commands and previews](../Examples/Deckbuilder/Simulation/Encounter.cs) |
 | [Horde](../Examples/Horde) | Use Tab to switch between swarm and maze pursuit | [Crowd movement](../Examples/Horde/Simulation) |
 | [Playground](../Examples/Playground) | Select stacks, gates or the obstacle course with 1, 2 or 3 | [Physics setup](Physics.md) and [character movement](../Examples/Playground/Simulation/Course.cs) |
@@ -47,6 +48,10 @@ round per tick.
 
 In PowerShell 7.2+, `./Tests/Check.ps1` runs the core and Beacon in
 separate processes with managed CPU intrinsics enabled and disabled.
+The replay workflow runs the same checks with physics on Windows, Linux
+and macOS. Each compares against the same expected digests in
+[Check.ps1](../Tests/Check.ps1). When a rule changes, review the first
+diverging tick before replacing a reference value.
 For the complete local suite supply the path to the Godot .NET console
 executable and install the [native prerequisites](Physics.md).
 
@@ -54,7 +59,7 @@ executable and install the [native prerequisites](Physics.md).
 ./Tests/Check.ps1 -Godot $godot -Physics
 ```
 
-This adds all five headless games, separate TCP and UDP rooms with a
+This adds all six headless games, separate TCP and UDP rooms with a
 disconnect and replay, and solver checks. Add `-Bench` for short
 measurements. Test exports separately on each target. See the
 [export checks](Authoring.md#export-checks).
