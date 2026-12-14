@@ -17,7 +17,7 @@ plain_violation :: proc(type: ^runtime.Type_Info, path: string = "") -> string {
 }
 
 // plain_violation that allows implicit padding: the rule for a value whose padding is zeroed wherever its bytes are
-// compared (zero_padding): an event, and the host's view and session data.
+// compared (padding_runs, zero_runs): an event, and the host's view and session data.
 padded_violation :: proc(type: ^runtime.Type_Info, path: string = "") -> string {
 	return plain_check(type, path, bools = true, floats = true, padding = true)
 }
@@ -49,11 +49,6 @@ padding_runs :: proc(type: ^runtime.Type_Info, allocator := context.allocator) -
 // Zeroes the bytes of `runs` (padding_runs) in a value's bytes.
 zero_runs :: proc(runs: []Byte_Run, bytes: []u8) {
 	for run in runs do for &byte in bytes[run.offset:][:run.size] do byte = 0
-}
-
-// Zeroes the implicit padding of a value of `type` (padding_runs, then zero_runs, without keeping the runs).
-zero_padding :: proc(type: ^runtime.Type_Info, bytes: []u8) {
-	zero_runs(padding_runs(type, context.temp_allocator), bytes)
 }
 
 // Marks the bytes of a value of `type` that its leaf fields cover.

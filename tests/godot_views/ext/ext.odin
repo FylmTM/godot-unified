@@ -205,7 +205,8 @@ BLINK_PERIOD :: 64
 // The remote3d walk (remote_walk, remote_x): along x at REMOTE_SPEED a tick, REMOTE_JUMP further from the middle of
 // each REMOTE_PERIOD ticks, back to 0 at its start; each jump a warp. A player no session has (never local) shows it,
 // the local player too, a predicted3d view of the remote player, a thing (key REMOTE_THING) that shows the remote
-// player for the first half of each period and the local one the second, and a ball3d thing that shows no player. The remote player gets an Event_Spawned at
+// player for the first half of each period and the local one the second, and two ball3d things: one that shows no
+// player, one that shows the local player. The remote player gets an Event_Spawned at
 // its walk's position every REMOTE_EVENT_EVERY ticks (drawn_tick). A second remote player (REMOTE_BLINK) walks its own
 // lane for ticks REMOTE_BLINK_FROM ..< REMOTE_BLINK_TO of every REMOTE_BLINK_PERIOD only, a new view each time.
 REMOTE_SPEED :: 0.01
@@ -225,6 +226,7 @@ REMOTE_BLINK_FROM :: 60
 REMOTE_BLINK_TO :: 100
 REMOTE_BLINK_PERIOD :: 128
 REMOTE_THING :: 9
+REMOTE_HELD_BALL :: 10 // the ball3d the local player holds (remote_walk)
 
 GLUE := godot.Glue(toy.Game, View, MultiView) {
 	sample_input = sample_input,
@@ -565,6 +567,8 @@ remote_walk :: proc(f: ^Frame) {
 	ball := item
 	ball.player = {}
 	godot.push_view(f, sim.entity(REMOTE_THING), ball, View_Ball3D{})
+	ball.player = f.local_players[0] // a ball the local player holds: late too
+	godot.push_view(f, sim.entity(REMOTE_HELD_BALL), ball, View_Ball3D{})
 	if phase := f.tick % REMOTE_BLINK_PERIOD; phase >= REMOTE_BLINK_FROM && phase < REMOTE_BLINK_TO {
 		blink := godot.View_Item {
 			pos = {REMOTE_SPEED * f32(phase - REMOTE_BLINK_FROM), 0, 5},

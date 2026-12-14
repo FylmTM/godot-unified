@@ -355,7 +355,9 @@ Synctest_Result :: struct {
 	// order) the re-simulated block differs in from the forward run's, "path forward vs re-simulated"
 	// ("heroes[2].warp 0 vs 1", then how many more fields differ); when the block agreed, the Extra's report (physics:
 	// "the State agrees; the Extra: body 7 (crates[3].body, tag 0x2a): position.y 1.25 vs 1.2500001", sim.Extra.diff),
-	// else that the tick's events differed; or that the tick could not be restored.
+	// else that the tick's events differed; or that the tick could not be restored. The Extra's report compares with
+	// the tick's ring slot: the forward run's save, or an earlier re-simulation's that matched it by checksum (off
+	// sim.DEEP_CHECKSUM_EVERY's ticks physics hashes its awake bodies only, so a sleeping body may differ there).
 	first_diff:     string,
 	check:          string, // the first problem sim.block_violation or sim.check_extra found after a restore ("": none; temp-allocated)
 	check_tick:     u32, // the tick it was restored to

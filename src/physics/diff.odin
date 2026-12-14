@@ -3,6 +3,7 @@
 // body, by the block's ref to it, by field and by both values.
 package physics
 
+import "base:runtime"
 import "core:fmt"
 
 import box3d "box3d:bindings"
@@ -78,6 +79,9 @@ slot_diff :: proc(world: ^World, state: rawptr, slot: int) -> string {
 	}
 	for index in 0 ..< dmath.min(len(saved_entries), len(world.bodies)) {
 		before, after := saved_entries[index], world.bodies[index]
+		alive := .Alive in before.flags && .Alive in after.flags
+		same_sample := !alive || runtime.memory_compare(&saved[index], &live[index], size_of(Body_Sample)) == 0
+		if before == after && same_sample do continue // named only when something differs: a scan of the State's refs
 		name := slot_body_name(world, state, index, after if .Alive in after.flags else before)
 		if before.flags != after.flags {
 			note(&text, &count, "%s: flags %v vs %v", name, before.flags, after.flags)
@@ -88,11 +92,19 @@ slot_diff :: proc(world: ^World, state: rawptr, slot: int) -> string {
 			note(&text, &count, "%s: generation %d vs %d", name, before.generation, after.generation)
 		}
 		if .Alive not_in before.flags || .Alive not_in after.flags do continue
-		a, b := saved[index], live[index]
-		if a.awake != b.awake do note(&text, &count, "%s: awake %v vs %v", name, a.awake, b.awake)
-		if a.type != b.type do note(&text, &count, "%s: type %v vs %v", name, a.type, b.type)
-		if a.shapes != b.shapes do note(&text, &count, "%s: %d vs %d shapes", name, a.shapes, b.shapes)
-		if a.joints != b.joints do note(&text, &count, "%s: %d vs %d joints", name, a.joints, b.joints)
+		saved_body, live_body := saved[index], live[index]
+		if saved_body.awake != live_body.awake {
+			note(&text, &count, "%s: awake %v vs %v", name, saved_body.awake, live_body.awake)
+		}
+		if saved_body.type != live_body.type {
+			note(&text, &count, "%s: type %v vs %v", name, saved_body.type, live_body.type)
+		}
+		if saved_body.shapes != live_body.shapes {
+			note(&text, &count, "%s: %d vs %d shapes", name, saved_body.shapes, live_body.shapes)
+		}
+		if saved_body.joints != live_body.joints {
+			note(&text, &count, "%s: %d vs %d joints", name, saved_body.joints, live_body.joints)
+		}
 		vectors := [4]struct {
 			field:  string,
 			a, b:   [4]f32,
@@ -100,16 +112,21 @@ slot_diff :: proc(world: ^World, state: rawptr, slot: int) -> string {
 		} {
 			{
 				"position",
-				{a.position.x, a.position.y, a.position.z, 0},
-				{b.position.x, b.position.y, b.position.z, 0},
+				{saved_body.position.x, saved_body.position.y, saved_body.position.z, 0},
+				{live_body.position.x, live_body.position.y, live_body.position.z, 0},
 				3,
 			},
-			{"rotation", a.rotation, b.rotation, 4},
-			{"linear_velocity", {a.linear.x, a.linear.y, a.linear.z, 0}, {b.linear.x, b.linear.y, b.linear.z, 0}, 3},
+			{"rotation", saved_body.rotation, live_body.rotation, 4},
+			{
+				"linear_velocity",
+				{saved_body.linear.x, saved_body.linear.y, saved_body.linear.z, 0},
+				{live_body.linear.x, live_body.linear.y, live_body.linear.z, 0},
+				3,
+			},
 			{
 				"angular_velocity",
-				{a.angular.x, a.angular.y, a.angular.z, 0},
-				{b.angular.x, b.angular.y, b.angular.z, 0},
+				{saved_body.angular.x, saved_body.angular.y, saved_body.angular.z, 0},
+				{live_body.angular.x, live_body.angular.y, live_body.angular.z, 0},
 				3,
 			},
 		}

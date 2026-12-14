@@ -506,6 +506,7 @@ install :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: any = ni
 		driver.game = game
 		driver.glue = glue
 		driver.req = request
+		driver.req.view_markers = nil // temp-allocated: applied above (view_policy_set)
 		driver.pause_want = request.paused
 		driver.released = !request.hold
 		driver.resim_low = max(u32)

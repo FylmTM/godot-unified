@@ -309,3 +309,41 @@ verified_queue_fills_and_wraps :: proc(t: ^testing.T) {
 	count, first, last, wrong = queue_drain(sampler)
 	testing.expect(t, count == 30 * QUEUE_VIEWS && first == 500 && last == 529 && wrong == 0 && !sampler.dropped)
 }
+
+// A kind on the Verified timeline alone turns the sampler on: every view of it is sampled, one that shows no player
+// too, and a view of another kind isn't, whoever it shows.
+@(test)
+verified_kind_samples_every_view :: proc(t: ^testing.T) {
+	sampler := godot.verified_sampler_new({}, size_of(Queue_Data), 0, {SAMPLED})
+	defer godot.verified_sampler_free(sampler)
+	out := godot.Frame_Data {
+		views = make([]godot.View_Out, 3),
+		data  = make([]u8, 3 * size_of(Queue_Data)),
+	}
+	defer delete(out.views)
+	defer delete(out.data)
+	for tick in u32(1) ..= 4 {
+		out.n_views, out.n_data = 0, 0
+		for view in ([]godot.View_Out{{key = 1, kind = SAMPLED}, {key = 2, kind = SAMPLED, player = 7}, {key = 3, kind = SAMPLED + 1, player = 8}}) {
+			data := queue_data_of(tick, view.key)
+			out.views[out.n_views] = view
+			out.views[out.n_views].rot = {0, 0, 0, 1}
+			out.views[out.n_views].data_type = Queue_Data
+			out.views[out.n_views].data_offset = u32(out.n_data)
+			out.views[out.n_views].data_size = size_of(Queue_Data)
+			copy(out.data[out.n_data:], data[:])
+			out.n_views += 1
+			out.n_data += size_of(Queue_Data)
+		}
+		godot.verified_sampler_verified(sampler, tick, &out)
+	}
+	count, first, last, wrong := queue_drain(sampler)
+	testing.expectf(
+		t,
+		count == 8 && first == 1 && last == 4 && wrong == 0,
+		"%d samples, ticks %d ..= %d",
+		count,
+		first,
+		last,
+	)
+}

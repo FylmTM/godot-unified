@@ -621,7 +621,7 @@ padding_runs_cover_every_hole :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(sim.padding_runs(type_info_of(toy.State), context.temp_allocator)), 0)
 	value: Holes
 	mem.set(&value, 0xAA, size_of(value))
-	sim.zero_padding(type_info_of(Holes), sim.bytes_of(&value))
+	sim.zero_runs(runs, sim.bytes_of(&value))
 	for run in want do for byte in sim.bytes_of(&value)[run.offset:][:run.size] do testing.expect_value(t, byte, 0)
 	testing.expect_value(t, value.count, 0xAAAAAAAAAAAAAAAA)
 	testing.expect(t, sim.plain_violation(type_info_of(Holes)) != "")

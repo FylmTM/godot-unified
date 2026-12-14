@@ -257,6 +257,19 @@ View_Marker :: struct {
 	smoothing: Smoothing, // UnifiedView.smoothing_s (tau_s; 0 snaps) and teleport_dist
 }
 
+// The View_Marker of a UnifiedView's property values: a smoothing_s of 0 (or less) snaps every correction, a
+// teleport_dist of 0 (or less) every move. Public for tests.
+view_marker_of :: proc(appear: Appear, timeline: Timeline, smoothing_s, teleport_dist: f64) -> View_Marker {
+	return {
+		appear = appear,
+		timeline = timeline,
+		smoothing = {
+			tau_s         = smoothing_s > 0 ? f32(smoothing_s) : -1,
+			teleport_dist = teleport_dist > 0 ? f32(teleport_dist) : 1e-6,
+		},
+	}
+}
+
 // Which ticks a scene view kind's views are posed from (UnifiedView.timeline). Data-only views (a Control: no pose
 // to delay), MultiMesh instances and every view in a replay (all its ticks are final) always follow the prediction.
 Timeline :: enum u8 {

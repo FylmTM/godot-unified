@@ -78,3 +78,22 @@ the_sync_test_names_the_body_that_differs :: proc(t: ^testing.T) {
 	)
 	testing.expectf(t, !strings.contains(report, "crates[0]"), "the first crate agrees: %s", report)
 }
+
+// The diff hook puts the live world back as it found it: the sync-test with it and without it (an Extra with no
+// diff, which reports only that the Extra differs) finds the same mismatches and ends on the same checksum.
+@(test)
+the_diff_leaves_the_world_as_found :: proc(t: ^testing.T) {
+	without := NUDGE
+	without.extra = proc(nudge_world: ^Nudge_World) -> sim.Extra {
+		extra := physics.extra(nudge_world.phys, Nudge_State)
+		extra.diff = nil
+		return extra
+	}
+	with_diff := headless.run_synctest(&NUDGE, 16, 8, 1, 1)
+	plain := headless.run_synctest(&without, 16, 8, 1, 1)
+	testing.expect_value(t, plain.first_diff, "the State agrees: the Extra differs")
+	testing.expect(t, with_diff.first_diff != plain.first_diff, "the hook reports more")
+	testing.expect_value(t, with_diff.mismatches, plain.mismatches)
+	testing.expect_value(t, with_diff.resimulated, plain.resimulated)
+	testing.expect_value(t, with_diff.final_checksum, plain.final_checksum)
+}

@@ -120,8 +120,8 @@ how it looks: when its views appear, which timeline poses them, how a correction
 remote player want different ones), its linger time, the node its views spawn under and whether they are pooled. One
 home, set in the Inspector by whoever builds the view. The session reads the kinds' markers when it starts, on the
 main thread, before the session thread fills anything (`View_Marker`, `Start.view_markers`): the timeline and appear
-settings decide what the session thread fills and samples, so they can't change mid-session, and an editor change
-needs a new session, not a build. Reading them instances each kind's scene once and frees it, so the view scenes load
+settings decide what the session thread fills and samples, so they can't change mid-session; they are read once per
+kind in a run, like the scene itself, so an editor change needs a new run, not a build. Reading them instances each kind's scene once and frees it, so the view scenes load
 when the session starts instead of at each kind's first spawn. A root whose script defines `_sim_pose` is posed by
 it: the host leaves the root alone and hands it the pose it would have set, so it can draw what the local player
 holds at render rate from the camera. A MultiMesh kind's policy stays in Odin (`Glue.multi_policy`): its marker sits in
@@ -129,13 +129,14 @@ any scene (a level, the play scene), and several instances may show one kind, so
 MultiMesh kind keeps a track per instance only when its policy sets a smoothing: thousands of instances cost nothing
 per instance by default.
 
-**Appear on verified** (`UnifiedView.appear`, `Appear.Verified`): a kind whose views must never show a mispredicted spawn. The session
-thread knows since which tick each key is in the current timeline: the first fill that showed it, reset when a
-rollback re-simulates that tick, and confirmed by a fill of the newest verified tick (netcode's `verified_state`)
-that has it. Without that verified fill a key would never appear under steady mispredictions, since every predicted
-fill gets re-simulated before it is verified; it costs one more `fill_frame` per step that re-stepped verified ticks,
-only while some kind asks for it, in which every push of another kind (and every `push_data`) returns at once. The main thread creates the view once the newest verified tick reaches that tick;
-such a view is never cancelled.
+**Appear on verified** (`UnifiedView.appear`, `Appear.Verified`): a kind whose views must never show a mispredicted
+spawn. The session thread knows since which tick each key is in the current timeline: the first fill that showed it,
+reset when a rollback re-simulates that tick, and confirmed by a fill of the newest verified tick (netcode's
+`verified_state`) that has it. Without that verified fill a key would never appear under steady mispredictions, since
+every predicted fill gets re-simulated before it is verified; it costs one more `fill_frame` per step that re-stepped
+verified ticks, only while some kind asks for it, in which every push of another kind (and every `push_data`) returns
+at once. The main thread creates the view once the newest verified tick reaches that tick; such a view is never
+cancelled.
 
 **The verified timeline** (`UnifiedView.timeline`, `Timeline`, `verified_players.odin`): a kind whose views must never
 snap back, at the price of showing them late. `Verified_Remote` is for other players: a view of such a kind that shows
@@ -143,14 +144,15 @@ a player who isn't local plays final ticks; the local players' views, the things
 that show no player stay on the prediction (a game wanting a carried thing late too gives it a kind of its own that
 shows the player). `Verified` plays every view of the kind on final ticks, the local players' too: for a thing whose
 wrong guess must never show, a ball a remote player hits. Data-only views and MultiMesh instances always follow the
-prediction. Such a view's data and events follow its pose: each final tick's sample carries the view's data
-whole, in slots as wide as the largest kind that can be sampled, allocated when the session starts (the dev UI's switch,
-which forces every kind, widens them once when first on), never on a step otherwise; install refuses a kind past
+prediction. Such a view's data and events follow its pose: each final tick's sample carries the view's data whole, in
+slots as wide as the largest kind that can be sampled, allocated when the session starts (the dev UI's switch, which
+forces every kind, widens them once when first on), never on a step otherwise; install refuses a kind past
 `godot.VIEW_DATA_MAX`, which bounds that memory; an event reaches it when playback reaches the event's tick, CONFIRMED
 only, never ahead of the body it belongs to, while the session's `sim_event` signal still has it on the prediction. A
 `Verified_Remote` view whose player becomes local, or stops being, snaps between the timelines. Predicted is the
-default: a remote player
-in a co-op game is usually predicted well enough, and late is worse than corrected where players interact closely.
+default: a remote player in a co-op game is usually predicted well enough, and late is worse than corrected where
+players interact closely. The settings are the kind's, read from its scene: a placed instance's marker set otherwise
+changes nothing.
 
 **What a player sees is the game's choice, not a secret** (`src/sim/README.md`, Hidden information): every client
 holds the whole state, and `fill_frame` decides what is shown. A card in an ally's hand pushed face down

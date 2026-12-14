@@ -26,9 +26,16 @@ Smoothing :: struct {
 
 // The smoothing of a kind that sets none: a correction decays over 0.1 s, a jump of more than 4 sim units snaps.
 SMOOTHING_DEFAULT :: Smoothing {
-	tau_s         = 0.1,
-	teleport_dist = 4,
+	tau_s         = SMOOTHING_TAU_S,
+	teleport_dist = SMOOTHING_TELEPORT_DIST,
 }
+
+// SMOOTHING_DEFAULT's values as untyped constants, so UnifiedView's f64 properties default to exactly what an
+// Inspector field holds (0.1, not f32 0.1 widened).
+@(private)
+SMOOTHING_TAU_S :: 0.1
+@(private)
+SMOOTHING_TELEPORT_DIST :: 4
 
 // A policy's smoothing with its zero fields filled in (tau_s 0: SMOOTHING_DEFAULT's, negative: snaps; teleport_dist
 // 0: SMOOTHING_DEFAULT's), as the track procs take it. Public for tests.

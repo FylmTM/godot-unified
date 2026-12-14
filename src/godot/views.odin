@@ -137,6 +137,7 @@ Multi_Track :: struct {
 V: struct {
 	set:          View_Set(View_Id, ^Scene_View),
 	scenes:       map[u8]gd.Ref(gd.PackedScene),
+	markers:      map[u8]View_Marker, // each kind's marker settings, read from its scene once (views_read_markers)
 	missing:      map[u8]bool, // kinds whose scene failed to load (reported once)
 	index:        map[string]string, // the view index: kind name -> scene path
 	index_read:   bool,
@@ -236,7 +237,7 @@ register_classes :: proc() {
 		init = proc(instance: rawptr) {
 			node := (^Unified_View_Node)(instance)
 			node.linger_s = LINGER_S
-			node.smoothing_s, node.teleport_dist = f64(SMOOTHING_DEFAULT.tau_s), f64(SMOOTHING_DEFAULT.teleport_dist)
+			node.smoothing_s, node.teleport_dist = SMOOTHING_TAU_S, SMOOTHING_TELEPORT_DIST
 		},
 		fini = proc(instance: rawptr) {
 			delete((^Unified_View_Node)(instance).kind)
@@ -315,20 +316,10 @@ register_classes :: proc() {
 		hint_string = "Predicted,Verified Remote,Verified",
 		doc = "Which ticks this kind's views are posed from. Predicted (the default): the prediction, at once, corrected (smoothed) when a rollback says otherwise. Verified Remote: a view that shows a player who isn't local plays final ticks only, a few ticks behind the newest verified tick, and never snaps back (a shooter's teammates); the local players' views and views of things that show no player stay on the prediction. Verified: every view of the kind plays final ticks, the local players' too (a ball whose mispredicted bounce must never show). Its view data and events come on the same clock. A data-only root (no pose) and every view in a replay follow the prediction. Costs about one more fill of the views per final tick while some kind asks for it.",
 	)
-	gd.bind_property(
-		class,
-		"smoothing_s",
-		proc(node: ^Unified_View_Node) -> f64 {return node.smoothing_s},
-		proc(node: ^Unified_View_Node, smoothing_s: f64) {node.smoothing_s = max(smoothing_s, 0)},
-		doc = "How a rollback correction fades, in seconds: after this long it has shrunk to 37%, after three times as long to 5%. 0: corrections snap.",
-	)
-	gd.bind_property(
-		class,
-		"teleport_dist",
-		proc(node: ^Unified_View_Node) -> f64 {return node.teleport_dist},
-		proc(node: ^Unified_View_Node, teleport_dist: f64) {node.teleport_dist = max(teleport_dist, 0)},
-		doc = "A correction or a tick-to-tick move longer than this, in sim units, snaps instead of gliding: the fallback for a teleport the sim marks with no warp. 0: every move snaps.",
-	)
+	gd.bind_property(class, "smoothing_s", proc(node: ^Unified_View_Node) -> f64 {return node.smoothing_s}, proc(node: ^Unified_View_Node, smoothing_s: f64) {if smoothing_s < 1e9 do node.smoothing_s = max(smoothing_s, 0)}, doc = "How a rollback correction fades, in seconds: after this long it has shrunk to 37%, after three times as long to 5%. 0: corrections snap. A value past 1e9, or not a number, is refused.")
+	gd.bind_property(class, "teleport_dist", proc(node: ^Unified_View_Node) -> f64 {return node.teleport_dist}, proc(node: ^Unified_View_Node, teleport_dist: f64) {
+			if teleport_dist < 1e9 do node.teleport_dist = max(teleport_dist, 0)
+		}, doc = "A correction or a tick-to-tick move longer than this, in sim units, snaps instead of gliding: the fallback for a teleport the sim marks with no warp. 0: every move snaps. A value past 1e9, or not a number, is refused.")
 	unified_multi_view_class = {
 		name = "UnifiedMultiView",
 		parent = "Node",
@@ -638,26 +629,28 @@ set_visible :: proc(node: gd.Node, visible: bool) {
 	}
 }
 
-// Main thread, when a session starts: each scene view kind's marker settings (Start.view_markers), its scene
-// instanced once to read them (its scene loaded now rather than at its first spawn) and freed; the defaults for a kind
-// whose scene doesn't load (reported now) or has no marker (reported at its first spawn). Temp-allocated.
+// Main thread, when a session starts: each scene view kind's marker settings (Start.view_markers), read once per kind
+// in the process (its scene loaded and instanced for it, then freed, at the first session start rather than its
+// first spawn: kept as its scene is); the defaults for a kind with no scene in the view index (views_check_index
+// reported it), whose scene doesn't load (reported now) or that has no marker (reported at its first spawn).
+// Temp-allocated.
 views_read_markers :: proc() -> []View_Marker {
 	markers := make([]View_Marker, len(api.view_names), context.temp_allocator)
+	index_read()
 	for &marker, kind in markers {
+		if known, ok := V.markers[u8(kind)]; ok {
+			marker = known
+			continue
+		}
+		if api.view_names[kind] not_in V.index do continue
+		defer V.markers[u8(kind)] = marker
 		packed_scene, ok := scene_for(u8(kind))
 		if !ok do continue
 		node := gd.PackedScene_instantiate(packed_scene, .GEN_EDIT_STATE_DISABLED)
 		if node.ptr == nil do continue
 		if found := find_marker(node); found.ptr != nil {
 			view := (^Unified_View_Node)(gd.instance_of(found, &unified_view_class))
-			marker = {
-				appear = view.appear,
-				timeline = view.timeline,
-				smoothing = {
-					tau_s         = view.smoothing_s > 0 ? f32(view.smoothing_s) : -1,
-					teleport_dist = view.teleport_dist > 0 ? f32(view.teleport_dist) : 1e-6,
-				},
-			}
+			marker = view_marker_of(view.appear, view.timeline, view.smoothing_s, view.teleport_dist)
 		}
 		gdi.object_destroy(node.ptr)
 	}
@@ -829,6 +822,8 @@ views_clear :: proc() {
 	delete(V.scenes)
 	delete(V.missing)
 	V.scenes, V.missing = nil, nil
+	delete(V.markers)
+	V.markers = nil
 	delete(V.hooks)
 	V.hooks = nil
 	for kind, path in V.index {

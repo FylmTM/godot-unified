@@ -124,7 +124,8 @@ each time; the views show the newest guess and are told when it changes.
   final from a CONFIRMED event (`src/godot/README.md`, Data and classes).
 - **A view glides across the map on a respawn.** No warp epoch pushed with it (`View_Item.warp`: a body's
   `physics.body_warp`), or a body moved by a velocity instead of a teleport.
-- **A spawn flashes and vanishes.** A mispredicted spawn, shown at once by default: `Appear.Verified` for that kind.
+- **A spawn flashes and vanishes.** A mispredicted spawn, shown at once by default: set the kind's scene's
+  `UnifiedView.appear` to Verified (a MultiMesh kind: `appear` in `Glue.multi_policy`).
 - **A MultiMesh instance pops on a correction.** Its kind sets no smoothing in `Glue.multi_policy`.
 - **The crosshair shows one target and the grab takes another.** The view decides on its own: call the sim's proc in
   `fill_frame`.

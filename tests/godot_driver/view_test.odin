@@ -678,6 +678,20 @@ correction_left :: proc(smoothing: godot.Smoothing, correction, dt: f32) -> f32 
 	return correction - godot.track_sample(&track, 1, 1, dt, smoothing).pos.x
 }
 
+// A marker's property values as the session takes them: its defaults are SMOOTHING_DEFAULT's, 0 snaps (a correction:
+// tau_s < 0; a move: a teleport_dist under any step), and appear and timeline pass through.
+@(test)
+view_marker_settings :: proc(t: ^testing.T) {
+	defaults := godot.view_marker_of(.Predicted, .Predicted, 0.1, 4)
+	testing.expect_value(t, godot.smoothing_of(defaults.smoothing), godot.SMOOTHING_DEFAULT)
+	snapping := godot.view_marker_of(.Verified, .Verified, 0, 0)
+	testing.expect_value(t, snapping.appear, godot.Appear.Verified)
+	testing.expect_value(t, snapping.timeline, godot.Timeline.Verified)
+	snapped := godot.smoothing_of(snapping.smoothing)
+	testing.expectf(t, snapped.tau_s == 0 && snapped.teleport_dist > 0 && snapped.teleport_dist < 1e-3, "%v", snapped)
+	testing.expect_value(t, godot.view_marker_of(.Predicted, .Verified_Remote, 0.05, 6).smoothing.tau_s, 0.05)
+}
+
 // Two kinds, the same correction: each decays with its own tau.
 @(test)
 smoothing_per_kind :: proc(t: ^testing.T) {
