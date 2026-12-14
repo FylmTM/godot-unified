@@ -4,8 +4,8 @@ using static Unified.Tests.Assertions;
 namespace Toy;
 
 internal static class Program {
-    private static int Main() => RunChecks(() => {
-        Correction();
+    private static int Main(string[] args) => RunChecks(() => {
+        Correction(args.Contains("--trace"));
         ComponentChecks.Run();
         QueryChecks.Run();
         OwnershipChecks.Run();
@@ -20,7 +20,7 @@ internal static class Program {
         Console.WriteLine("Toy passed. Corrected pickups, ordered events, queries, storage and frame copies agree.");
     });
 
-    private static void Correction() {
+    private static void Correction(bool trace) {
         using var reference = ShardRace.Start();
         using var match = ShardRace.Start();
         var clean = reference.Session;
@@ -35,6 +35,16 @@ internal static class Program {
         live.Retracted += retracted.Add;
         live.Confirmed += confirmed.Add;
         clean.Confirmed += expected.Add;
+        if (trace) {
+            live.Emitted += pickup => Print("Predicted", pickup);
+            live.Retracted += pickup => Print("Retracted", pickup);
+            live.Confirmed += pickup => Print("Confirmed", pickup);
+        }
+
+        void Print(string action, TickEvent<Collected> pickup) {
+            int player = pickup.Value.Winner == first ? 1 : 2;
+            Console.WriteLine($"{action} pickup at tick {pickup.Tick} for P{player}");
+        }
 
         // A late dash changes a contested pickup. Movement is predicted, a dash is never repeated.
         Input[] moves = [new(0), new(1, Dash: true), new(1), new(1)];
@@ -55,6 +65,9 @@ internal static class Program {
         Check(live.Verified.Read(match.Verified.Shards).Contains(contested));
         Check(!live.Predicted.Read(match.Predicted.Shards).Contains(contested));
 
+        if (trace) {
+            Console.WriteLine($"Verified through {live.Verified.Tick}, predicted through {live.Predicted.Tick}. P1's tick 2 dash arrives.");
+        }
         live.Submit(2, 0, moves[1]);
         live.Reconcile();
 
@@ -64,6 +77,9 @@ internal static class Program {
         Check(confirmed is [{ Tick: 2 }, { Tick: 4 }] && confirmed.All(e => e.Value.Winner == first));
         Check(StateHash.Match(live.Verified) == StateHash.Match(clean.Verified));
         Check(StateHash.Match(live.Predicted) == StateHash.Match(clean.Verified));
+        if (trace) {
+            Console.WriteLine($"Replayed {live.ReplayedTicks} ticks. Both frames match the on-time game at tick {live.Verified.Tick}.");
+        }
         Check(live.Verified.Read(match.Verified.Shards).Count == 0);
         var runners = live.Verified.Read(match.Verified.Runners);
         Check(runners.Count == 2);

@@ -16,6 +16,9 @@ the architect and the primary user of the toolkit.
 - Design the experience of writing and testing a feature first. Prefer one
   obvious way to do it, ordinary C# and execution order visible in source.
   Most gameplay will be written by agents. Make mistakes easy to diagnose.
+- Start games with a typed match, game-owned state and tables. Use entity
+  components for varying membership or physics. Give each scene one host.
+  Views read frames. Keep prediction separate from presentation smoothing.
 - Design and implement v2 from scratch. Consult older checkouts only to
   understand prior behavior, costs and mistakes. Verify claims independently.
 - Before recommending a design, trace relevant behavior through the reference
@@ -65,12 +68,16 @@ breaks by hand because `dotnet format` preserves existing wrapping.
 
 ## Checks
 
+- From PowerShell 7.2+ run `./Tests/Check.ps1`. It compares the output of
+  separate Release processes with hardware intrinsics on and off. Add
+  `-Godot <console-path>` for Godot and short TCP and UDP room tests,
+  `-Physics` for the native solver and Playground, and `-Bench` for timings.
 - Use the pinned .NET 11 SDK. Run `dotnet build -c Release -warnaserror`,
   `dotnet run --project Tests/Toy -c Release --no-build` and
   `dotnet format Unified.slnx --no-restore --verify-no-changes`.
   Toy is a headless executable. A failed check exits with an error.
 - Run `dotnet run --project Tests/Benchmarks -c Release --no-build` for the
-  short ECS and session workloads. Only this executable disables JIT tiering.
+  short table, component, navigation, session and room workloads. Only this executable disables JIT tiering.
   It prints median and p95 batch averages and current-thread managed
   allocations per operation and across timed batches. Eight-tick corrections
   time reconciliation alone. Event workloads include input, prediction and
@@ -78,7 +85,7 @@ breaks by hand because `dotnet format` preserves existing wrapping.
 - Use Godot 4.8 stable .NET for host checks. Use `--headless --audio-driver Dummy`.
   Build `dotnet build Examples/Minimal -warnaserror` and run the Godot console
   executable with `--headless --audio-driver Dummy --path Examples/Minimal -- --check`.
-  The same commands work with `Examples/Deckbuilder` and `Examples/Horde`.
+  The same commands work with `Examples/Deckbuilder`, `Examples/Beacon` and `Examples/Horde`.
   Horde accepts `-- --bench` for early and warmed simulation timings after
   its checks. Use an ExportRelease build to measure shipping behavior.
   Check both local and packaged consumption when changing project wiring.
