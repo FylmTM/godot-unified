@@ -2,10 +2,15 @@ using System.Numerics;
 
 namespace Unified;
 
+/// <summary>Limp characters retain dynamics without steering. Dormant characters are stationary solid obstacles.</summary>
+public enum CharacterMode { Active, Limp, Dormant }
+
 /// <summary>Store this alongside the player in rollback state. Ground and Jumped describe the last Move.</summary>
 public struct CharacterState {
     public Entity Body { get; internal set; }
     public Entity Ground { get; internal set; }
+    public CharacterMode Mode { get; internal set; }
+    public int Teleports { get; internal set; }
     public bool Grounded => Ground != default;
     public bool Jumped { get; internal set; }
     internal int Grace;
@@ -38,6 +43,50 @@ public sealed record CharacterMotor {
         return new CharacterState { Body = entity };
     }
 
+    /// <summary>Stop driving a carried character, park an idle guard, or return to player control. Clear buffered input.</summary>
+    public void SetMode(PhysicsWorld physics, ref CharacterState character, CharacterMode mode) {
+        if (!Enum.IsDefined(mode)) {
+            throw new ArgumentOutOfRangeException(nameof(mode));
+        }
+        if (mode == character.Mode) {
+            return;
+        }
+        var body = character.Body;
+        if (!physics.Read(body).Enabled) {
+            throw new InvalidOperationException("Enable the character before changing mode.");
+        }
+        if (mode == CharacterMode.Dormant) {
+            physics.Park(body);
+        } else if (character.Mode == CharacterMode.Dormant) {
+            physics.SetMotion(body, Motion.Dynamic);
+        }
+        character = new CharacterState { Body = body, Mode = mode, Teleports = character.Teleports };
+    }
+
+    /// <summary>Place the feet at the destination and discard previous velocity, ground, jump grace and buffered input.</summary>
+    public void Teleport(PhysicsWorld physics, ref CharacterState character, Vector3 feet) {
+        Validate();
+        var body = character.Body;
+        if (!physics.Read(body).Enabled) {
+            throw new InvalidOperationException("Enable the character before teleporting.");
+        }
+        physics.SetPose(body, feet + new Vector3(0, Height / 2, 0), Quaternion.Identity);
+        physics.SetVelocity(body, Vector3.Zero);
+        if (character.Mode != CharacterMode.Dormant) {
+            physics.SetAwake(body, true);
+        }
+        character = new CharacterState { Body = body, Mode = character.Mode, Teleports = unchecked(character.Teleports + 1) };
+    }
+
+    /// <summary>Set world velocity and leave the support. A launch pad or portal cannot spend the old jump grace.</summary>
+    public void Launch(PhysicsWorld physics, ref CharacterState character, Vector3 velocity) {
+        if (character.Mode == CharacterMode.Dormant) {
+            throw new InvalidOperationException("Wake the character before launching.");
+        }
+        physics.SetVelocity(character.Body, velocity);
+        character = new CharacterState { Body = character.Body, Mode = character.Mode, Teleports = character.Teleports };
+    }
+
     /// <summary>Call once before Step. Move in XZ with a unit stick and pass a jump press for one tick.</summary>
     public void Move(
         PhysicsWorld physics,
@@ -49,6 +98,9 @@ public sealed record CharacterMotor {
         Validate();
         if (!float.IsFinite(deltaTime) || deltaTime <= 0) {
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        }
+        if (character.Mode != CharacterMode.Active) {
+            return;
         }
         var pose = physics.Read(character.Body);
         if (!pose.Enabled) {

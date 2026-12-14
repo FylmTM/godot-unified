@@ -10,8 +10,13 @@ download, shared library and solver initialization.
 See the [physics playground](../Examples/Playground/Simulation/Simulation.cs).
 In a typed match use `var frame = game.Frame;` to work with bodies.
 Enable physics once in initialization. Each entity can own one body with a sphere, box, vertical
-capsule, static convex hull or static triangle mesh. Positions and velocities use System.Numerics.
+capsule, cylinder, convex hull or static triangle mesh. Positions and velocities use System.Numerics.
 Box dimensions are half extents. A capsule's half length excludes both caps.
+`Body.Cylinder(position, radius, halfHeight)` makes a 16-sided hull.
+`Body.Convex(position, points)` copies 4–44 local points. Both definitions
+allocate their point arrays once. Keep a reusable definition with game rules
+and set the spawn position with `with { Position = spawn }`. Each body gets
+its own mass properties and motion. The solver cooks a solid hull on Add.
 
 ```csharp
 var physics = frame.EnablePhysics(new Vector3(0, -9.81f, 0));
@@ -40,12 +45,26 @@ simultaneously materialized worlds in one process.
   observes visitor B. For an exit the original owner may already be gone.
   Validate handles when reading gameplay state. Consume events before the
   next step or restore. Emit presentation events explicitly.
+- Use `TryContacts(crate, contacts, out count)` to check what supports
+  a crate. Each touching entity has one entry. Its normal points toward
+  the crate at the strongest contact manifold. Its impulse sums the
+  normal impulses for the pair. For a trigger, use
+  `TryVisitors(sensor, visitors, out count)` to check occupancy. Both
+  queries return the last stepped interactions in entity order and
+  work after restoring a checkpoint. Removed or disabled visitors are
+  excluded. If the span is too small, retry with `count` slots. Use
+  a shape query for the immediate result of a pose change.
 - `Weld(a, b)` preserves the current relative pose. Store the returned joint
   in a component. `Release(joint)` removes it immediately and destroying
   either body invalidates it. A replacement grab affects the next step.
   For a breakable latch, compare `physics.ReadLoad(joint).Force` with the
   breaking force after stepping. This reads the latest reaction magnitude,
   so a brief peak earlier in the step may be missed.
+- `SetMotion` switches an enabled body between dynamic and kinematic.
+  `SetDensity` recomputes mass and inertia. `SetDamping` controls linear
+  and angular drag. Use `ApplyTorque` for sustained spin or
+  `ApplyAngularImpulse` for a single change. `WorldVector` and
+  `LocalVector` rotate directions without translating them.
 - Use `LocalPoint` to remember a grab point relative to a rotating crate.
   Resolve it with `WorldPoint` on each tick. `VelocityAt` includes spin.
   Pass the world point as the third argument of `ApplyForce` or `ApplyImpulse`
@@ -62,6 +81,11 @@ simultaneously materialized worlds in one process.
   Supply `ignore: player` to skip your own body and `includeSensors: false`
   to skip triggers. A query's category must pass the target mask, and the
   target category must pass the query mask.
+- `ShapeCast` and `TryOverlap` accept a `Body` definition. Give a box,
+  capsule or hull the desired pose, category and mask. The sweep keeps
+  its orientation fixed. These queries require no temporary entity.
+  Check the [interaction cases](../Tests/Physics/InteractionChecks.cs)
+  for a rotating box probe, barrel spin and sensor slot reuse.
 - Get `frame.Physics()` in each update. A saved world handle expires when
   the callback returns. Mirror poses into components after stepping so views
   can read either session frame. Session views expose no spatial queries.
@@ -80,7 +104,9 @@ as a rule change when comparing performance.
 Press 3 in Playground. Run right, jump onto the moving platform, jump
 again to the high ledge and push through the swinging door to the green
 pad. Use WASD or the arrow keys to move and Space to jump. P pauses,
-period advances one step, L toggles delayed jump input and R restarts.
+period advances one step and L delays jumps and retries. The runner
+parks on the pad after finishing. Q returns just that runner to the
+start. R restarts the entire local scene.
 The [course](../Examples/Playground/Simulation/Course.cs) uses a separate
 runner per input slot. Compare the predicted grounded indicator with the
 verified finish count.
@@ -96,6 +122,32 @@ It sweeps a smaller sphere below the feet to test support, rejects steep
 normals and uses the platform's velocity at the support point. Ground
 reports what the last Move found. There is no automatic stair climbing.
 
+Use `motor.SetMode(physics, ref runner.Motion, CharacterMode.Limp)`
+when another player carries a runner. Gravity and collisions still
+apply, and Move ignores steering and jump presses. `Dormant` parks
+a solid kinematic body. Switch to `Active` to resume control. Call
+`Teleport` with the destination of the feet to reset velocity, support
+and buffered jumps. The `Teleports` counter lets a view discard stale
+interpolation. `Launch` assigns a world velocity without leaving a
+jump available from the previous support.
+
+Use a shared `KinematicPath` for a platform or sliding door. Each
+`Waypoint` specifies a position, ticks to reach the next point and
+an optional wait before departing. Choose `Once`, `Loop` or `PingPong`.
+Return trips use the travel times of the outward legs. With
+`smooth: true`, the platform accelerates and slows at each stop.
+Sample the simulation tick to reverse time during a correction.
+
+```csharp
+physics.MoveTo(platform, route.Sample(frame.Tick), stepTime);
+motor.Move(physics, ref runner.Motion, stick, jumpPressed, stepTime);
+physics.Step(stepTime);
+```
+
+Set the target before moving riders on every tick, including stops.
+`MoveTo` computes velocity for one step. The solver limits very fast
+motion and approximates angular targets. Use `SetPose` for instant moves.
+
 The door uses a `Hinge` between the landing and the door panel, with a
 spring returning to the starting angle. Give pivots, axes and distance
 anchors in world coordinates. Use `Slider` for an elevator, `Socket` for
@@ -110,7 +162,8 @@ collisions. `IgnoreCollision` only suppresses that pair.
 For a fall, remove the player's capsule and spawn
 `Ragdoll.Spawn(frame, feet, velocity)`. Its eleven bodies start upright,
 facing negative Z. Read poses as for any other body. Save the returned
-entity references in the frame and call `doll.Destroy(frame)` to remove
+entity references in the frame. `doll.SetVelocity(physics, linear, angular)`
+gives each bone its velocity around the hips. Call `doll.Destroy(frame)` to remove
 the whole assembly. The [articulation checks](../Tests/Physics/ConstraintChecks.cs)
 compare a four-worker fall with a restored one-worker world.
 
@@ -154,6 +207,11 @@ concurrent loads. Positions and local vertices are bounded to ±32767 m.
   `level.Marker("Launcher").Get<Vector3>("impulse")`. A NodePath links
   to another marker. Use `trigger.Get<MarkerLink>("door").Path` with
   `level.Marker(path)`. An empty path denotes no target.
+- A Path3D child on a marker contributes its control points in level
+  coordinates, in authored order. The baker ignores Bézier handles.
+  Read `marker.Get<ImmutableArray<Vector3>>("Track")` for a child named
+  Track. In the baked Playground course the Shuttle marker supplies
+  the stops for the moving platform.
 - Save one enabled NavigationRegion3D with its mesh baked in the scene.
   Vertices become fixed-point level coordinates before welding. Convex
   polygons are triangulated and validated for shared edges. Pass the

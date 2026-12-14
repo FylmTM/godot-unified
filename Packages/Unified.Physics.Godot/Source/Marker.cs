@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Godot;
 using Point = System.Numerics.Vector3;
 
@@ -25,6 +26,20 @@ public static partial class LevelBaker {
             if (name.StartsWith(prefix, StringComparison.Ordinal)) {
                 Add(name[prefix.Length..], marker.GetMeta(key));
             }
+        }
+        foreach (var child in marker.GetChildren()) {
+            if (child is not Path3D track) {
+                continue;
+            }
+            if (track.Curve is not { PointCount: >= 2 } curve) {
+                throw new InvalidDataException($"{path}/{track.Name} needs at least two waypoints.");
+            }
+            var pose = track.TopLevel ? track.Transform : transform * track.Transform;
+            var points = ImmutableArray.CreateBuilder<Point>(curve.PointCount);
+            for (int i = 0; i < curve.PointCount; i++) {
+                points.Add(PointAt(pose * curve.GetPointPosition(i)));
+            }
+            properties.Add(new MarkerProperty<ImmutableArray<Point>>(track.Name.ToString(), points.MoveToImmutable()));
         }
         return new LevelMarker(path, PointAt(transform.Origin), Orientation(path, transform.Basis, out _)) {
             Kind = kind,

@@ -25,6 +25,9 @@ typedef struct {
     up_event event;
 } pair;
 
+b3DeclareArrayNative(b3ContactData);
+b3DeclareArrayNative(b3ShapeId);
+b3DeclareArrayNative(up_contact);
 b3DeclareArrayNative(pair);
 b3DeclareArrayNative(up_event);
 b3DeclareArrayNative(b3RegistrySlot);
@@ -35,6 +38,9 @@ struct up_world {
     b3Array(pair) active;
     b3Array(up_event) events;
     b3Array(uint64_t) overlaps;
+    b3Array(b3ContactData) touching;
+    b3Array(up_contact) contacts;
+    b3Array(b3ShapeId) visitors;
     b3Array(b3RegistrySlot) slots;
     b3Array(uint16_t) joint_epochs;
     terrain_list meshes;
@@ -86,6 +92,9 @@ void up_destroy(up_world* world) {
         b3Array_Destroy(world->active);
         b3Array_Destroy(world->events);
         b3Array_Destroy(world->overlaps);
+        b3Array_Destroy(world->touching);
+        b3Array_Destroy(world->contacts);
+        b3Array_Destroy(world->visitors);
         b3Array_Destroy(world->slots);
         b3Array_Destroy(world->joint_epochs);
         clear_terrain(&world->meshes);
@@ -107,7 +116,7 @@ static uint64_t body_handle(b3BodyId body) {
     return ((uint64_t)body.index1 << 16) | body.generation;
 }
 
-static bool valid_body(const up_body_def* d, bool mesh) {
+static bool valid_body(const up_body_def* d, bool has_vertices) {
     if (!d || d->motion < 0 || d->motion > 2 || (d->locks & ~63) ||
         !b3IsValidVec3(vec(d->position)) || !b3IsValidQuat(quat(d->rotation))) {
         return false;
@@ -116,8 +125,8 @@ static bool valid_body(const up_body_def* d, bool mesh) {
         !isfinite(d->friction) || d->friction < 0 || !isfinite(d->restitution) || d->restitution < 0) {
         return false;
     }
-    if (mesh) {
-        return d->motion == b3_staticBody && !d->sensor;
+    if (has_vertices) {
+        return d->shape == 4 || (d->shape == 3 && d->motion == b3_staticBody && !d->sensor);
     }
     up_vec3 size = d->size;
     if (!b3IsValidVec3(vec(size)) || size.x < 0.001f) {
@@ -205,7 +214,8 @@ uint64_t up_add_hull(up_world* world, const up_body_def* def, const up_vec3* ver
 
 uint64_t up_add_mesh(up_world* world, const up_body_def* def, const up_vec3* vertices, int vertex_count,
                      const int32_t* indices, int index_count) {
-    if (!world || !valid_body(def, true) || !vertices || vertex_count < 3 || !indices || index_count < 3 || index_count % 3) {
+    if (!world || !valid_body(def, true) || def->shape != 3 || !vertices || vertex_count < 3 ||
+        !indices || index_count < 3 || index_count % 3) {
         return 0;
     }
     for (int i = 0; i < vertex_count; ++i) {
@@ -312,6 +322,62 @@ int up_velocity(up_world* world, uint64_t body, up_vec3 linear, up_vec3 angular)
     return 1;
 }
 
+int up_motion(up_world* world, uint64_t body, int* motion) {
+    b3BodyId id;
+    if (!motion || !resolve(world, body, &id)) {
+        return 0;
+    }
+    *motion = (int)b3Body_GetType(id);
+    return 1;
+}
+
+int up_set_motion(up_world* world, uint64_t body, int motion, int park) {
+    b3BodyId id;
+    b3ShapeId shape;
+    if (!resolve(world, body, &id) || !b3Body_IsEnabled(id) || b3Body_GetType(id) == b3_staticBody ||
+        (motion != b3_dynamicBody && motion != b3_kinematicBody) || b3Body_GetShapes(id, &shape, 1) != 1 ||
+        (motion == b3_dynamicBody && b3Shape_GetDensity(shape) <= 0)) {
+        return 0;
+    }
+    b3Body_SetType(id, (b3BodyType)motion);
+    if (park) {
+        b3Body_SetLinearVelocity(id, b3Vec3_zero);
+        b3Body_SetAngularVelocity(id, b3Vec3_zero);
+        // Sleeping an island would also put any passengers attached by a joint to sleep.
+        if (b3Body_GetJointCount(id) == 0) {
+            b3Body_SetAwake(id, false);
+        }
+    } else {
+        b3Body_SetAwake(id, true);
+    }
+    return 1;
+}
+
+int up_density(up_world* world, uint64_t body, float density) {
+    b3BodyId id;
+    b3ShapeId shape;
+    if (!isfinite(density) || density <= 0 || !resolve(world, body, &id) || b3Body_GetType(id) == b3_staticBody ||
+        b3Body_GetShapes(id, &shape, 1) != 1) {
+        return 0;
+    }
+    b3Shape_SetDensity(shape, density, true);
+    if (b3Body_IsEnabled(id)) {
+        b3Body_SetAwake(id, true);
+    }
+    return 1;
+}
+
+int up_target(up_world* world, uint64_t body, up_vec3 position, up_quat rotation, float dt) {
+    b3BodyId id;
+    if (!resolve(world, body, &id) || b3Body_GetType(id) != b3_kinematicBody || !b3Body_IsEnabled(id) ||
+        !b3IsValidVec3(vec(position)) || !b3IsValidQuat(quat(rotation)) || !isfinite(dt) || dt <= 0 || !isfinite(1.0f / dt)) {
+        return 0;
+    }
+    b3WorldTransform target = {vec(position), quat(rotation)};
+    b3Body_SetTargetTransform(id, target, dt, true);
+    return 1;
+}
+
 int up_enabled(up_world* world, uint64_t body, int enabled) {
     b3BodyId id;
     if (!resolve(world, body, &id)) {
@@ -374,20 +440,35 @@ int up_point(up_world* world, uint64_t body, up_vec3 point, int operation, up_ve
         case 0: *result = export_vec(b3Body_GetWorldPoint(id, vec(point))); break;
         case 1: *result = export_vec(b3Body_GetLocalPoint(id, vec(point))); break;
         case 2: *result = export_vec(b3Body_GetWorldPointVelocity(id, vec(point))); break;
+        case 3: *result = export_vec(b3Body_GetWorldVector(id, vec(point))); break;
+        case 4: *result = export_vec(b3Body_GetLocalVector(id, vec(point))); break;
         default: return 0;
     }
     return b3IsValidVec3(vec(*result));
 }
 
-int up_force(up_world* world, uint64_t body, up_vec3 force, int impulse) {
+int up_damping(up_world* world, uint64_t body, float linear, float angular) {
+    b3BodyId id;
+    if (!resolve(world, body, &id) || b3Body_GetType(id) != b3_dynamicBody ||
+        !isfinite(linear) || linear < 0 || !isfinite(angular) || angular < 0) {
+        return 0;
+    }
+    b3Body_SetLinearDamping(id, linear);
+    b3Body_SetAngularDamping(id, angular);
+    return 1;
+}
+
+int up_force(up_world* world, uint64_t body, up_vec3 force, int operation) {
     b3BodyId id;
     if (!resolve(world, body, &id) || !b3IsValidVec3(vec(force)) || b3Body_GetType(id) != b3_dynamicBody || !b3Body_IsEnabled(id)) {
         return 0;
     }
-    if (impulse) {
-        b3Body_ApplyLinearImpulseToCenter(id, vec(force), true);
-    } else {
-        b3Body_ApplyForceToCenter(id, vec(force), true);
+    switch (operation) {
+        case 0: b3Body_ApplyForceToCenter(id, vec(force), true); break;
+        case 1: b3Body_ApplyLinearImpulseToCenter(id, vec(force), true); break;
+        case 2: b3Body_ApplyTorque(id, vec(force), true); break;
+        case 3: b3Body_ApplyAngularImpulse(id, vec(force), true); break;
+        default: return 0;
     }
     return 1;
 }
@@ -760,17 +841,68 @@ static b3QueryFilter filter(up_query_filter options) {
     return f;
 }
 
-int up_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, up_query_filter options, up_hit* hit) {
-    if (!world || !hit || !b3IsValidVec3(vec(origin)) || !b3IsValidVec3(vec(translation)) ||
-        !isfinite(radius) || radius < 0 || b3LengthSquared(vec(translation)) == 0) {
+// Queries use support points in world orientation relative to the supplied center.
+// A convex query needs only the cloud. It does not allocate or cook a hull.
+static bool proxy(b3ShapeProxy* result, b3Vec3 vertices[44], const up_geometry* geometry, const up_vec3* points, int count) {
+    b3Vec3 size = vec(geometry->size);
+    b3Quat q = quat(geometry->rotation);
+    if (!b3IsValidVec3(size) || size.x <= 0 || !b3IsValidQuat(q)) {
+        return false;
+    }
+    switch (geometry->shape) {
+        case 0:
+            *result = (b3ShapeProxy){&b3Vec3_zero, 1, size.x};
+            return true;
+        case 1:
+            if (size.y <= 0 || size.z <= 0) {
+                return false;
+            }
+            for (int i = 0; i < 8; ++i) {
+                b3Vec3 point = {i & 1 ? size.x : -size.x, i & 2 ? size.y : -size.y, i & 4 ? size.z : -size.z};
+                vertices[i] = b3RotateVector(q, point);
+            }
+            *result = (b3ShapeProxy){vertices, 8, 0};
+            return true;
+        case 2:
+            if (size.y <= 0) {
+                return false;
+            }
+            vertices[0] = b3RotateVector(q, (b3Vec3){0, size.y, 0});
+            vertices[1] = b3Neg(vertices[0]);
+            *result = (b3ShapeProxy){vertices, 2, size.x};
+            return true;
+        case 4:
+            if (count < 4 || count > 44 || points == NULL) {
+                return false;
+            }
+            for (int i = 0; i < count; ++i) {
+                vertices[i] = b3RotateVector(q, vec(points[i]));
+                if (!b3IsValidVec3(vertices[i])) {
+                    return false;
+                }
+            }
+            *result = (b3ShapeProxy){vertices, count, 0};
+            return true;
+        default: return false;
+    }
+}
+
+int up_cast_shape(up_world* world, up_vec3 origin, up_vec3 translation, const up_geometry* geometry,
+                  const up_vec3* points, int point_count, up_query_filter options, up_hit* hit) {
+    if (!world || !hit || !geometry || !b3IsValidVec3(vec(origin)) || !b3IsValidVec3(vec(translation)) ||
+        b3LengthSquared(vec(translation)) == 0) {
         return 0;
     }
     ray_query query = {.options = options};
-    if (radius == 0) {
+    if (geometry->shape == 0 && geometry->size.x == 0) {
         b3World_CastRay(world->id, vec(origin), vec(translation), filter(options), ray_candidate, &query);
     } else {
-        b3ShapeProxy sphere = {&b3Vec3_zero, 1, radius};
-        b3World_CastShape(world->id, vec(origin), &sphere, vec(translation), filter(options), ray_candidate, &query);
+        b3Vec3 vertices[44];
+        b3ShapeProxy shape;
+        if (!proxy(&shape, vertices, geometry, points, point_count)) {
+            return 0;
+        }
+        b3World_CastShape(world->id, vec(origin), &shape, vec(translation), filter(options), ray_candidate, &query);
     }
     *hit = query.hit;
     return query.found;
@@ -796,14 +928,90 @@ static int compare_entity(const void* lhs, const void* rhs) {
     return compare_id(*(const uint64_t*)lhs, *(const uint64_t*)rhs);
 }
 
-int up_overlap(up_world* world, up_vec3 center, float radius, up_query_filter options, uint64_t* entities, int capacity) {
-    if (!world || !b3IsValidVec3(vec(center)) || !isfinite(radius) || radius <= 0 || capacity < 0 || (!entities && capacity)) {
+static int compare_contact(const void* lhs, const void* rhs) {
+    return compare_id(((const up_contact*)lhs)->entity, ((const up_contact*)rhs)->entity);
+}
+
+int up_contacts(up_world* world, uint64_t body, const up_contact** contacts) {
+    b3BodyId id;
+    b3ShapeId own;
+    if (!contacts || !resolve(world, body, &id) || b3Body_GetShapes(id, &own, 1) != 1 || b3Shape_IsSensor(own)) {
+        return -1;
+    }
+    b3Array_Clear(world->contacts);
+    int capacity = b3Body_GetContactCapacity(id);
+    if (capacity > 0) {
+        b3Array_Resize(world->touching, capacity);
+        int count = b3Body_GetContactData(id, world->touching.data, capacity);
+        for (int i = 0; i < count; ++i) {
+            const b3ContactData* data = &world->touching.data[i];
+            bool first = B3_ID_EQUALS(own, data->shapeIdA);
+            b3ShapeId other = first ? data->shapeIdB : data->shapeIdA;
+            up_contact result = {.entity = b3Shape_GetSurfaceMaterial(other).userMaterialId};
+            float strongest = -1;
+            for (int j = 0; j < data->manifoldCount; ++j) {
+                const b3Manifold* manifold = &data->manifolds[j];
+                float impulse = 0;
+                for (int k = 0; k < manifold->pointCount; ++k) {
+                    impulse += manifold->points[k].totalNormalImpulse;
+                }
+                result.impulse += impulse;
+                if (impulse > strongest) {
+                    strongest = impulse;
+                    result.normal = export_vec(first ? b3Neg(manifold->normal) : manifold->normal);
+                }
+            }
+            b3Array_Push(world->contacts, result);
+        }
+    }
+    int count = world->contacts.count;
+    if (count > 1) {
+        qsort(world->contacts.data, count, sizeof(up_contact), compare_contact);
+    }
+    *contacts = world->contacts.data;
+    return count;
+}
+
+int up_visitors(up_world* world, uint64_t body, uint64_t* entities, int capacity) {
+    b3BodyId id;
+    b3ShapeId sensor;
+    if (!resolve(world, body, &id) || b3Body_GetShapes(id, &sensor, 1) != 1 || !b3Shape_IsSensor(sensor) ||
+        capacity < 0 || (!entities && capacity)) {
+        return -1;
+    }
+    int limit = b3Shape_GetSensorCapacity(sensor);
+    if (limit == 0) {
+        return 0;
+    }
+    b3Array_Resize(world->visitors, limit);
+    int count = b3Shape_GetSensorData(sensor, world->visitors.data, limit);
+    int live = 0;
+    for (int i = 0; i < count; ++i) {
+        b3ShapeId shape = world->visitors.data[i];
+        if (b3Shape_IsValid(shape) && b3Body_IsEnabled(b3Shape_GetBody(shape))) {
+            if (live < capacity) {
+                entities[live] = b3Shape_GetSurfaceMaterial(shape).userMaterialId;
+            }
+            ++live;
+        }
+    }
+    if (live > 1 && live <= capacity) {
+        qsort(entities, live, sizeof(*entities), compare_entity);
+    }
+    return live;
+}
+
+int up_overlap_shape(up_world* world, up_vec3 center, const up_geometry* geometry, const up_vec3* points,
+                     int point_count, up_query_filter options, uint64_t* entities, int capacity) {
+    b3Vec3 vertices[44];
+    b3ShapeProxy shape;
+    if (!world || !geometry || !b3IsValidVec3(vec(center)) || capacity < 0 || (!entities && capacity) ||
+        !proxy(&shape, vertices, geometry, points, point_count)) {
         return -1;
     }
     b3Array_Clear(world->overlaps);
-    b3ShapeProxy sphere = {&b3Vec3_zero, 1, radius};
     overlap_query query = {world, options};
-    b3World_OverlapShape(world->id, vec(center), &sphere, filter(options), overlap_candidate, &query);
+    b3World_OverlapShape(world->id, vec(center), &shape, filter(options), overlap_candidate, &query);
     int count = world->overlaps.count;
     if (count > 0 && count <= capacity) {
         memcpy(entities, world->overlaps.data, count * sizeof(*entities));

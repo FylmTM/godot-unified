@@ -12,6 +12,7 @@ public partial class Main : Node3D {
     private bool _delay = true;
     private bool _paused;
     private bool _launch;
+    private bool _return;
     private Label _title = null!;
     private Label _stats = null!;
 
@@ -57,19 +58,19 @@ public partial class Main : Node3D {
 #if DEBUG
         _game.AttachDiagnostics(this, state => $"Hits {state.Hits}");
 #endif
-        _game.Accepted += () => _launch = false;
+        _game.Accepted += () => _return = _launch = false;
         _game.Resynchronized += _ => ResetPhysicsInterpolation();
         if (_game.Mode == PlayMode.Listen) {
             GD.Print($"Playground listening on port {_game.ListeningPort}.");
         }
-        string controls = scene == Scene.Course ? "WASD  Move     SPACE  Jump" : "SPACE  Launch";
+        string controls = scene == Scene.Course ? "WASD Move   SPACE Jump   Q Retry" : "SPACE  Launch";
         GetNode<Label>("HUD/Controls").Text = _game.Mode switch {
             PlayMode.Local => $"1  Stack     2  Gates     3  Course     {controls}     L  Delay     P  Pause     .  Step     R  Reset",
             PlayMode.Online => $"{controls}     /     R  Reconnect",
             PlayMode.Listen => $"{controls}     /     Port {_game.ListeningPort}",
             _ => "Following both players"
         };
-        _launch = false;
+        _return = _launch = false;
         _paused = false;
         var frame = _game.Frames(0).Predicted;
         foreach (var entity in frame.Query().With<Piece>()) {
@@ -83,6 +84,10 @@ public partial class Main : Node3D {
 
     public override void _UnhandledKeyInput(InputEvent input) {
         if (input is not InputEventKey { Pressed: true, Echo: false } key) {
+            return;
+        }
+        if (key.Keycode == Key.Q && _scene == Scene.Course && _game.Mode is PlayMode.Local or PlayMode.Online or PlayMode.Listen) {
+            _return = true;
             return;
         }
         if (_game.Mode != PlayMode.Local) {
@@ -217,13 +222,14 @@ public partial class Main : Node3D {
         _title.Text = $"{title}     /     {mode}     {status}";
         string result = $"Confirmed hits {_game.Verified.Hits}";
         if (_scene == Scene.Course) {
-            result = $"Finished {_game.Verified.Hits}";
+            result = $"Finishes {_game.Verified.Hits}";
             foreach (var entity in frame.Query().With<Runner>()) {
                 var runner = frame.Read<Runner>(entity);
-                string state = runner.Motion.Grounded ? "grounded" : "airborne";
+                string state = runner.Finished ? "finished" : runner.Motion.Grounded ? "grounded" : "airborne";
                 result += $"     P{runner.Player.Id} {state}";
             }
         }
-        _stats.Text = $"Predicted {frames.Predicted.Tick}     Verified {_game.VerifiedTick}     Replayed {_game.ReplayedTicks}     {result}";
+        _stats.Text = $"Predicted {frames.Predicted.Tick}     Verified {_game.VerifiedTick}     " +
+            $"Replayed {_game.ReplayedTicks}     {result}";
     }
 }

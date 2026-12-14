@@ -63,6 +63,23 @@ public readonly record struct Ragdoll(
         return new Ragdoll(hips, chest, head, leftArm, leftForearm, rightArm, rightForearm, leftThigh, leftShin, rightThigh, rightShin);
     }
 
+    /// <summary>Give every bone the velocity of a single spinning body, measured at the hips.</summary>
+    public void SetVelocity(PhysicsWorld physics, Vector3 linear, Vector3 angular = default) {
+        ReadOnlySpan<Entity> limbs = [
+            Head, Chest, LeftArm, LeftForearm, RightArm, RightForearm, LeftThigh, LeftShin, RightThigh, RightShin
+        ];
+        foreach (var limb in limbs) {
+            if (!physics.Read(limb).Enabled || physics.MotionOf(limb) == Motion.Static) {
+                throw new InvalidOperationException($"Cannot move inactive ragdoll bone {limb}.");
+            }
+        }
+        physics.SetVelocity(Hips, linear, angular);
+        foreach (var limb in limbs) {
+            var velocity = physics.VelocityAt(Hips, physics.Read(limb).Position);
+            physics.SetVelocity(limb, velocity, angular);
+        }
+    }
+
     /// <summary>Removing each body also releases all attached joints.</summary>
     public void Destroy(Frame frame) {
         frame.Destroy(Head);

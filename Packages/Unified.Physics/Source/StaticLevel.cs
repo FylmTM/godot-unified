@@ -17,6 +17,7 @@ public readonly record struct MarkerLink(string Path);
 [JsonDerivedType(typeof(MarkerProperty<Vector3>), "Vector3")]
 [JsonDerivedType(typeof(MarkerProperty<string>), "String")]
 [JsonDerivedType(typeof(MarkerProperty<MarkerLink>), "Link")]
+[JsonDerivedType(typeof(MarkerProperty<ImmutableArray<Vector3>>), "Path")]
 public abstract record MarkerProperty(string Name);
 
 public sealed record MarkerProperty<T>(string Name, T Value) : MarkerProperty(Name);
@@ -197,6 +198,11 @@ public sealed class StaticLevel {
                     case MarkerProperty<float> number when float.IsFinite(number.Value):
                         break;
                     case MarkerProperty<MarkerLink> link when link.Value.Path == "" || paths.Contains(link.Value.Path):
+                        break;
+                    case MarkerProperty<ImmutableArray<Vector3>> path when !path.Value.IsDefault && path.Value.Length >= 2:
+                        foreach (var point in path.Value) {
+                            CheckBounds(marker.Path, point);
+                        }
                         break;
                     case MarkerProperty<Vector3> vector:
                         CheckBounds(marker.Path, vector.Value);

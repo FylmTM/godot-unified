@@ -22,7 +22,7 @@ typedef struct {
     up_vec3 size; // sphere radius x, box half extents, Y capsule radius x and segment half length y
     float density, friction, restitution;
     int32_t motion; // 0 static, 1 kinematic, 2 dynamic
-    int32_t shape; // 0 sphere, 1 box, 2 capsule
+    int32_t shape; // 0 sphere, 1 box, 2 capsule, 3 terrain, 4 convex
     int32_t sensor, enabled;
     int32_t locks; // bits 0..2 linear XYZ, 3..5 angular XYZ
 } up_body_def;
@@ -59,6 +59,10 @@ UP_API int up_remove(up_world* world, uint64_t body);
 UP_API int up_read(up_world* world, uint64_t body, up_state* state);
 UP_API int up_pose(up_world* world, uint64_t body, up_vec3 position, up_quat rotation);
 UP_API int up_velocity(up_world* world, uint64_t body, up_vec3 linear, up_vec3 angular);
+UP_API int up_motion(up_world* world, uint64_t body, int* motion);
+UP_API int up_set_motion(up_world* world, uint64_t body, int motion, int park);
+UP_API int up_density(up_world* world, uint64_t body, float density);
+UP_API int up_target(up_world* world, uint64_t body, up_vec3 position, up_quat rotation, float dt);
 UP_API int up_enabled(up_world* world, uint64_t body, int enabled);
 UP_API int up_awake(up_world* world, uint64_t body, int awake);
 UP_API int up_filter(up_world* world, uint64_t body, uint64_t category, uint64_t mask);
@@ -66,7 +70,8 @@ UP_API int up_gravity_scale(up_world* world, uint64_t body, float scale);
 UP_API int up_mass(up_world* world, uint64_t body, float* mass);
 // 0 local to world, 1 world to local, 2 velocity at world point.
 UP_API int up_point(up_world* world, uint64_t body, up_vec3 point, int operation, up_vec3* result);
-UP_API int up_force(up_world* world, uint64_t body, up_vec3 force, int impulse);
+UP_API int up_damping(up_world* world, uint64_t body, float linear, float angular);
+UP_API int up_force(up_world* world, uint64_t body, up_vec3 force, int operation);
 UP_API int up_force_at(up_world* world, uint64_t body, up_vec3 force, up_vec3 point, int impulse);
 typedef struct {
     int32_t kind, limited;
@@ -88,9 +93,23 @@ typedef struct {
     uint64_t mask, category, ignore;
     int32_t sensors;
 } up_query_filter;
-UP_API int up_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, up_query_filter options, up_hit* hit);
+typedef struct {
+    int32_t shape;
+    up_vec3 size;
+    up_quat rotation;
+} up_geometry;
+UP_API int up_cast_shape(up_world* world, up_vec3 origin, up_vec3 translation, const up_geometry* geometry,
+                         const up_vec3* points, int point_count, up_query_filter options, up_hit* hit);
 // Return total matching count. Insufficient capacity leaves output untouched.
-UP_API int up_overlap(up_world* world, up_vec3 center, float radius, up_query_filter options, uint64_t* entities, int capacity);
+UP_API int up_overlap_shape(up_world* world, up_vec3 center, const up_geometry* geometry, const up_vec3* points,
+                            int point_count, up_query_filter options, uint64_t* entities, int capacity);
+typedef struct {
+    uint64_t entity;
+    up_vec3 normal;
+    float impulse;
+} up_contact;
+UP_API int up_contacts(up_world* world, uint64_t body, const up_contact** contacts);
+UP_API int up_visitors(up_world* world, uint64_t body, uint64_t* entities, int capacity);
 // Caller-owned, reusable snapshots. Restored handles resolve in the destination world.
 UP_API up_snapshot* up_snapshot_create(void);
 UP_API void up_snapshot_destroy(up_snapshot* snapshot);

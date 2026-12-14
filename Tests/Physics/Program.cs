@@ -9,6 +9,7 @@ internal static class Program {
         BodyChecks.Run();
         LevelChecks.Run();
         CharacterChecks.Run();
+        InteractionChecks.Run();
         SpatialChecks.Run();
         JointChecks.Run();
         ConstraintChecks.Run();

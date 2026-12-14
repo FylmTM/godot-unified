@@ -7,20 +7,20 @@ namespace Playground;
 
 public enum Scene { Stack, Gates, Course }
 public enum Shape { Floor, Wall, Crate, Gate, Ball, Runner, Partner, Shuttle, Landing, Door, Finish }
-public readonly record struct Shot(bool Launch, int X = 0, int Z = 0) : IGameInput<Shot> {
+public readonly record struct Shot(bool Launch, int X = 0, int Z = 0, bool Return = false) : IGameInput<Shot> {
     public static int Size => 1;
     public void Encode(Span<byte> destination) {
         static int Axis(int value) => value switch { -1 => 2, 0 => 0, 1 => 1, _ => throw new InvalidDataException("Invalid axis.") };
-        destination[0] = (byte)((Launch ? 1 : 0) + 2 * Axis(X) + 6 * Axis(Z));
+        destination[0] = (byte)((Launch ? 1 : 0) + 2 * Axis(X) + 6 * Axis(Z) + (Return ? 32 : 0));
     }
 
     public static Shot Decode(ReadOnlySpan<byte> source) {
         static int Axis(int value) => value == 2 ? -1 : value;
-        int value = source[0];
+        int value = source[0] & ~32;
         if (value >= 18) {
             throw new InvalidDataException("Unknown playground controls.");
         }
-        return new Shot((value & 1) != 0, Axis(value / 2 % 3), Axis(value / 6));
+        return new Shot((value & 1) != 0, Axis(value / 2 % 3), Axis(value / 6), (source[0] & 32) != 0);
     }
 }
 public readonly record struct Hit(Entity Target);
@@ -64,7 +64,7 @@ public static class Simulation {
     }
 
     public static Protocol<Shot> Protocol(Scene scene, int players = 2, StaticLevel? level = null) {
-        const ulong version = 0x504C415900030000;
+        const ulong version = 0x504C415900040000;
         ulong rules = version + (ulong)scene;
         if (level != null) {
             StateHash key = default;
@@ -76,16 +76,17 @@ public static class Simulation {
     }
 
     public static Match<PlaygroundState, Shot, Hit> Create(Scene scene, int players = 1, StaticLevel? level = null) {
-        var launcher = level?.Marker("Launcher");
+        var launcher = scene == Scene.Course ? null : level?.Marker("Launcher");
+        var route = scene == Scene.Course ? Course.Route(level) : null;
         var start = launcher?.Position ?? Start;
         var impulse = launcher?.Get<Vector3>("impulse") ?? LaunchImpulse;
         return new Match<PlaygroundState, Shot, Hit>(
             players,
-            frame => Initialize(frame, scene, level, start),
+            frame => Initialize(frame, scene, level, start, route),
             frame => {
                 frame.State.Tick = frame.Tick;
-                if (scene == Scene.Course) {
-                    Course.Update(frame);
+                if (route != null) {
+                    Course.Update(frame, route);
                 } else {
                     Update(frame, start, impulse);
                 }
@@ -96,7 +97,7 @@ public static class Simulation {
         );
     }
 
-    private static void Initialize(Tick game, Scene scene, StaticLevel? level, Vector3 start) {
+    private static void Initialize(Tick game, Scene scene, StaticLevel? level, Vector3 start, KinematicPath? route) {
         var frame = game.Frame;
         var physics = frame.EnablePhysics(scene == Scene.Gates ? Vector3.Zero : new Vector3(0, -10, 0));
 
@@ -115,9 +116,9 @@ public static class Simulation {
             Box(new Piece(Shape.Wall, SideWall: true), new(0, 0.22f, 3.4f * side));
         }
 
-        if (scene == Scene.Course) {
+        if (route != null) {
             level?.AddTo(frame);
-            Course.Initialize(game);
+            Course.Initialize(game, route);
             return;
         }
         if (scene == Scene.Stack) {

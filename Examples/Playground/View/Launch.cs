@@ -27,7 +27,7 @@ public partial class Main {
             PlayMode.Online => match.Join(protocol, Sample, play.Host, play.Port, play.Ticket, Finished, play.Transport),
             PlayMode.Watch => match.Watch(protocol, play.Host, play.Port, Finished, play.Transport),
             PlayMode.Replay => match.Replay(protocol, play.ReplayPath),
-            _ => match.Local(Simulation.Hz, Sample, Delay, delayWhen: input => _delay && input.Launch)
+            _ => match.Local(Simulation.Hz, Sample, Delay, delayWhen: input => _delay && (input.Launch || input.Return))
         };
     }
 
@@ -39,7 +39,7 @@ public partial class Main {
             static int Held(Key physical, Key arrow) => Input.IsPhysicalKeyPressed(physical) || Input.IsKeyPressed(arrow) ? 1 : 0;
             int x = Held(Key.D, Key.Right) - Held(Key.A, Key.Left);
             int z = Held(Key.S, Key.Down) - Held(Key.W, Key.Up);
-            return new Shot(_launch, x, z);
+            return new Shot(_launch, x, z, _return);
         }
         const int interval = 2 * Simulation.Hz;
         const int stagger = Simulation.Hz / 2;

@@ -92,13 +92,17 @@ public readonly partial struct PhysicsWorld {
         }
     }
 
-    public void Add(Entity entity, Body body) {
-        ValidateBody(entity, body.Position, body.Rotation, body.Friction, body.Restitution);
+    private static void ValidateShape(in Body body) {
         Validate(body.Size);
         if (body.Size.X < 0.001f || body.Shape == Body.ShapeType.Box && MathF.Min(body.Size.Y, body.Size.Z) < 0.001f ||
             body.Shape == Body.ShapeType.Capsule && body.Size.Y <= 0.0025f) {
             throw new ArgumentOutOfRangeException(nameof(body), "Invalid collision shape dimensions.");
         }
+    }
+
+    public void Add(Entity entity, Body body) {
+        ValidateBody(entity, body.Position, body.Rotation, body.Friction, body.Restitution);
+        ValidateShape(body);
         if (!float.IsFinite(body.Density) || body.Density < 0 || body.Motion == Motion.Dynamic && body.Density == 0 ||
             !Enum.IsDefined(body.Motion)) {
             throw new ArgumentOutOfRangeException(nameof(body), "Invalid motion type or density.");
@@ -123,7 +127,13 @@ public readonly partial struct PhysicsWorld {
             body.Enabled ? 1 : 0,
             body.Locks
         );
-        ulong id = Native.Add(State.Edit(), definition);
+        var world = State.Edit();
+        ulong id = body.Shape == Body.ShapeType.Convex
+            ? Native.AddHull(world, definition, body.Points.AsSpan(), body.Points.Length)
+            : Native.Add(world, definition);
+        if (id == 0 && body.Shape == Body.ShapeType.Convex) {
+            throw new ArgumentException("Expected points forming a nondegenerate solid convex hull.", nameof(body));
+        }
         if (id == 0) {
             throw new InvalidOperationException($"Failed to create a physics body for {entity}.");
         }
@@ -186,6 +196,40 @@ public readonly partial struct PhysicsWorld {
         Check(Native.Velocity(State.Edit(), Id(entity), linear, angular), entity);
     }
 
+    /// <summary>Drive a kinematic body toward the next pose with velocity. Call before every Step, including stops.</summary>
+    public void MoveTo(Entity entity, Vector3 position, float deltaTime = 1f / 64, Quaternion? rotation = null) {
+        Validate(position);
+        if (!float.IsFinite(deltaTime) || deltaTime <= 0 || !float.IsFinite(1 / deltaTime)) {
+            throw new ArgumentOutOfRangeException(nameof(deltaTime));
+        }
+        var orientation = rotation ?? Read(entity).Rotation;
+        Validate(orientation);
+        Check(Native.Target(State.Edit(), Id(entity), position, orientation, deltaTime), entity);
+    }
+
+    public Motion MotionOf(Entity entity) {
+        Check(Native.GetMotion(State.Read(), Id(entity), out var motion), entity);
+        return motion;
+    }
+
+    /// <summary>Switch an enabled, nonstatic body between kinematic and dynamic motion. Dynamic bodies need positive density.</summary>
+    public void SetMotion(Entity entity, Motion motion) {
+        if (motion is not (Motion.Kinematic or Motion.Dynamic)) {
+            throw new ArgumentOutOfRangeException(nameof(motion));
+        }
+        Check(Native.SetMotion(State.Edit(), Id(entity), motion, 0), entity);
+    }
+
+    internal void Park(Entity entity) => Check(Native.SetMotion(State.Edit(), Id(entity), Motion.Kinematic, 1), entity);
+
+    /// <summary>Recompute mass and inertia from a positive density. Static geometry cannot change mass.</summary>
+    public void SetDensity(Entity entity, float density) {
+        if (!float.IsFinite(density) || density <= 0) {
+            throw new ArgumentOutOfRangeException(nameof(density));
+        }
+        Check(Native.Density(State.Edit(), Id(entity), density), entity);
+    }
+
     public void SetEnabled(Entity entity, bool enabled) =>
         Check(Native.Enabled(State.Edit(), Id(entity), enabled ? 1 : 0), entity);
 
@@ -217,16 +261,39 @@ public readonly partial struct PhysicsWorld {
 
     public Vector3 WorldPoint(Entity entity, Vector3 localPoint) => Point(entity, localPoint, Native.PointOperation.World);
     public Vector3 LocalPoint(Entity entity, Vector3 worldPoint) => Point(entity, worldPoint, Native.PointOperation.Local);
+    public Vector3 WorldVector(Entity entity, Vector3 localVector) => Point(entity, localVector, Native.PointOperation.WorldVector);
+    public Vector3 LocalVector(Entity entity, Vector3 worldVector) => Point(entity, worldVector, Native.PointOperation.LocalVector);
     public Vector3 VelocityAt(Entity entity, Vector3 worldPoint) => Point(entity, worldPoint, Native.PointOperation.Velocity);
+
+    /// <summary>Set nonnegative linear and angular damping coefficients on a dynamic body.</summary>
+    public void SetDamping(Entity entity, float linear, float angular) {
+        if (!float.IsFinite(linear) || linear < 0) {
+            throw new ArgumentOutOfRangeException(nameof(linear));
+        }
+        if (!float.IsFinite(angular) || angular < 0) {
+            throw new ArgumentOutOfRangeException(nameof(angular));
+        }
+        Check(Native.Damping(State.Edit(), Id(entity), linear, angular), entity);
+    }
+
+    public void ApplyTorque(Entity entity, Vector3 torque) {
+        Validate(torque);
+        Check(Native.Force(State.Edit(), Id(entity), torque, Native.ForceOperation.Torque), entity);
+    }
+
+    public void ApplyAngularImpulse(Entity entity, Vector3 impulse) {
+        Validate(impulse);
+        Check(Native.Force(State.Edit(), Id(entity), impulse, Native.ForceOperation.AngularImpulse), entity);
+    }
 
     public void ApplyForce(Entity entity, Vector3 force) {
         Validate(force);
-        Check(Native.Force(State.Edit(), Id(entity), force, 0), entity);
+        Check(Native.Force(State.Edit(), Id(entity), force, Native.ForceOperation.Force), entity);
     }
 
     public void ApplyImpulse(Entity entity, Vector3 impulse) {
         Validate(impulse);
-        Check(Native.Force(State.Edit(), Id(entity), impulse, 1), entity);
+        Check(Native.Force(State.Edit(), Id(entity), impulse, Native.ForceOperation.Impulse), entity);
     }
 
     public void ApplyForce(Entity entity, Vector3 force, Vector3 worldPoint) {
@@ -254,6 +321,41 @@ public readonly partial struct PhysicsWorld {
     /// <summary>Borrowed until the next step or restore. Process exits before enters, then ongoing contacts.</summary>
     public ReadOnlySpan<PhysicsEvent> Events => State.Events;
 
+    /// <summary>Solid contacts in entity order. Retry with count slots if the span was too small. Reads work after restore.</summary>
+    public unsafe bool TryContacts(Entity body, Span<BodyContact> results, out int count) {
+        var world = State.Read();
+        count = Native.Contacts(world, Id(body), out var contacts);
+        if (count < 0) {
+            throw new InvalidOperationException("Contact queries require a solid body.");
+        }
+        if (count > results.Length) {
+            return false;
+        }
+        for (int i = 0; i < count; i++) {
+            var contact = contacts[i];
+            results[i] = new BodyContact(Native.Unpack(contact.Entity), contact.Normal, contact.Impulse);
+        }
+        GC.KeepAlive(world);
+        return true;
+    }
+
+    /// <summary>Last stepped sensor overlaps in entity order, skipping destroyed and disabled visitors. Retry with count slots.</summary>
+    public bool TryVisitors(Entity sensor, Span<Entity> results, out int count) {
+        var state = State;
+        Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : state.OverlapBuffer(results.Length);
+        count = Native.Visitors(state.Read(), Id(sensor), ids, ids.Length);
+        if (count < 0) {
+            throw new InvalidOperationException("Visitor queries require a sensor.");
+        }
+        if (count > results.Length) {
+            return false;
+        }
+        for (int i = 0; i < count; i++) {
+            results[i] = Native.Unpack(ids[i]);
+        }
+        return true;
+    }
+
     /// <summary>Cast from origin to origin + translation. Ignore initial overlaps. Exact ties favor the lower entity index.</summary>
     public bool Raycast(
         Vector3 origin,
@@ -263,7 +365,10 @@ public readonly partial struct PhysicsWorld {
         bool includeSensors = true,
         Entity ignore = default,
         ulong category = ulong.MaxValue
-    ) => Cast(origin, translation, 0, out hit, new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0));
+    ) {
+        var options = new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0);
+        return Cast(Body.Sphere(origin, 0), translation, out hit, options);
+    }
 
     /// <summary>Sweep a sphere with the same initial overlap and tie rules as a ray. The hit point lies on the target.</summary>
     public bool SphereCast(
@@ -278,16 +383,26 @@ public readonly partial struct PhysicsWorld {
     ) {
         ValidateRadius(radius);
         var options = new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0);
-        return Cast(origin, translation, radius, out hit, options);
+        return Cast(Body.Sphere(origin, radius), translation, out hit, options);
     }
 
-    private bool Cast(Vector3 origin, Vector3 translation, float radius, out RayHit hit, Native.QueryFilter options) {
-        Validate(origin);
+    /// <summary>Sweep the shape at its given pose using its category and mask. Orientation stays fixed during the sweep.</summary>
+    public bool ShapeCast(in Body shape, Vector3 translation, out RayHit hit, bool includeSensors = true, Entity ignore = default) {
+        ValidateShape(shape);
+        Validate(shape.Rotation);
+        var options = new Native.QueryFilter(shape.Mask, shape.Category, Native.Pack(ignore), includeSensors ? 1 : 0);
+        return Cast(shape, translation, out hit, options);
+    }
+
+    private bool Cast(in Body shape, Vector3 translation, out RayHit hit, Native.QueryFilter options) {
+        Validate(shape.Position);
         Validate(translation);
         if (translation == Vector3.Zero) {
             throw new ArgumentOutOfRangeException(nameof(translation));
         }
-        int found = Native.Cast(State.Read(), origin, translation, radius, options, out var value);
+        var geometry = new Native.Geometry(shape.Shape, shape.Size, shape.Rotation);
+        var points = shape.Points.AsSpan();
+        int found = Native.Cast(State.Read(), shape.Position, translation, geometry, points, points.Length, options, out var value);
         if (found == 0) {
             hit = default;
             return false;
@@ -313,15 +428,28 @@ public readonly partial struct PhysicsWorld {
         Entity ignore = default,
         ulong category = ulong.MaxValue
     ) {
-        Validate(center);
         ValidateRadius(radius);
+        var shape = Body.Sphere(center, radius) with { Mask = mask, Category = category };
+        return Overlap(shape, results, out count, includeSensors, ignore);
+    }
 
+    /// <summary>Test a shape at its given pose using its category and mask. An undersized span is left untouched.</summary>
+    public bool TryOverlap(in Body shape, Span<Entity> results, out int count, bool includeSensors = true, Entity ignore = default) {
+        ValidateShape(shape);
+        Validate(shape.Rotation);
+        return Overlap(shape, results, out count, includeSensors, ignore);
+    }
+
+    private bool Overlap(in Body shape, Span<Entity> results, out int count, bool includeSensors, Entity ignore) {
+        Validate(shape.Position);
         var state = State;
         Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : state.OverlapBuffer(results.Length);
-        var options = new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0);
-        count = Native.Overlap(state.Read(), center, radius, options, ids, ids.Length);
+        var options = new Native.QueryFilter(shape.Mask, shape.Category, Native.Pack(ignore), includeSensors ? 1 : 0);
+        var geometry = new Native.Geometry(shape.Shape, shape.Size, shape.Rotation);
+        var points = shape.Points.AsSpan();
+        count = Native.Overlap(state.Read(), shape.Position, geometry, points, points.Length, options, ids, ids.Length);
         if (count < 0) {
-            throw new InvalidOperationException("Physics sphere overlap failed.");
+            throw new InvalidOperationException("Physics shape overlap failed.");
         }
         if (count > results.Length) {
             return false;

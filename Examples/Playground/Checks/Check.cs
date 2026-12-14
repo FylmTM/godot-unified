@@ -28,7 +28,9 @@ public partial class Main {
         using var clean = Simulation.Create(Scene.Course, level: _level);
         bool riding = false;
         int jumps = 0;
-        for (int tick = 1; tick <= 220; tick++) {
+        bool parked = false;
+        bool returned = false;
+        for (int tick = 1; tick <= 250; tick++) {
             clean.Session.Submit(tick, 0, Course.Bot(tick));
             clean.Session.Advance();
             Step();
@@ -36,6 +38,8 @@ public partial class Main {
             var frame = clean.Session.Verified;
             foreach (var entity in frame.Query().With<Runner>()) {
                 var motion = frame.Read<Runner>(entity).Motion;
+                parked |= motion.Mode == CharacterMode.Dormant;
+                returned |= motion.Mode == CharacterMode.Active && motion.Teleports == 1;
                 if (motion.Jumped) {
                     jumps++;
                 }
@@ -47,7 +51,7 @@ public partial class Main {
                 CheckPoses(frame);
             }
         }
-        if (!riding || jumps != 2 || _game.Verified.Hits != 1 || _game.ReplayedTicks != 2 * Delay) {
+        if (!riding || !parked || !returned || jumps != 2 || _game.Verified.Hits != 1 || _game.ReplayedTicks != 3 * Delay) {
             throw new InvalidOperationException($"Course failed. Shuttle {riding}, jumps {jumps}, {_stats.Text}.");
         }
         GD.Print($"Course passed. {_stats.Text}");
@@ -121,6 +125,10 @@ public partial class Main {
     private void CheckBumpers() {
         var source = Bake();
         var baked = StaticLevel.Decode(source.Encode());
+        var track = baked.Marker("Shuttle").Get<System.Collections.Immutable.ImmutableArray<System.Numerics.Vector3>>("Track");
+        if (track.Length != 2 || track[0] != new System.Numerics.Vector3(-2, 0.4f, -0.65f) || track[1].Z != 0.65f) {
+            throw new InvalidOperationException("The level failed to preserve the shuttle waypoints in level coordinates.");
+        }
         var post = baked.Colliders[0];
         var rail = baked.Colliders[1];
         if (baked.ContentHash != source.ContentHash || post.Path != "Bank/Post" || post.Vertices.Length != 32 ||

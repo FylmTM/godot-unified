@@ -97,6 +97,14 @@ internal static class ConstraintChecks {
         var chest = world.Read(doll.Chest).Position;
         Check(head.Y is > 0.1f and < 1 && Vector3.Distance(head, chest) < 0.45f);
         Console.WriteLine($"Articulated body {frame.MatchDigest():x16}.");
+        var forward = new Vector3(0, 0, 3);
+        doll.SetVelocity(world, forward, Vector3.UnitX);
+        Check(world.Read(doll.Hips).LinearVelocity == forward);
+        Check(world.Read(doll.Head).LinearVelocity == world.VelocityAt(doll.Hips, head));
+        Check(world.Read(doll.RightShin).AngularVelocity == Vector3.UnitX);
+        world.SetEnabled(doll.RightShin, false);
+        Throws<InvalidOperationException>(() => doll.SetVelocity(world, Vector3.Zero));
+        Check(world.Read(doll.Hips).LinearVelocity == forward);
         doll.Destroy(frame);
         Check(frame.Count == 1);
         world.Step();

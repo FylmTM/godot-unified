@@ -113,6 +113,18 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_velocity")]
     internal static partial int Velocity(World world, ulong body, Vector3 linear, Vector3 angular);
 
+    [LibraryImport(Library, EntryPoint = "up_motion")]
+    internal static partial int GetMotion(World world, ulong body, out Motion motion);
+
+    [LibraryImport(Library, EntryPoint = "up_set_motion")]
+    internal static partial int SetMotion(World world, ulong body, Motion motion, int park);
+
+    [LibraryImport(Library, EntryPoint = "up_density")]
+    internal static partial int Density(World world, ulong body, float density);
+
+    [LibraryImport(Library, EntryPoint = "up_target")]
+    internal static partial int Target(World world, ulong body, Vector3 position, Quaternion rotation, float dt);
+
     [LibraryImport(Library, EntryPoint = "up_enabled")]
     internal static partial int Enabled(World world, ulong body, int enabled);
 
@@ -128,13 +140,18 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_mass")]
     internal static partial int Mass(World world, ulong body, out float mass);
 
-    internal enum PointOperation { World, Local, Velocity }
+    internal enum PointOperation { World, Local, Velocity, WorldVector, LocalVector }
 
     [LibraryImport(Library, EntryPoint = "up_point")]
     internal static partial int Point(World world, ulong body, Vector3 point, PointOperation operation, out Vector3 result);
 
+    [LibraryImport(Library, EntryPoint = "up_damping")]
+    internal static partial int Damping(World world, ulong body, float linear, float angular);
+
+    internal enum ForceOperation { Force, Impulse, Torque, AngularImpulse }
+
     [LibraryImport(Library, EntryPoint = "up_force")]
-    internal static partial int Force(World world, ulong body, Vector3 force, int impulse);
+    internal static partial int Force(World world, ulong body, Vector3 force, ForceOperation operation);
 
     [LibraryImport(Library, EntryPoint = "up_force_at")]
     internal static partial int ForceAt(World world, ulong body, Vector3 force, Vector3 point, int impulse);
@@ -179,14 +196,35 @@ internal static partial class Native {
 
     internal readonly record struct QueryFilter(ulong Mask, ulong Category, ulong Ignore, int Sensors);
 
-    [LibraryImport(Library, EntryPoint = "up_cast")]
-    internal static partial int Cast(World world, Vector3 origin, Vector3 translation, float radius, QueryFilter options, out Hit hit);
+    internal readonly record struct Geometry(Body.ShapeType Shape, Vector3 Size, Quaternion Rotation);
 
-    [LibraryImport(Library, EntryPoint = "up_overlap")]
+    [LibraryImport(Library, EntryPoint = "up_cast_shape")]
+    internal static partial int Cast(
+        World world,
+        Vector3 origin,
+        Vector3 translation,
+        in Geometry shape,
+        ReadOnlySpan<Vector3> points,
+        int pointCount,
+        QueryFilter options,
+        out Hit hit
+    );
+
+    internal readonly record struct Contact(ulong Entity, Vector3 Normal, float Impulse);
+
+    [LibraryImport(Library, EntryPoint = "up_contacts")]
+    internal static unsafe partial int Contacts(World world, ulong body, out Contact* contacts);
+
+    [LibraryImport(Library, EntryPoint = "up_visitors")]
+    internal static partial int Visitors(World world, ulong body, Span<ulong> ids, int capacity);
+
+    [LibraryImport(Library, EntryPoint = "up_overlap_shape")]
     internal static partial int Overlap(
         World world,
         Vector3 center,
-        float radius,
+        in Geometry shape,
+        ReadOnlySpan<Vector3> points,
+        int pointCount,
         QueryFilter options,
         Span<ulong> entities,
         int capacity
