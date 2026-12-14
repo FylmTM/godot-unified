@@ -120,7 +120,16 @@ for one tick. Keep the buffered press and grace period in rollback state.
 The motor drives an upright dynamic capsule with limited acceleration.
 It sweeps a smaller sphere below the feet to test support, rejects steep
 normals and uses the platform's velocity at the support point. Ground
-reports what the last Move found. There is no automatic stair climbing.
+reports what the last Move found.
+
+Set `StepHeight = 0.3f` on a motor to walk up static stairs with risers
+up to 30 cm. The default of zero leaves the capsule to climb by contact
+alone. While grounded and walking, the motor probes the lip for a
+walkable top on the same collider. It checks clearance overhead, over
+the lip and along the next movement before lifting the capsule. The solver handles
+horizontal motion. Leave an extra 5% of the capsule radius above each
+tread for clearance over the edge. Jumping takes priority. The motor
+does not snap down drops or climb moving props automatically.
 
 Use `motor.SetMode(physics, ref runner.Motion, CharacterMode.Limp)`
 when another player carries a runner. Gravity and collisions still

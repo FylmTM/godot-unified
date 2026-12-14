@@ -11,6 +11,11 @@ internal static class CharacterChecks {
     public static void Run() {
         Platform();
         Slope();
+        Steps();
+        SlopedTread();
+        SteepSlope();
+        Staircase(speed: 5, ticks: 54);
+        Staircase(speed: 0.5f, ticks: 360);
         Replay();
     }
 
@@ -69,6 +74,141 @@ internal static class CharacterChecks {
         Check(player.Jumped);
     }
 
+    private static void Steps() {
+        var motor = Motor with { StepHeight = 0.3f };
+        var floor = Body.Box(new(0, -0.5f, 0), new(30, 0.5f, 30), Motion.Static);
+        var step = Body.Box(new(6, 0.15f, 0), new(4, 0.15f, 2), Motion.Static);
+        var ceiling = Body.Box(new(2, 2.05f, 0), new(1, 0.05f, 2), Motion.Static);
+
+        Vector3 Cross(CharacterMotor settings, Body obstacle, Body? roof = null) {
+            using var frame = new OwnedFrame();
+            var world = frame.EnablePhysics(new Vector3(0, -10, 0));
+            world.Add(frame.Create(), floor);
+            world.Add(frame.Create(), obstacle);
+            if (roof is { } cover) {
+                world.Add(frame.Create(), cover);
+            }
+            var player = settings.Spawn(world, frame.Create(), new(0, 0.6f, 0));
+            float start = 0, peak = 0;
+            for (int tick = 0; tick < 168; tick++) {
+                if (tick == 64) {
+                    start = world.Read(player.Body).Position.Y;
+                }
+                var direction = tick is >= 64 and < 104 ? new Fix2(1, 0) : default;
+                settings.Move(world, ref player, direction, false);
+                if (tick >= 64) {
+                    peak = Math.Max(peak, world.Read(player.Body).Position.Y - start);
+                }
+                world.Step();
+            }
+            var end = world.Read(player.Body).Position;
+            Check(player.Grounded);
+            if (end.X < 2) {
+                Check(peak < 0.05f);
+            }
+            return end - Vector3.UnitY * start;
+        }
+
+        var baseline = Cross(Motor, step);
+        var assisted = Cross(motor, step);
+        var tooHigh = Cross(motor, step with { Position = new(6, 0.18f, 0) });
+        var blocked = Cross(motor, step, ceiling);
+        var overhang = Cross(motor, step, ceiling with { Position = new(3, 2.05f, 0) });
+        var ignored = Cross(motor, step, ceiling with { IsSensor = true });
+        Check(baseline.X < 2);
+        Check(assisted.X > 2.5f && assisted.Y > 0.25f);
+        Check(tooHigh.X < 2 && blocked.X < 2 && overhang.X < 2);
+        Check(ignored == assisted && Cross(motor, step, ceiling with { Mask = 4 }) == assisted);
+        Throws<ArgumentException>(() => Cross(Motor with { StepHeight = -1 }, step));
+        Throws<ArgumentException>(() => Cross(Motor with { StepHeight = float.NaN }, step));
+
+        // A jump at the riser should take off from the floor, without adding the step height.
+        using var frame = new OwnedFrame();
+        var world = frame.EnablePhysics(new Vector3(0, -10, 0));
+        world.Add(frame.Create(), floor);
+        world.Add(frame.Create(), step);
+        var player = motor.Spawn(world, frame.Create(), new(1.65f, 0, 0));
+        motor.Move(world, ref player, new Fix2(1, 0), true);
+        Check(player.Jumped && world.Read(player.Body).Position.Y == motor.Height / 2);
+    }
+
+    private static void SlopedTread() {
+        // A 20 cm vertical riser topped by a 1:2 incline. Change only the permitted ground normal.
+        using var frame = new OwnedFrame();
+        var world = frame.EnablePhysics(new Vector3(0, -10, 0));
+        world.Add(frame.Create(), Body.Box(new(0, -0.5f, 0), new(30, 0.5f, 30), Motion.Static));
+        Vector3[] wedge = [
+            new(0, 0, -1), new(0, 0, 1), new(0, 0.2f, -1), new(0, 0.2f, 1),
+            new(1, 0, -1), new(1, 0, 1), new(1, 0.7f, -1), new(1, 0.7f, 1)
+        ];
+        world.Add(frame.Create(), Body.Convex(new(2, 0, 0), wedge, Motion.Static));
+        var motor = Motor with { StepHeight = 0.3f };
+        float Climb(CharacterMotor settings) {
+            var player = settings.Spawn(world, frame.Create(), new(1.62f, 0, 0));
+            world.SetVelocity(player.Body, Vector3.UnitX * settings.Speed);
+            settings.Move(world, ref player, new Fix2(1, 0), false);
+            float rise = world.Read(player.Body).Position.Y - settings.Height / 2;
+            frame.Destroy(player.Body);
+            return rise;
+        }
+
+        Check(Climb(motor with { MinimumGroundNormalY = 0.95f }) == 0);
+        Check(Climb(motor) > 0.2f);
+    }
+
+    private static void SteepSlope() {
+        using var frame = new OwnedFrame();
+        var world = frame.EnablePhysics(new Vector3(0, -10, 0));
+        var motor = Motor with { StepHeight = 0.3f };
+        world.Add(frame.Create(), Body.Box(new(0, -0.5f, 0), new(30, 0.5f, 30), Motion.Static));
+        var slope = new Quaternion(0, 0, 0.42261826f, 0.90630779f); // 50 degrees around Z
+        var ramp = frame.Create();
+        world.Add(ramp, Body.Box(new(0, 1, 0), new(3, 0.2f, 2), Motion.Static) with { Rotation = slope });
+        var player = motor.Spawn(world, frame.Create(), new(0, 2.1f, 0));
+        for (int tick = 0; tick < 192; tick++) {
+            motor.Move(world, ref player, default, false);
+            Check(player.Ground != ramp);
+            world.Step();
+        }
+        Check(world.Read(player.Body).Position.X < -1 && player.Grounded);
+    }
+
+    private static void Staircase(float speed, int ticks) {
+        const float width = 0.3f, rise = 0.2f;
+        const int steps = 4;
+        var motor = Motor with { StepHeight = 0.3f, Speed = speed };
+        Match<CharacterState, Controls, Entity> Start(int workers) => new(
+            1,
+            game => {
+                var frame = game.Frame;
+                var world = frame.EnablePhysics(new Vector3(0, -10, 0), workers);
+                world.Add(frame.Create(), Body.Box(new(0, -0.5f, 0), new(30, 0.5f, 30), Motion.Static));
+                for (int i = 0; i < steps; i++) {
+                    float edge = 1 + width * i;
+                    float halfHeight = rise * (i + 1) / 2;
+                    float halfWidth = i == steps - 1 ? 5 : width / 2;
+                    world.Add(frame.Create(), Body.Box(new(edge + halfWidth, halfHeight, 0), new(halfWidth, halfHeight, 1), Motion.Static));
+                }
+                game.State = motor.Spawn(world, frame.Create(), default);
+                frame.Add<BodyState>(game.State.Body);
+            },
+            game => {
+                var world = game.Frame.Physics();
+                motor.Move(world, ref game.State, game.Input(0).Move, false);
+                world.Step();
+                game.Frame.Edit<BodyState>(game.State.Body) = world.Read(game.State.Body);
+            },
+            predict: static _ => default
+        );
+
+        using var direct = Start(1);
+        using var delayed = Start(4);
+        ReplayInputs(direct, delayed, ticks, static _ => new Controls(new Fix2(1, 0), false), requireGround: true);
+        var position = direct.Session.Verified.Read<BodyState>(direct.Verified.Body).Position;
+        Check(position.X > 2.5f && MathF.Abs(position.Y - motor.Height / 2 - steps * rise) < 0.01f);
+        Console.WriteLine($"Stairs {ticks} ticks {StateHash.Match(direct.Session.Verified):x16}.");
+    }
+
     private static void Replay() {
         Match<CharacterState, Controls, Entity> Start(int workers) => new(
             1,
@@ -95,20 +235,32 @@ internal static class CharacterChecks {
         var replayed = new List<TickEvent<Entity>>();
         direct.Session.Confirmed += jumps.Add;
         delayed.Session.Confirmed += replayed.Add;
-        const int ticks = 150;
         static Controls Sample(int tick) => new(new Fix2(1, tick > 40 ? 1 : 0), tick is 6 or 90);
+        ReplayInputs(direct, delayed, 150, Sample);
+        Check(jumps.Count == 2 && jumps.SequenceEqual(replayed));
+        Console.WriteLine($"Character {StateHash.Match(direct.Session.Verified):x16}.");
+    }
+
+    private static void ReplayInputs(
+        Match<CharacterState, Controls, Entity> direct,
+        Match<CharacterState, Controls, Entity> delayed,
+        int ticks,
+        Func<int, Controls> sample,
+        bool requireGround = false
+    ) {
         for (int tick = 1; tick <= ticks; tick++) {
-            direct.Session.Submit(tick, 0, Sample(tick));
+            direct.Session.Submit(tick, 0, sample(tick));
             Check(direct.Session.Advance() && delayed.Session.Advance());
+            if (requireGround) {
+                Check(direct.Verified.Grounded && !direct.Verified.Jumped);
+            }
             if (tick % 6 == 0) {
                 for (int old = tick - 5; old <= tick; old++) {
-                    delayed.Session.Submit(old, 0, Sample(old));
+                    delayed.Session.Submit(old, 0, sample(old));
                 }
                 delayed.Session.Reconcile();
                 Check(StateHash.Match(direct.Session.Verified) == StateHash.Match(delayed.Session.Verified));
             }
         }
-        Check(jumps.Count == 2 && jumps.SequenceEqual(replayed));
-        Console.WriteLine($"Character {StateHash.Match(direct.Session.Verified):x16}.");
     }
 }

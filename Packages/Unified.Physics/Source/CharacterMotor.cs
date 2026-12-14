@@ -26,6 +26,8 @@ public sealed record CharacterMotor {
     public float GroundAcceleration { get; init; } = 35;
     public float AirAcceleration { get; init; } = 8;
     public float JumpSpeed { get; init; } = 5;
+    /// <summary>Maximum rise of a static stair tread in metres. Zero disables assisted stepping.</summary>
+    public float StepHeight { get; init; }
     public float GroundDistance { get; init; } = 0.06f;
     public float MinimumGroundNormalY { get; init; } = 0.7f;
     public int CoyoteTicks { get; init; } = 4;
@@ -114,6 +116,8 @@ public sealed record CharacterMotor {
         var down = new Vector3(0, -(lift + inset + GroundDistance), 0);
         bool supported = physics.SphereCast(origin, Radius - inset, down, out var hit, Mask, false, character.Body, Category)
             && hit.Normal.Y >= MinimumGroundNormalY;
+        bool onTread = StepHeight > 0 && OnTread(physics, character, pose, inset, ref hit);
+        supported |= onTread;
         var surface = supported ? physics.VelocityAt(hit.Entity, hit.Point) : Vector3.Zero;
         var velocity = pose.LinearVelocity;
         var relative = velocity - surface;
@@ -145,8 +149,97 @@ public sealed record CharacterMotor {
         } else if (supported) {
             float rise = (velocity.X - surface.X) * hit.Normal.X + (velocity.Z - surface.Z) * hit.Normal.Z;
             velocity.Y = surface.Y - rise / hit.Normal.Y;
+            if (onTread) {
+                velocity.Y += (hit.Point.Y + inset - (pose.Position.Y - Height / 2)) / deltaTime;
+            }
+            if (StepHeight > 0 && stick != Fix2.Zero) {
+                var travel = new Vector3(velocity.X, 0, velocity.Z) * deltaTime;
+                if (TryStep(physics, ref character, pose, hit.Point.Y, travel, inset)) {
+                    velocity.Y = 0;
+                }
+            }
         }
         physics.SetVelocity(character.Body, velocity);
+    }
+
+    // Until the center reaches a new tread, the rounded lower cap can see the edge as a steep ramp.
+    // Keep supporting the leading foot only while the same static tread remains within reach.
+    private bool OnTread(PhysicsWorld physics, in CharacterState character, BodyState pose, float inset, ref RayHit hit) {
+        const float flatNormalY = 0.999f;
+        if (!character.Grounded || hit.Normal.Y >= flatNormalY) {
+            return false;
+        }
+        var velocity = pose.LinearVelocity;
+        float speed = MathF.Sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z);
+        if (speed == 0) {
+            return false;
+        }
+        var forward = new Vector3(velocity.X / speed, 0, velocity.Z / speed);
+        float feet = pose.Position.Y - Height / 2;
+        var origin = hit.Entity == character.Ground
+            ? hit.Point + forward * inset
+            : pose.Position + forward * (Radius + inset);
+        origin.Y = feet + inset;
+        if (!physics.Raycast(origin, Vector3.UnitY * (-3 * inset), out var tread, Mask, false, character.Body, Category)
+            || tread.Entity != character.Ground || tread.Normal.Y < Math.Max(flatNormalY, MinimumGroundNormalY)
+            || physics.MotionOf(tread.Entity) != Motion.Static) {
+            return false;
+        }
+        hit = tread;
+        return true;
+    }
+
+    private bool TryStep(
+        PhysicsWorld physics,
+        ref CharacterState character,
+        BodyState pose,
+        float groundY,
+        Vector3 travel,
+        float inset
+    ) {
+        var body = character.Body;
+        float length = MathF.Sqrt(travel.X * travel.X + travel.Z * travel.Z);
+        if (length == 0) {
+            return false;
+        }
+        // Look only as far as the next footfall. A smaller cap clears the floor and detects a riser even at rest against it.
+        var margin = travel * (inset / length);
+        float halfSegment = Height / 2 - Radius;
+        var ankle = pose.Position - Vector3.UnitY * halfSegment;
+        if (!physics.SphereCast(ankle, Radius - inset, travel + 2 * margin, out var face, Mask, false, body, Category)
+            || face.Normal.Y >= MinimumGroundNormalY || physics.MotionOf(face.Entity) != Motion.Static) {
+            return false;
+        }
+
+        // Probe just inside the lip. Limit the rise from the supporting surface, independent of solver penetration.
+        var above = face.Point + margin;
+        above.Y = groundY + StepHeight + inset;
+        var down = new Vector3(0, -StepHeight - inset, 0);
+        if (!physics.Raycast(above, down, out var tread, Mask, false, body, Category)
+            || tread.Entity != face.Entity || tread.Normal.Y < MinimumGroundNormalY || tread.Point.Y > groundY + StepHeight) {
+            return false;
+        }
+        float rise = tread.Point.Y - (pose.Position.Y - Height / 2);
+        if (rise <= inset) {
+            return false;
+        }
+
+        // Sweep the head through the ascent. A separate occupancy test covers initial overlaps ignored by casts.
+        // Keep one inset above the corner until the center crosses it, so contacts cannot kick the capsule into the air.
+        var lift = Vector3.UnitY * (rise + inset);
+        var head = pose.Position + Vector3.UnitY * halfSegment;
+        var toLip = new Vector3(above.X - head.X, 0, above.Z - head.Z);
+        var raised = Body.Capsule(pose.Position + lift, Radius, halfSegment) with { Category = Category, Mask = Mask };
+        if (physics.SphereCast(head, Radius, lift, out _, Mask, false, body, Category)
+            || toLip == Vector3.Zero || physics.SphereCast(head + lift, Radius, toLip, out _, Mask, false, body, Category)
+            || !physics.TryOverlap(raised, [], out _, false, body)
+            || physics.ShapeCast(raised, travel, out _, false, body)) {
+            return false;
+        }
+        // Leave all horizontal motion to the solver so thin walls and triggers behave as on level ground.
+        physics.SetPose(body, raised.Position, pose.Rotation);
+        character.Ground = tread.Entity;
+        return true;
     }
 
     private void Validate() {
@@ -154,8 +247,9 @@ public sealed record CharacterMotor {
         static bool Nonnegative(float value) => float.IsFinite(value) && value >= 0;
         if (!Positive(Radius) || !Positive(Height) || Height / 2 - Radius <= 0.0025f || !Positive(Density) ||
             !Nonnegative(Speed) || !Nonnegative(GroundAcceleration) || !Nonnegative(AirAcceleration) || !Positive(JumpSpeed) ||
-            !Positive(GroundDistance) || MinimumGroundNormalY is not (> 0 and <= 1) || CoyoteTicks < 0 || JumpBufferTicks < 0) {
-            throw new ArgumentException("Expected a valid capsule, speed, ground probe and nonnegative jump windows.");
+            !Nonnegative(StepHeight) || !Positive(GroundDistance) || MinimumGroundNormalY is not (> 0 and <= 1) ||
+            CoyoteTicks < 0 || JumpBufferTicks < 0) {
+            throw new ArgumentException("Expected a valid capsule and ground probe, nonnegative speed, step height and jump windows.");
         }
     }
 }
