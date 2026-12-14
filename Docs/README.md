@@ -29,6 +29,7 @@ round per tick.
 | [Deckbuilder](../Examples/Deckbuilder) | Click two cards, resolve with Enter, save with F5 and restore with F9 | [Commands and previews](../Examples/Deckbuilder/Simulation/Encounter.cs) |
 | [Horde](../Examples/Horde) | Use Tab to switch between swarm and maze pursuit | [Crowd movement](../Examples/Horde/Simulation) |
 | [Playground](../Examples/Playground) | Select stacks, gates or the obstacle course with 1, 2 or 3 | [Physics setup](Physics.md) and [character movement](../Examples/Playground/Simulation/Course.cs) |
+| [Survivor](../Examples/Survivor) | Hold an arena against waves with up to four players. Escape opens the menu to host or join | [Rules](../Examples/Survivor/Simulation/Game.cs), [scenario checks](../Examples/Survivor/Checks/Check.cs) and [cautious views](../Examples/Survivor/View/Stage.cs) |
 
 ## Where to make a change
 
@@ -54,7 +55,7 @@ executable and install the [native prerequisites](Physics.md).
 ./Tests/Check.ps1 -Godot $godot -Physics
 ```
 
-This adds all five headless games, separate TCP and UDP rooms with a
+This adds all six headless games, separate TCP and UDP rooms with a
 disconnect and replay, and solver checks. Add `-Bench` for short
 measurements. Test exports separately on each target. See the
 [export checks](Authoring.md#export-checks).

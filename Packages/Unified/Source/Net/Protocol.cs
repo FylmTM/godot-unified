@@ -106,8 +106,29 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         Span<byte> expected = stackalloc byte[HeaderSize];
         Header(expected, live);
         if (!expected.SequenceEqual(source)) {
-            throw new InvalidDataException("Incompatible game, rules, input format, player count or tick rate.");
+            throw new InvalidDataException(HeaderDifference(expected, source));
         }
+    }
+
+    // Name the first part that differs, so a stale recording says whether the rules, the input or the tick rate moved.
+    private static string HeaderDifference(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual) {
+        if (actual.Length < HeaderSize || !actual[..8].SequenceEqual(expected[..8])) {
+            return "Not a Unified file or room of this version.";
+        }
+        ulong rules = BinaryPrimitives.ReadUInt64LittleEndian(actual[8..]);
+        if (rules != BinaryPrimitives.ReadUInt64LittleEndian(expected[8..])) {
+            return $"Incompatible rules {rules:x16}, expected {BinaryPrimitives.ReadUInt64LittleEndian(expected[8..]):x16}: " +
+                "the game, version, input format, state layout or content differs.";
+        }
+        int rate = BinaryPrimitives.ReadInt32LittleEndian(actual[16..]);
+        if (rate != BinaryPrimitives.ReadInt32LittleEndian(expected[16..])) {
+            return $"Incompatible tick rate {rate} Hz, expected {BinaryPrimitives.ReadInt32LittleEndian(expected[16..])} Hz.";
+        }
+        int slots = BinaryPrimitives.ReadUInt16LittleEndian(actual[20..]);
+        if (slots != BinaryPrimitives.ReadUInt16LittleEndian(expected[20..])) {
+            return $"Incompatible player count {slots}, expected {BinaryPrimitives.ReadUInt16LittleEndian(expected[20..])}.";
+        }
+        return $"Incompatible input size {BinaryPrimitives.ReadUInt16LittleEndian(actual[22..])} bytes, expected {TInput.Size}.";
     }
 
     internal static TInput Decode(ReadOnlySpan<byte> source) {

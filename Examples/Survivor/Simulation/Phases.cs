@@ -38,8 +38,10 @@ internal static class Phases {
                 } else if (alive == 0 && !arena.Tuning.Endless) {
                     arena.Phase = Phase.Over;
                     arena.OverHold.Start(game.Tick, Tuning.OverHoldTicks);
+                    bool raised = arena.Wave + 1 > arena.BestWave;
                     arena.BestWave = Math.Max(arena.BestWave, arena.Wave + 1);
-                    game.Emit(new MatchOver(game.Tick - arena.MatchStart, arena.Wave + 1, arena.BestWave));
+                    arena.Result = new MatchOver(game.Tick - arena.MatchStart, arena.Wave + 1, arena.BestWave, raised);
+                    game.Emit(arena.Result);
                 }
                 break;
             case Phase.Over:

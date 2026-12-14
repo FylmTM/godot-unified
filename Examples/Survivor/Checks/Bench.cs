@@ -18,6 +18,8 @@ public partial class Main {
     private void Bench() {
         try {
             using var run = new Driver(Game.Start(_level, roster: [P1, P2, P3, P4], population: BenchPopulation), P1, P2, P3, P4);
+            // Time the game as it ships, without the second run of each tick that checks use.
+            run.Session.VerifyRollback = false;
             run.Step(BenchWarmup);
             var batches = new double[BenchBatches];
             long allocated = 0;

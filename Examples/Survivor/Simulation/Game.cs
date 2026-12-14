@@ -30,10 +30,10 @@ public static class Game {
         Tuning? tuning = null,
         int population = 0
     ) {
-        var pace = tuning ?? Tuning.Play.For(setup.Difficulty);
-        if (population > 0) {
-            pace = Tuning.Bench(population);
+        if (tuning != null && population > 0) {
+            throw new ArgumentException("A population brings its own bench tuning. Pass one or the other.");
         }
+        var pace = population > 0 ? Tuning.Bench(population) : tuning ?? Tuning.Play.For(setup.Difficulty);
         var scratch = new Scratch();
         return new Match<ArenaState, Controls>(
             roster ?? new PlayerRef[Slots],

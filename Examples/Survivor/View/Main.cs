@@ -81,19 +81,17 @@ public partial class Main : Node3D {
         var match = Game.Start(_level, setup);
         var entry = new Controls(Role: role);
         var options = new RoomOptions { MinimumPlayers = 1, OnDisconnect = Disconnected.Leave, Transport = play.Transport };
-        var game = play.Mode switch {
-            PlayMode.Listen => match.Listen(
-                _protocol,
-                Sample,
-                new IPEndPoint(IPAddress.Parse(play.Host), play.Port),
-                options: options,
-                entry: entry
-            ),
-            PlayMode.Online => match.Join(_protocol, Sample, play.Host, play.Port, play.Ticket, transport: play.Transport, entry: entry),
-            PlayMode.Watch => match.Watch(_protocol, play.Host, play.Port, transport: play.Transport),
-            PlayMode.Replay => match.Replay(_protocol, play.ReplayPath),
-            _ => match.Local(Game.Hz, Sample)
-        };
+        // Hosting again may reuse the old room's port, so the old game closes first. If the new one cannot start, a
+        // local match stays behind the menu.
+        _game?.Dispose();
+        _game = null!;
+        GameHost<ArenaState, Controls> game;
+        try {
+            game = Open(match, play, entry, options);
+        } catch {
+            Host(Game.Start(_level, setup).Local(Game.Hz, Sample), setup);
+            throw;
+        }
         _role = role;
         Host(game, setup);
         if (_game.Mode == PlayMode.Local && seated) {
@@ -108,6 +106,21 @@ public partial class Main : Node3D {
             _ => $"Local  ·  {difficulty}"
         };
     }
+
+    private GameHost<ArenaState, Controls> Open(Match<ArenaState, Controls> match, GameLaunch play, Controls entry, RoomOptions options) =>
+        play.Mode switch {
+            PlayMode.Listen => match.Listen(
+                _protocol,
+                Sample,
+                new IPEndPoint(IPAddress.Parse(play.Host), play.Port),
+                options: options,
+                entry: entry
+            ),
+            PlayMode.Online => match.Join(_protocol, Sample, play.Host, play.Port, play.Ticket, transport: play.Transport, entry: entry),
+            PlayMode.Watch => match.Watch(_protocol, play.Host, play.Port, transport: play.Transport),
+            PlayMode.Replay => match.Replay(_protocol, play.ReplayPath),
+            _ => match.Local(Game.Hz, Sample)
+        };
 
     /// <summary>Replace the running game and bind the views to it.</summary>
     private void Host(GameHost<ArenaState, Controls> game, Setup setup) {

@@ -403,6 +403,14 @@ public sealed class Scenario<TState, TInput>
                 var client = player.Client;
                 try {
                     client.Pump();
+                } catch (InvalidDataException error) {
+                    // State the referee never sees, such as a cache filled on first use, diverges only on peers.
+                    string field = client.LastMismatch is { Length: > 0 } mismatch ? $" {mismatch}." : "";
+                    throw new ScenarioException(
+                        $"{player.Name} disagreed with the referee. {error.Message}{field} Run Rollback() and look for state " +
+                        $"kept outside the frame. {Status()}",
+                        error
+                    );
                 } catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException) {
                     throw new ScenarioException($"{player.Name} lost the room. {Status()}", error);
                 }

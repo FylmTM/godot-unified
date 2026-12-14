@@ -1,4 +1,4 @@
-# The solver boundary converts fixed-point rules values to the floats Box3D takes. Every other file under
-# Simulation/ is checked as gameplay code.
+# The solver boundary converts fixed-point rules values to the floats Box3D takes, so only the float rule is off there.
+# Every other rule, and every other file under Simulation/, is checked as gameplay code.
 [Simulation/Bodies.cs]
-unified_simulation = false
+dotnet_diagnostic.UNI002.severity = none

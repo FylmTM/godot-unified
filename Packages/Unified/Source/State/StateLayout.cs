@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -57,7 +58,12 @@ internal static class TypeLayout {
             return;
         }
         if (type.IsEnum) {
-            text.Append(type.Name).Append(':').Append(Enum.GetUnderlyingType(type).Name);
+            // Members count too: a new enemy kind changes what a recorded value means.
+            text.Append(type.Name).Append(':').Append(Enum.GetUnderlyingType(type).Name).Append('[');
+            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Static).OrderBy(field => field.MetadataToken)) {
+                text.Append(field.Name).Append('=').Append(Convert.ToString(field.GetRawConstantValue(), CultureInfo.InvariantCulture)).Append(',');
+            }
+            text.Append(']');
             return;
         }
         text.Append(type.Name);

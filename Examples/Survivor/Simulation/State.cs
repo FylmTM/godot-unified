@@ -16,6 +16,8 @@ public struct ArenaState {
     /// <summary>The most waves survived. Starts from the Setup and rises when a match ends past it.</summary>
     public int BestWave;
     public Countdown OverHold;
+    /// <summary>How the last match ended, kept for the match-over panel, including for a guest who joins during it.</summary>
+    public MatchOver Result;
     public ulong Seed;
     public RandomStream Spawns;
     public Members<Character> Characters;
@@ -97,7 +99,8 @@ public readonly record struct GemCollected(Handle<Gem> Gem, PlayerRef Player, in
 public readonly record struct LeveledUp(PlayerRef Player, int Level, Fix3 Position);
 public readonly record struct MatchStarted(PlayerRef Player, Fix3 Position);
 /// <summary>The match's length in ticks, the waves it reached and the record after it.</summary>
-public readonly record struct MatchOver(int Ticks, int Waves, int BestWave);
+/// <summary>A match ended. Raised says it beat the record the match started with.</summary>
+public readonly record struct MatchOver(int Ticks, int Waves, int BestWave, bool Raised);
 
 /// <summary>
 /// One player's controls for a tick. The stick and dash steer. A pick names the card and the level whose cards were

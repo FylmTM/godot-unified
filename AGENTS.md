@@ -93,6 +93,7 @@ breaks by hand because `dotnet format` preserves existing wrapping.
   physics or frame lifecycle change, run
   `dotnet run --project Tests/Physics -c Release`. Append `-- --bench`
   for stack, terrain and worker comparisons. See [physics](Docs/Physics.md)
-  for prerequisites. Build and check `Examples/Playground` like Minimal.
+  for prerequisites. Build and check `Examples/Playground` and
+  `Examples/Survivor` like Minimal. Survivor accepts `-- --bench`.
   Run `dotnet format <project.csproj> --no-restore --verify-no-changes`
   on each changed C# project outside the solution.

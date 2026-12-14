@@ -33,6 +33,7 @@ public partial class Main {
             CheckRespawn();
             CheckContact();
             CheckRecord();
+            CheckRehost();
             CheckOnlineEntries();
             CheckScenarios();
             GD.Print($"Survivor checks passed in {clock.Elapsed.TotalSeconds:0.0} s.");
@@ -370,6 +371,9 @@ public partial class Main {
                 Present(1.0 / Game.Hz);
             }
             Expect(over != null && early > 0, $"Round {round + 1} ended {over} after {early} predicted announcements.");
+            Present(1.0 / Game.Hz);
+            string expected = round == 0 ? "New best!" : $"Record {over!.Value.BestWave} waves";
+            Expect(_hud.OverText?.Contains(expected) == true, $"Round {round + 1} showed \"{_hud.OverText}\", not {expected}.");
             int saved = _record.Best(Difficulty.Normal);
             if (round == 0) {
                 best = over!.Value.BestWave;
@@ -380,6 +384,21 @@ public partial class Main {
         }
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(CheckRecordPath));
         GD.Print($"Record passed. Wave {best} saved once verified, kept on a repeat.");
+    }
+
+    /// <summary>Hosting again from the menu reuses the port the last room held.</summary>
+    private void CheckRehost() {
+        int port;
+        using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0)) {
+            probe.Start();
+            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        var play = new GameLaunch(PlayMode.Listen, "127.0.0.1", port);
+        Launch(play, default, Role.Gunner, seated: true);
+        Launch(play, default, Role.Runner, seated: true);
+        Expect(_game.Mode == PlayMode.Listen && _game.ListeningPort == port, $"Hosting again left {_game.Mode} on {_game.ListeningPort}.");
+        Launch(new GameLaunch(PlayMode.Local, "127.0.0.1", port), default, Role.Gunner, seated: false);
+        GD.Print("Rehost passed. A second room took the first one's port.");
     }
 
     /// <summary>Roles chosen before hosting and joining reach every peer on the players' first tick.</summary>

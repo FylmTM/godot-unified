@@ -21,8 +21,6 @@ internal partial class Hud : CanvasLayer {
     private readonly PanelContainer _over = new() { Position = new Vector2(390, 250), Visible = false };
     private readonly Label _overText = Text(0, 0, 24, "fff4cf");
     private double _bannerLeft;
-    private MatchOver? _lastOver;
-    private int _bestBefore;
 
     /// <summary>The card index pressed, 0 or 1.</summary>
     public event Action<int>? Picked;
@@ -66,13 +64,13 @@ internal partial class Hud : CanvasLayer {
         return label;
     }
 
+    /// <summary>The match-over panel's text while it is shown.</summary>
+    internal string? OverText => _over.Visible ? _overText.Text : null;
+
     public void Bind(GameHost<ArenaState, Controls> game) {
-        _lastOver = null;
         _bannerLeft = 0;
         _banner.Text = "";
-        _bestBefore = game.Verified.BestWave;
         game.Events<MatchStarted>().Confirmed += _ => Banner("Hold out!");
-        game.Events<MatchOver>().Confirmed += over => _lastOver = over.Value;
         game.Events<PlayerJoined>().Confirmed += joined => Banner(joined.Value.Returning ? $"P{joined.Value.Player.Id} is back" : $"P{joined.Value.Player.Id} joined");
         game.Events<PlayerLeft>().Confirmed += left => Banner($"P{left.Value.Player.Id} left");
         game.Events<LeveledUp>().Confirmed += up => Banner($"P{up.Value.Player.Id} reached level {up.Value.Level}");
@@ -125,13 +123,12 @@ internal partial class Hud : CanvasLayer {
         }
         _roster.Text = roster.ToString();
         PresentLocal(frames, local, seatless);
-        if (arena.Phase == Phase.Over && _lastOver is { } over) {
-            _over.Visible = true;
-            string record = over.BestWave > _bestBefore ? "New best!" : $"Record {over.BestWave} waves";
+        // Drawn from verified state, so a guest who joins while the panel is up sees it too.
+        _over.Visible = arena.Phase == Phase.Over;
+        if (_over.Visible) {
+            var over = arena.Result;
+            string record = over.Raised ? "New best!" : $"Record {over.BestWave} waves";
             _overText.Text = $"Survived {Clock(over.Ticks)}\nReached wave {over.Waves}\n{record}";
-        } else if (_over.Visible) {
-            _over.Visible = false;
-            _bestBefore = arena.BestWave;
         }
         if (_bannerLeft > 0) {
             _bannerLeft -= delta;

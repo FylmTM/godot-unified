@@ -85,6 +85,11 @@ internal static class ScenarioChecks {
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4).Rules);
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(OtherYard)).Rules);
         Check(Rules.Rules == new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(Yard)).Rules);
+        // A new enum member changes the fingerprint, so an old recording is refused at its header.
+        Check(
+            new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(Before.Arena)).Rules !=
+            new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(After.Arena)).Rules
+        );
         HostSetup(joinAt: 0);
         HostSetup(joinAt: 20);
         HostSetup(joinAt: 20, large: true);
@@ -200,6 +205,16 @@ internal static class ScenarioChecks {
         Channel.MaxImage = limit;
         Check(guest.Verified.Shouts >= shouts, $"guest saw {guest.Verified.Shouts} shouts");
         Check(Rules.Digest(guest.Session.Verified) == Rules.Digest(referee.Session.Verified));
+    }
+
+    private static class Before {
+        public enum Kind : byte { Grunt, Brute }
+        public record struct Arena(Kind Boss);
+    }
+
+    private static class After {
+        public enum Kind : byte { Grunt, Brute, Splitter }
+        public record struct Arena(Kind Boss);
     }
 
     private static Match<Yard, Stroll> StartEmpty() => new(new PlayerRef[4], frame => {

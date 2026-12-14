@@ -15,6 +15,8 @@ internal sealed class Driver : IDisposable {
 
     public Driver(Match<ArenaState, Controls> match, params PlayerRef[] players) {
         Match = match;
+        // Every tick runs twice from its checkpoint, so state kept outside the frame fails the check that touched it.
+        Match.Session.VerifyRollback = true;
         players.CopyTo(Seats, 0);
     }
 
