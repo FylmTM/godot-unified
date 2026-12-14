@@ -265,7 +265,7 @@ internal static class SessionChecks {
     }
 
     private static void Failures() {
-        using var busy = ShardRace.Start();
+        using var busy = new Session<int, int>(1, frame => frame.Create(), _ => { });
         foreach (var _ in busy.Verified.Query()) {
             Throws<InvalidOperationException>(() => busy.Advance());
             Throws<InvalidOperationException>(busy.Dispose);

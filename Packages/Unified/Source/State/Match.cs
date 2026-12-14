@@ -69,6 +69,7 @@ public readonly ref struct GameFrame<TState, TInput, TEvent>
     public PlayerRef PlayerAt(int slot) => Frame.PlayerAt(slot);
     public int SlotOf(PlayerRef player) => Frame.SlotOf(player);
     public ref readonly TInput Input(PlayerRef player) => ref Frame.Input(player);
+    public ref readonly TInput Input(int slot) => ref Frame.Input(slot);
     public void Emit(TEvent value) => Frame.Emit(value);
 
     /// <summary>Reserve a table during initialization. Its ID is determined by creation order.</summary>

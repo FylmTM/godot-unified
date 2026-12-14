@@ -25,6 +25,7 @@ internal static partial class Program {
         Measure("4096 ticks, one spawn each", 1, Grow);
         Arithmetic();
         StateTables();
+        Navigation();
         Rooms();
     });
 

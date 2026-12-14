@@ -12,14 +12,19 @@ internal static class Program {
         PlayerChecks.Run();
         SessionChecks.Run();
         NetworkChecks.Run();
+        NetworkChecks.CommandTicks();
         ArithmeticChecks.Run();
         StateChecks.Run();
+        RouteChecks.Run();
+        MeshChecks.Run();
         Console.WriteLine("Toy passed. Corrected pickups, ordered events, queries, storage and frame copies agree.");
     });
 
     private static void Correction() {
-        using var clean = ShardRace.Start();
-        using var live = ShardRace.Start();
+        using var reference = ShardRace.Start();
+        using var match = ShardRace.Start();
+        var clean = reference.Session;
+        var live = match.Session;
         var first = live.Verified.PlayerAt(0);
         var second = live.Verified.PlayerAt(1);
         var emitted = new List<TickEvent<Collected>>();
@@ -47,7 +52,8 @@ internal static class Program {
         Check(live.Verified.Tick == 1 && live.Predicted.Tick == 4);
         Check(confirmed.Count == 0 && emitted is [{ Tick: 2 }] && emitted[0].Value.Winner == second);
         var contested = emitted[0].Value.Shard;
-        Check(live.Verified.Exists(contested) && !live.Predicted.Exists(contested));
+        Check(live.Verified.Read(match.Verified.Shards).Contains(contested));
+        Check(!live.Predicted.Read(match.Predicted.Shards).Contains(contested));
 
         live.Submit(2, 0, moves[1]);
         live.Reconcile();
@@ -56,12 +62,14 @@ internal static class Program {
         Check(retracted.Count == 1 && retracted[0] == emitted[0]);
         Check(confirmed.SequenceEqual(expected) && emitted.Skip(1).SequenceEqual(expected));
         Check(confirmed is [{ Tick: 2 }, { Tick: 4 }] && confirmed.All(e => e.Value.Winner == first));
-        Check(live.Predicted.Count == 2 && live.Verified.Count == 2);
-        foreach (var player in clean.Verified.Query().With<PlayerRef>()) {
-            int points = clean.Verified.Read<PlayerRef>(player) == first ? 2 : 0;
-            Check(live.Verified.Read<Score>(player).Points == points);
-            Check(live.Verified.Read<Position>(player) == clean.Verified.Read<Position>(player));
-            Check(live.Predicted.Read<Score>(player) == clean.Predicted.Read<Score>(player));
+        Check(StateHash.Match(live.Verified) == StateHash.Match(clean.Verified));
+        Check(StateHash.Match(live.Predicted) == StateHash.Match(clean.Verified));
+        Check(live.Verified.Read(match.Verified.Shards).Count == 0);
+        var runners = live.Verified.Read(match.Verified.Runners);
+        Check(runners.Count == 2);
+        foreach (var id in runners) {
+            ref readonly var runner = ref runners.Read(id);
+            Check(runner.Points == (runner.Player == first ? 2 : 0));
         }
     }
 }
