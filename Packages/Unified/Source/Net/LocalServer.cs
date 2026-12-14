@@ -13,6 +13,8 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         internal int Sent = sent;
         internal byte[]? Image;
         internal int Offset;
+        internal int Completed;
+        internal int Total;
         internal int JournalTick;
         internal int JournalEnd;
         internal bool Transferring => Image != null || JournalTick < JournalEnd;
@@ -23,6 +25,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         internal readonly TInput[] Inputs = new TInput[window];
         internal PlayerRef Member = member;
         internal Guid Ticket;
+        internal long Attempt;
         internal Peer? Peer;
         internal int Received;
     }
@@ -75,7 +78,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             _seats[i] = new Seat(session.PredictionWindow + LocalClient<TInput, TEvent>.BufferLimit, member);
             _nextPlayer = Math.Max(member.Id, _nextPlayer);
         }
-        _rows = new byte[Math.Max(session.PredictionWindow + 1, protocol.TickRate + 1)][];
+        _rows = new byte[Math.Max(_seats[0].Inputs.Length + 1, protocol.TickRate + 1)][];
         for (int i = 0; i < _rows.Length; i++) {
             _rows[i] = new byte[protocol.RowSize];
         }
@@ -141,14 +144,32 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         return true;
     }
 
+    /// <summary>All pending writes have reached the local TCP socket or have been acknowledged by UDP peers.</summary>
+    public bool Drained {
+        get {
+            foreach (var seat in _seats) {
+                if (seat.Peer is { } peer && !Finished(peer)) {
+                    return false;
+                }
+            }
+            foreach (var peer in _spectators) {
+                if (!Finished(peer)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private bool Finished(Peer peer) => !peer.Transferring && peer.Sent == Tick && peer.Link.Drained;
+
     /// <summary>After the last step, flush pending rows to the remaining peers. UDP also waits for acknowledgements.</summary>
     public bool Drain(TimeSpan timeout) {
         ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
         long start = Environment.TickCount64;
-        bool Finished(Peer peer) => !peer.Transferring && peer.Sent == Tick && peer.Link.Drained;
         while (true) {
             Pump();
-            if (_seats.All(seat => seat.Peer == null || Finished(seat.Peer)) && _spectators.TrueForAll(Finished)) {
+            if (Drained) {
                 return true;
             }
             if (Environment.TickCount64 - start >= timeout.TotalMilliseconds) {
@@ -170,7 +191,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
                 SendFrames(peer, seat.Received - Tick);
                 ReceiveInputs(seat, peer);
                 peer.Link.Acknowledge();
-                if (_options.IdleTimeout > TimeSpan.Zero && !peer.Transferring && seat.Received <= Tick &&
+                if (_options.IdleTimeout > TimeSpan.Zero && seat.Received <= Tick &&
                     now - peer.Link.LastReceive > _options.IdleTimeout.TotalMilliseconds) {
                     Drop(seat);
                 }
@@ -219,11 +240,17 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             peer.Image = null;
         }
         const int burst = 256;
-        for (int i = 0; i < burst && peer.JournalTick < peer.JournalEnd; i++) {
-            if (!link.Send(_journal.At(peer.JournalTick + 1))) {
+        int rows = Math.Min(burst, peer.JournalEnd - peer.JournalTick);
+        while (rows > 0) {
+            var bytes = _journal.Block(peer.JournalTick + 1, rows);
+            int sent = link.Transfer(bytes[peer.Offset..]);
+            int total = peer.Offset + sent;
+            peer.JournalTick += total / _protocol.RowSize;
+            peer.Offset = total % _protocol.RowSize;
+            if (total < bytes.Length) {
                 return;
             }
-            peer.JournalTick++;
+            rows -= total / _protocol.RowSize;
         }
         if (peer.Transferring) {
             return;
@@ -246,10 +273,15 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         while (peer.Link.Receive(length)) {
             var packet = peer.Link.Message(length);
             int tick = BinaryPrimitives.ReadInt32LittleEndian(packet);
+            if (tick < 0 && tick > int.MinValue && -tick > peer.Completed && -tick < peer.Total) {
+                peer.Completed = -tick;
+                continue;
+            }
             if (tick != seat.Received + 1 || tick - Tick > seat.Inputs.Length || tick <= Tick || peer.Transferring) {
                 throw new InvalidDataException("Input outside the negotiated window.");
             }
             seat.Inputs[tick % seat.Inputs.Length] = Protocol<TInput>.Decode(packet[4..]);
+            peer.Total = 0;
             seat.Received = tick;
         }
     }
@@ -320,16 +352,17 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
 
     private void Join(Channel link) {
         var hello = link.Message(Channel.HelloSize);
-        _protocol.ValidateHeader(hello[..24]);
+        _protocol.ValidateHeader(hello[..24], live: true);
         var ticket = new Guid(hello[24..40]);
         int tick = BinaryPrimitives.ReadInt32LittleEndian(hello[40..]);
         int window = BinaryPrimitives.ReadInt32LittleEndian(hello[44..]);
         ulong digest = BinaryPrimitives.ReadUInt64LittleEndian(hello[48..]);
         int predicted = BinaryPrimitives.ReadInt32LittleEndian(hello[56..]);
         int mode = BinaryPrimitives.ReadInt32LittleEndian(hello[60..]);
+        long attempt = BinaryPrimitives.ReadInt64LittleEndian(hello[64..]);
         bool watch = mode == 1;
         if (ticket == Guid.Empty || window != _session.PredictionWindow || tick < 0 || tick > Tick ||
-            predicted < tick || predicted - tick > _seats[0].Inputs.Length || mode is < 0 or > 1) {
+            predicted < tick || predicted - tick > _seats[0].Inputs.Length || mode is < 0 or > 3) {
             throw new InvalidDataException("Incompatible prediction history.");
         }
         if (tick == 0 && digest != _initial) {
@@ -345,6 +378,9 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
         if (!watch) {
             slot = Array.FindIndex(_seats, seat => seat.Ticket == ticket);
+            if (slot < 0 && mode is 2 or 3) {
+                throw new InvalidDataException("Expired player ticket.");
+            }
             if (slot < 0 && !Open) {
                 throw new InvalidDataException("Room closed.");
             }
@@ -354,13 +390,16 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             if (slot < 0) {
                 throw new InvalidDataException("No seat available.");
             }
+            if (_seats[slot].Peer != null && _seats[slot].Attempt >= attempt) {
+                throw new InvalidDataException("A newer connection holds this seat.");
+            }
             player = _seats[slot].Member;
             if (player == default) {
                 player = new PlayerRef(checked(_nextPlayer + 1));
             }
         }
 
-        bool restore = Tick > predicted || (watch || _options.ContinueOnDisconnect) && Tick != tick || (tick > 0 &&
+        bool restore = mode == 2 || Tick > predicted || (watch || _options.ContinueOnDisconnect) && Tick != tick || (tick > 0 &&
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
         var peer = new Peer(link, restore ? Tick : tick);
         if (restore) {
@@ -377,8 +416,9 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
                 throw new InvalidDataException("Recovery history exhausted.");
             }
         }
+        peer.Total = peer.Image?.Length ?? peer.JournalEnd;
         Span<byte> welcome = stackalloc byte[Channel.WelcomeSize];
-        _protocol.Header(welcome);
+        _protocol.Header(welcome, live: true);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[24..], slot);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[28..], Tick);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[32..], peer.Image?.Length ?? (peer.Transferring ? Channel.History : 0));
@@ -397,6 +437,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _nextPlayer = Math.Max(_nextPlayer, player.Id);
         assigned.Peer = peer;
         assigned.Ticket = ticket;
+        assigned.Attempt = attempt;
         assigned.Received = Tick;
         Connected++;
     }

@@ -12,7 +12,8 @@ public interface IGameInput<T> where T : unmanaged, IEquatable<T>, IGameInput<T>
 /// <summary>Use the same rules fingerprint, tick rate and state digest for recording, playback, server and peers.</summary>
 public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     internal const int HeaderSize = 24;
-    private const int Version = 1;
+    private const int RecordingVersion = 1;
+    private const int RoomVersion = 2;
 
     public ulong Rules { get; }
     public int TickRate { get; }
@@ -42,18 +43,18 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         }
     }
 
-    internal void Header(Span<byte> buffer) {
+    internal void Header(Span<byte> buffer, bool live = false) {
         "UNI2"u8.CopyTo(buffer);
-        BinaryPrimitives.WriteInt32LittleEndian(buffer[4..], Version);
+        BinaryPrimitives.WriteInt32LittleEndian(buffer[4..], live ? RoomVersion : RecordingVersion);
         BinaryPrimitives.WriteUInt64LittleEndian(buffer[8..], Rules);
         BinaryPrimitives.WriteInt32LittleEndian(buffer[16..], TickRate);
         BinaryPrimitives.WriteUInt16LittleEndian(buffer[20..], (ushort)Slots);
         BinaryPrimitives.WriteUInt16LittleEndian(buffer[22..], (ushort)TInput.Size);
     }
 
-    internal void ValidateHeader(ReadOnlySpan<byte> source) {
+    internal void ValidateHeader(ReadOnlySpan<byte> source, bool live = false) {
         Span<byte> expected = stackalloc byte[HeaderSize];
-        Header(expected);
+        Header(expected, live);
         if (!expected.SequenceEqual(source)) {
             throw new InvalidDataException("Incompatible game, rules, input format, player count or tick rate.");
         }
@@ -95,6 +96,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
     private VerifiedTick<TInput>? _check;
     private readonly ulong[] _expected = new ulong[64];
     internal int Pending { get; private set; }
+    internal string? Report { get; private set; }
     internal int Mismatch { get; private set; }
 
     internal void Apply<TEvent>(
@@ -152,8 +154,17 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         _check ??= Verify;
         try {
             session.Run(advance, _check);
-        } catch (InvalidDataException) when (!advance && Mismatch != 0) {
+        } catch (InvalidDataException error) when (!advance && Mismatch != 0) {
+            Report = error.Message;
+            int divergent = Mismatch;
+            using var prediction = new OwnedFrame();
+            session.CopyCheckpoint(divergent, prediction);
+            Mismatch = 0;
             session.RepairPrediction(_check);
+            var expected = session.CheckpointView(divergent);
+            if (expected.Difference(new ReadOnlyFrame(prediction)) is { } field) {
+                Report += $" {field}";
+            }
             repaired = true;
         }
         if (session.Verified.Tick != tick) {

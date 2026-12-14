@@ -5,6 +5,7 @@ namespace Unified;
 internal interface IGameStorage : IFrameExtension {
     TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged;
     void Append(ref StateHash hash);
+    string? Compare(IGameStorage actual);
     void Save(BinaryWriter writer);
     void Load(BinaryReader reader);
 }
@@ -62,6 +63,7 @@ internal sealed partial class GameStorage<TState> : IGameStorage where TState : 
 }
 
 internal interface ITableRows {
+    string? Compare(ITableRows actual);
     void Save(BinaryWriter writer);
     void Load(BinaryReader reader);
     ITableRows CreateCopy();

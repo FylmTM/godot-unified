@@ -7,7 +7,7 @@ namespace Unified;
 
 // Save validated field bits in metadata order, little endian. Managed layout is local only.
 // Marshal.OffsetOf gives interop offsets, which can differ even for a bool followed by a byte.
-internal static class ImageLayout<T> where T : unmanaged {
+internal static partial class ImageLayout<T> where T : unmanaged {
     private readonly record struct Run(int Offset, int Size, bool Boolean);
     private static readonly Run[] Fields;
     internal static readonly ulong Schema;

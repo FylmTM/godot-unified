@@ -42,8 +42,11 @@ internal sealed class InputJournal(int size, int limit) {
         Count++;
     }
 
-    internal ReadOnlySpan<byte> At(int tick) {
+    internal ReadOnlySpan<byte> At(int tick) => Block(tick, 1);
+
+    internal ReadOnlySpan<byte> Block(int tick, int rows) {
         int index = tick - 1;
-        return _pages[index / _perPage].AsSpan(index % _perPage * size, size);
+        int offset = index % _perPage;
+        return _pages[index / _perPage].AsSpan(offset * size, Math.Min(rows, _perPage - offset) * size);
     }
 }

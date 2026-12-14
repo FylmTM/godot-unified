@@ -19,6 +19,11 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private int _slot = -1;
     private int _sent;
     private bool _disposed;
+    private long _attempt;
+    private string _host = "";
+    private int _port;
+    private bool _recovering;
+    private bool _rebased;
     private bool _welcome;
     private bool _watch;
     private int _joinTick;
@@ -39,6 +44,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     public bool Spectating => _watch;
     public PlayerRef Player { get; private set; }
     public int Lead => _session.Predicted.Tick - _session.Verified.Tick;
+    public string? LastMismatch { get; private set; }
     public int Repairs { get; private set; }
     public event Action<int>? Resynchronized;
 
@@ -73,6 +79,10 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         if (_link != null || _connecting != null || (_slot >= 0 && watch) || (_watch && !watch)) {
             throw new InvalidOperationException("Disconnect before reconnecting in the same role.");
         }
+        // Different tries from this machine can arrive in reverse order.
+        _attempt = Math.Max(System.Diagnostics.Stopwatch.GetTimestamp(), _attempt + 1);
+        _host = host;
+        _port = port;
         _watch = watch;
         _connecting = _transport == RoomTransport.Tcp
             ? new Socket(SocketType.Stream, ProtocolType.Tcp)
@@ -98,13 +108,14 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         _connect = null;
         _link = channel;
         Span<byte> hello = stackalloc byte[Channel.HelloSize];
-        _protocol.Header(hello);
+        _protocol.Header(hello, live: true);
         Ticket.TryWriteBytes(hello[24..40]);
         BinaryPrimitives.WriteInt32LittleEndian(hello[40..], _session.Verified.Tick);
         BinaryPrimitives.WriteInt32LittleEndian(hello[44..], _session.PredictionWindow);
         BinaryPrimitives.WriteUInt64LittleEndian(hello[48..], _protocol.Digest(_session.Verified));
         BinaryPrimitives.WriteInt32LittleEndian(hello[56..], _watch ? _session.Predicted.Tick : InputTick);
-        BinaryPrimitives.WriteInt32LittleEndian(hello[60..], _watch ? 1 : 0);
+        BinaryPrimitives.WriteInt32LittleEndian(hello[60..], _watch ? 1 : _recovering ? 2 : _slot >= 0 ? 3 : 0);
+        BinaryPrimitives.WriteInt64LittleEndian(hello[64..], _attempt);
         channel.Send(hello);
     }
 
@@ -159,6 +170,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 _authority.Queue(_session, row[..^1], _slot, _local[next % _local.Length]);
             }
             Commit();
+            if (!Connected) {
+                return;
+            }
             Predict();
             // Reduce input lag after a stall. Wait for one more final tick before sampling again,
             // then wait for the effect of this change to reach the referee before acting on feedback.
@@ -183,10 +197,22 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     }
 
     private void Commit() {
-        if (_authority.Commit(_session)) {
-            Repairs++;
-            Resynchronized?.Invoke(_session.Verified.Tick);
+        try {
+            if (!_authority.Commit(_session)) {
+                return;
+            }
+        } catch (InvalidDataException) when (_authority.Mismatch != 0 && !_rebased && Connected) {
+            // Even replay from our verified checkpoint failed. Ask the referee for a clean base once.
+            // A second persistent divergence is a broken game or build and must stop play.
+            LastMismatch = _authority.Report;
+            _recovering = true;
+            Disconnect();
+            Connect(_host, _port);
+            return;
         }
+        LastMismatch = _authority.Report;
+        Repairs++;
+        Resynchronized?.Invoke(_session.Verified.Tick);
     }
 
     private bool Join(Channel link) {
@@ -198,14 +224,14 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             if (welcome.StartsWith("DENY"u8)) {
                 throw new RoomRejectedException(System.Text.Encoding.UTF8.GetString(welcome[4..].TrimEnd((byte)0)));
             }
-            _protocol.ValidateHeader(welcome[..24]);
+            _protocol.ValidateHeader(welcome[..24], live: true);
             int slot = BinaryPrimitives.ReadInt32LittleEndian(welcome[24..]);
             _joinTick = BinaryPrimitives.ReadInt32LittleEndian(welcome[28..]);
             int bytes = BinaryPrimitives.ReadInt32LittleEndian(welcome[32..]);
             int member = BinaryPrimitives.ReadInt32LittleEndian(welcome[36..]);
             _joinDigest = BinaryPrimitives.ReadUInt64LittleEndian(welcome[40..]);
             bool invalidSeat = _watch ? slot != -1 || member != 0 : (uint)slot >= _protocol.Slots || member <= 0;
-            if (invalidSeat || (_slot >= 0 && (slot != _slot || member != Player.Id)) || _joinTick < _session.Verified.Tick ||
+            if ((_recovering && bytes == 0) || invalidSeat || (_slot >= 0 && (slot != _slot || member != Player.Id)) || _joinTick < _session.Verified.Tick ||
                 bytes is < Channel.History or > Channel.MaxImage || (bytes == 0 && _joinTick > (_watch ? _session.Predicted.Tick : InputTick))) {
                 throw new InvalidDataException("Invalid room assignment.");
             }
@@ -222,7 +248,11 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         }
         if (_joining != null) {
             if (_image != null) {
+                int before = link.ReceivedBytes;
                 if (!link.Receive(_image)) {
+                    if (link.ReceivedBytes > before) {
+                        ReportProgress(link, link.ReceivedBytes);
+                    }
                     return false;
                 }
                 using var buffer = new MemoryStream(_image, writable: false);
@@ -230,18 +260,34 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 _image = null;
             } else {
                 int length = _protocol.RowSize;
+                int before = _joining.Verified.Tick;
                 for (int i = 0; i < 256 && _joining.Verified.Tick < _joinTick && link.Receive(length); i++) {
                     _authority.Apply(_joining, link.Message(length));
                 }
                 if (_joining.Verified.Tick < _joinTick) {
+                    if (_joining.Verified.Tick > before) {
+                        ReportProgress(link, _joining.Verified.Tick);
+                    }
                     return false;
                 }
             }
             if (_joining.Verified.Tick != _joinTick || _protocol.Digest(_joining.Verified) != _joinDigest) {
                 throw new InvalidDataException("Invalid state transfer.");
             }
-            _session.Restore(_joining);
-            _lastProgress = InputTick = _joinTick;
+            if (_recovering && _authority.Mismatch == _joinTick) {
+                var failed = _session.CheckpointView(_joinTick);
+                if (_joining.Verified.Difference(failed) is { } field) {
+                    LastMismatch += $" {field}";
+                }
+            }
+            _session.Restore(_joining, _recovering);
+            if (_recovering) {
+                _rebased = true;
+                _recovering = false;
+                Repairs++;
+            }
+            InputTick = Math.Max(InputTick, _joinTick);
+            _lastProgress = InputTick;
             _holdUntil = _nextFeedback = 0;
             _joining.Dispose();
             _joining = null;
@@ -274,6 +320,15 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             throw;
         }
         return true;
+    }
+
+    private void ReportProgress(Channel link, int completed) {
+        if (!_watch) {
+            Span<byte> receipt = stackalloc byte[sizeof(int) + TInput.Size];
+            receipt.Clear();
+            BinaryPrimitives.WriteInt32LittleEndian(receipt, -completed);
+            link.Send(receipt);
+        }
     }
 
     private void Predict() {

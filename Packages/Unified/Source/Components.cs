@@ -25,6 +25,7 @@ internal abstract class Components {
     internal abstract void CopyTo(Frame destination, int wordCount);
     internal abstract string Key { get; }
     internal abstract void Append(ref StateHash hash);
+    internal abstract string? Compare(Components? actual, int index);
 }
 
 internal sealed class Components<T> : Components where T : unmanaged {
@@ -45,6 +46,13 @@ internal sealed class Components<T> : Components where T : unmanaged {
             }
             return hash.Value;
         }
+    }
+
+    internal override string? Compare(Components? actual, int index) {
+        string path = $"Entity[{index}].{typeof(T).Name}";
+        return actual is Components<T> pool && pool.Contains(index)
+            ? ImageLayout<T>.Compare(in At(index), in pool.At(index), path)
+            : $"{path} missing";
     }
 
     internal override void Append(ref StateHash hash) {

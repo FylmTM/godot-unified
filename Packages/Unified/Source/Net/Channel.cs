@@ -5,7 +5,7 @@ namespace Unified.Net;
 // A message can span several socket reads or writes. Keep one of each in flight.
 // The handshake and each direction's tick messages have fixed, known lengths.
 internal sealed class Channel : IDisposable {
-    internal const int HelloSize = 64;
+    internal const int HelloSize = 72;
     internal const int WelcomeSize = 48;
     internal const int MaxImage = 32 * 1024 * 1024;
     internal const int History = -1;
@@ -16,6 +16,7 @@ internal sealed class Channel : IDisposable {
     private int _received;
     private int _sent;
     private int _length;
+    internal int ReceivedBytes => _received;
     internal long LastReceive { get; private set; } = Environment.TickCount64;
 
     internal Channel(Socket socket, int rowSize) : this(rowSize) {
@@ -34,7 +35,12 @@ internal sealed class Channel : IDisposable {
     internal ReadOnlySpan<byte> Message(int length) => _incoming.AsSpan(0, length);
     internal bool Drained => _sent == _length && (_datagram?.Drained ?? true);
     internal void Acknowledge() => _datagram?.Acknowledge();
-    internal void Poll() => _datagram?.Poll();
+    internal void Poll() {
+        if (_socket != null && _socket.Poll(0, SelectMode.SelectRead) && _socket.Available == 0) {
+            throw new EndOfStreamException("The other end of the room disconnected.");
+        }
+        _datagram?.Poll();
+    }
 
     internal bool Receive(int length) {
         return Receive(_incoming.AsSpan(0, length));

@@ -52,11 +52,14 @@ internal static partial class NetworkChecks {
         Burst();
         foreach (var transport in new[] { RoomTransport.Tcp, RoomTransport.Datagram }) {
             Admission(transport);
+            Retired(transport);
             Buffered(transport);
+            Rebase(transport);
         }
         LateJoinAndReplace();
         Journal();
         Repair();
+        Diagnostics();
     }
 
     private static void PortableSave() {
@@ -197,11 +200,46 @@ internal static partial class NetworkChecks {
         Check(server.IsConnected(First) && server.Connected == 1 && server.Rejected == 1);
     }
 
+    private static void Retired(RoomTransport transport) {
+        using var host = Shop();
+        var options = new RoomOptions { MinimumPlayers = 1, SpectatorLimit = 1, Transport = transport };
+        using var room = new LocalServer<Tap, int>(host.Session, Rules, options: options);
+        using var game = Shop();
+        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        player.Connect(room.Port);
+        void Drive() {
+            room.Pump();
+            player.Pump();
+        }
+        Until(() => player.Connected, Drive);
+        player.Disconnect();
+        Check(room.Release(First));
+        player.Connect(room.Port);
+        Throws<RoomRejectedException>(() => Until(() => player.Connected, Drive));
+        Check(room.Connected == 0 && room.CanJoin);
+        using var view = Shop();
+        using var watch = new LocalClient<Tap, int>(view.Session, Rules, transport: transport);
+        watch.Watch("127.0.0.1", room.Port);
+        Until(() => watch.Connected, () => { room.Pump(); watch.Pump(); });
+        Check(!room.CanWatch);
+        watch.Disconnect();
+        Until(() => room.CanWatch, room.Pump);
+        using var fresh = Shop();
+        using var guest = new LocalClient<Tap, int>(fresh.Session, Rules, transport: transport);
+        guest.Connect(room.Port);
+        Until(() => guest.Connected, () => { room.Pump(); guest.Pump(); });
+        Check(guest.Player != First && room.CanJoin);
+        room.Dispose();
+        Throws<EndOfStreamException>(() => Until(() => !guest.Connected, guest.Pump));
+    }
+
     private static void Buffered(RoomTransport transport) {
         using var host = Start();
         using var client = Start();
-        using var room = new LocalServer<Tap, int>(host, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
-        using var player = new LocalClient<Tap, int>(client, Rules, transport: transport, inputBuffer: 8);
+        var slow = new Protocol<Tap>(42, 8, 2, Digest);
+        var options = new RoomOptions { MinimumPlayers = 1, Transport = transport, HistoryBytes = 0 };
+        using var room = new LocalServer<Tap, int>(host, slow, options: options);
+        using var player = new LocalClient<Tap, int>(client, slow, transport: transport, inputBuffer: 8);
         player.Connect(room.Port);
         void Pump() {
             room.Pump();
@@ -266,6 +304,55 @@ internal static partial class NetworkChecks {
         Check(rewards == 1 && spectator.Verified.Tick == host.Verified.Tick);
     }
 
+    private static void Diagnostics() {
+        static Match<Inventory, Tap, int> Inspect(int price, short card) => new(2, frame => {
+            ref var bag = ref frame.State;
+            bag.Hand[3] = card;
+            bag.Items = frame.CreateTable<Loot>(2);
+            var items = frame.Edit(bag.Items);
+            bag.Last = items.Add(new Loot(First, price, default));
+        }, _ => { });
+        using var expected = Inspect(17, 4);
+        using var same = Inspect(17, 4);
+        using var wrongRow = Inspect(18, 4);
+        using var wrongCard = Inspect(17, 7);
+        var correct = expected.Session.Verified;
+        Check(correct.Difference(same.Session.Verified) == null);
+        Check(correct.Difference(wrongRow.Session.Verified) == "Loot#1[0].Value 17 vs 18");
+        Check(correct.Difference(wrongCard.Session.Verified) == "Inventory.Hand[3] 4 vs 7");
+    }
+
+    private static void Rebase(RoomTransport transport) {
+        using var host = Shop();
+        using var game = Shop(tick => tick is 1 or 3);
+        using var room = new LocalServer<Tap, int>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
+        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        int awards = 0, resets = 0;
+        game.Session.Confirmed += _ => awards++;
+        player.Resynchronized += _ => resets++;
+        player.Connect(room.Port);
+        void Drive() {
+            room.Pump();
+            player.Pump();
+        }
+        Until(() => player.Connected, Drive);
+        Check(player.Advance(default) && player.Advance(new Tap(1)));
+        Until(() => room.Step(), room.Pump);
+        Until(() => player.Connected && player.Repairs == 1, Drive);
+        Check(awards == 0 && resets == 1 && player.InputTick == 2);
+        Check(player.LastMismatch?.Contains("Inventory.Active True vs False") == true);
+        Check(Digest(game.Session.Verified) == Digest(host.Session.Verified));
+        Until(() => room.Step(), room.Pump);
+        Until(() => game.Session.Verified.Tick == 2, Drive);
+        Check(awards == 1 && Digest(game.Session.Verified) == Digest(host.Session.Verified));
+
+        // Do not repeatedly conceal a broken simulation by pulling new snapshots.
+        Check(player.Advance(default));
+        Until(() => room.Step(), room.Pump);
+        Throws<InvalidDataException>(() => Until(() => game.Session.Verified.Tick == 3, Drive));
+        Check(!player.Connected && awards == 1 && resets == 1);
+    }
+
     private static void Repair() {
         using var host = Shop();
         bool fault = true;
@@ -291,6 +378,7 @@ internal static partial class NetworkChecks {
         Check(player.Advance(default));
         fault = false;
         Until(() => game.Session.Verified.Tick == 1, Drive);
+        Check(player.LastMismatch?.Contains("Inventory.Active True vs False") == true);
         Check(player.Repairs == 1 && awarded == 1 && retracted == 1 && Digest(game.Session.Verified) == Digest(host.Session.Verified));
     }
 }

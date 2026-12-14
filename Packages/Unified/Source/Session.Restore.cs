@@ -18,6 +18,9 @@ public sealed partial class Session<TInput, TEvent> {
     internal Session<TInput, TEvent> Replica() =>
         new((PlayerRef[])_initial.Clone(), !TracksMembers, _initialize, _update, PredictionWindow, _predict);
 
+    internal void CopyCheckpoint(int tick, OwnedFrame destination) => At(tick).State.CopyTo(destination);
+    internal ReadOnlyFrame CheckpointView(int tick) => new(At(tick).State);
+
     // Called only for a failed digest, before Publish has dispatched any changes.
     // Reconstruct the previously displayed event lists, then regenerate the whole prediction once.
     internal void RepairPrediction(VerifiedTick<TInput> validate) {
@@ -57,8 +60,12 @@ public sealed partial class Session<TInput, TEvent> {
         inputs.CopyTo(At(tick).Inputs);
     }
 
-    internal void Restore(Session<TInput, TEvent> other) {
-        EnsureIdle();
+    internal void Restore(Session<TInput, TEvent> other, bool recoverMismatch = false) {
+        if (recoverMismatch && _faulted && !_executing) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        } else {
+            EnsureIdle();
+        }
         _live.EnsureNoQueries();
         foreach (var slot in _history) {
             slot.State.EnsureNoQueries();
@@ -72,5 +79,6 @@ public sealed partial class Session<TInput, TEvent> {
         _live.InvalidateBorrows();
         other.At(other._verified).State.CopyTo(_live);
         Seed(other._verified, other._live.Roster, other.LastInputs);
+        _faulted = false;
     }
 }
