@@ -11,6 +11,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private readonly Session<TInput, TEvent> _session;
     private readonly Protocol<TInput> _protocol;
     private readonly Authority<TInput> _authority;
+    private readonly RoomTransport _transport;
     private readonly TInput[] _local;
     private Channel? _link;
     private Socket? _connecting;
@@ -25,6 +26,14 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private byte[]? _image;
     private Session<TInput, TEvent>? _joining;
 
+    internal const int BufferLimit = 16;
+    /// <summary>Last accepted local input. May run ahead of prediction on a slow connection.</summary>
+    public int InputTick { get; private set; }
+    private int _lastProgress;
+    private int _holdUntil;
+    private int _nextFeedback;
+    public bool CanAdvance => Connected && !_watch && _session.Verified.Tick >= _holdUntil &&
+        InputTick - _session.Verified.Tick < _local.Length && InputTick - _lastProgress < _session.PredictionWindow;
     public Guid Ticket { get; }
     public bool Connected { get; private set; }
     public bool Spectating => _watch;
@@ -33,13 +42,26 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     public int Repairs { get; private set; }
     public event Action<int>? Resynchronized;
 
-    public LocalClient(Session<TInput, TEvent> session, Protocol<TInput> protocol, Guid ticket = default) {
+    public LocalClient(
+        Session<TInput, TEvent> session,
+        Protocol<TInput> protocol,
+        Guid ticket = default,
+        RoomTransport transport = RoomTransport.Tcp,
+        int inputBuffer = 0
+    ) {
         protocol.ValidateRoom(session);
+        if (!Enum.IsDefined(transport)) {
+            throw new ArgumentOutOfRangeException(nameof(transport));
+        }
+        _transport = transport;
         Ticket = ticket == Guid.Empty ? Guid.NewGuid() : ticket;
         _session = session;
         _protocol = protocol;
         _authority = new(protocol);
-        _local = new TInput[session.PredictionWindow];
+        if ((uint)inputBuffer > BufferLimit) {
+            throw new ArgumentOutOfRangeException(nameof(inputBuffer));
+        }
+        _local = new TInput[session.PredictionWindow + inputBuffer];
     }
 
     public void Connect(int port) => Connect(IPAddress.Loopback.ToString(), port);
@@ -52,7 +74,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             throw new InvalidOperationException("Disconnect before reconnecting in the same role.");
         }
         _watch = watch;
-        _connecting = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        _connecting = _transport == RoomTransport.Tcp
+            ? new Socket(SocketType.Stream, ProtocolType.Tcp)
+            : new Socket(SocketType.Dgram, ProtocolType.Udp);
         try {
             if (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address)) {
                 _connecting.Connect(address, port);
@@ -67,7 +91,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     }
 
     private void Hello() {
-        var channel = new Channel(_connecting!, _protocol.RowSize);
+        var channel = _transport == RoomTransport.Tcp
+            ? new Channel(_connecting!, _protocol.RowSize)
+            : new Channel(DatagramSocket.Connect(_connecting!), _protocol.RowSize);
         _connecting = null;
         _connect = null;
         _link = channel;
@@ -75,9 +101,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         _protocol.Header(hello);
         Ticket.TryWriteBytes(hello[24..40]);
         BinaryPrimitives.WriteInt32LittleEndian(hello[40..], _session.Verified.Tick);
-        BinaryPrimitives.WriteInt32LittleEndian(hello[44..], _local.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(hello[44..], _session.PredictionWindow);
         BinaryPrimitives.WriteUInt64LittleEndian(hello[48..], _protocol.Digest(_session.Verified));
-        BinaryPrimitives.WriteInt32LittleEndian(hello[56..], _session.Predicted.Tick);
+        BinaryPrimitives.WriteInt32LittleEndian(hello[56..], _watch ? _session.Predicted.Tick : InputTick);
         BinaryPrimitives.WriteInt32LittleEndian(hello[60..], _watch ? 1 : 0);
         channel.Send(hello);
     }
@@ -106,7 +132,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 Hello();
             }
             var link = _link ?? throw new InvalidOperationException("Connect before polling.");
-            if (!link.Flush() || (!Connected && !Join(link))) {
+            link.Poll();
+            link.Flush();
+            if (!Connected && !Join(link)) {
                 return;
             }
             int length = _protocol.RowSize;
@@ -117,16 +145,31 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 return;
             }
             SendInputs(link);
-            while (_session.Verified.Tick + _authority.Pending < _sent && link.Receive(length)) {
+            length++; // Live players receive one extra byte with their queue depth at the server.
+            int ahead = -1;
+            int available = Math.Min(_sent, _session.Predicted.Tick);
+            while (_session.Verified.Tick + _authority.Pending < available && link.Receive(length)) {
                 int next = _session.Verified.Tick + _authority.Pending + 1;
                 var row = link.Message(length);
                 int member = BinaryPrimitives.ReadInt32LittleEndian(row[(4 + _slot * (4 + TInput.Size))..]);
                 if (member != Player.Id) {
                     throw new InvalidDataException("Local member replaced without a new assignment.");
                 }
-                _authority.Queue(_session, row, _slot, _local[next % _local.Length]);
+                ahead = row[^1];
+                _authority.Queue(_session, row[..^1], _slot, _local[next % _local.Length]);
             }
             Commit();
+            Predict();
+            // Reduce input lag after a stall. Wait for one more final tick before sampling again,
+            // then wait for the effect of this change to reach the referee before acting on feedback.
+            int verified = _session.Verified.Tick;
+            if (ahead >= 0) {
+                _lastProgress = InputTick;
+            }
+            if (_local.Length > _session.PredictionWindow && ahead > 2 && verified >= _nextFeedback) {
+                _holdUntil = checked(verified + 1);
+                _nextFeedback = checked(InputTick + 1);
+            }
         } catch (Exception ex) when (ex is EndOfStreamException or SocketException) {
             Disconnect();
             Commit();
@@ -134,6 +177,8 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         } catch {
             Disconnect();
             throw;
+        } finally {
+            _link?.Acknowledge();
         }
     }
 
@@ -150,6 +195,9 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 return false;
             }
             var welcome = link.Message(Channel.WelcomeSize);
+            if (welcome.StartsWith("DENY"u8)) {
+                throw new RoomRejectedException(System.Text.Encoding.UTF8.GetString(welcome[4..].TrimEnd((byte)0)));
+            }
             _protocol.ValidateHeader(welcome[..24]);
             int slot = BinaryPrimitives.ReadInt32LittleEndian(welcome[24..]);
             _joinTick = BinaryPrimitives.ReadInt32LittleEndian(welcome[28..]);
@@ -158,7 +206,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             _joinDigest = BinaryPrimitives.ReadUInt64LittleEndian(welcome[40..]);
             bool invalidSeat = _watch ? slot != -1 || member != 0 : (uint)slot >= _protocol.Slots || member <= 0;
             if (invalidSeat || (_slot >= 0 && (slot != _slot || member != Player.Id)) || _joinTick < _session.Verified.Tick ||
-                bytes is < Channel.History or > Channel.MaxImage || (bytes == 0 && _joinTick > _session.Predicted.Tick)) {
+                bytes is < Channel.History or > Channel.MaxImage || (bytes == 0 && _joinTick > (_watch ? _session.Predicted.Tick : InputTick))) {
                 throw new InvalidDataException("Invalid room assignment.");
             }
             _slot = slot;
@@ -193,6 +241,8 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
                 throw new InvalidDataException("Invalid state transfer.");
             }
             _session.Restore(_joining);
+            _lastProgress = InputTick = _joinTick;
+            _holdUntil = _nextFeedback = 0;
             _joining.Dispose();
             _joining = null;
             Resynchronized?.Invoke(_joinTick);
@@ -201,13 +251,13 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         return true;
     }
 
-    /// <summary>Retain one-shot actions until accepted. False means waiting for a seat or a full prediction window.</summary>
+    /// <summary>Accept exactly one sample. Keep one-shot actions until accepted. Prediction can catch up during Pump.</summary>
     public bool Advance(TInput input) {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!Connected || _watch || Lead >= _local.Length) {
+        if (!CanAdvance) {
             return false;
         }
-        int tick = checked(_session.Predicted.Tick + 1);
+        int tick = checked(InputTick + 1);
         Span<byte> buffer = stackalloc byte[TInput.Size];
         buffer.Clear();
         input.Encode(buffer);
@@ -215,10 +265,8 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
             throw new InvalidDataException("Input does not round-trip.");
         }
         _local[tick % _local.Length] = input;
-        Authority<TInput>.Submit(_session, tick, _slot, Player, input);
-        if (!_session.Advance()) {
-            throw new InvalidOperationException("The client must be the only driver of its session.");
-        }
+        InputTick = tick;
+        Predict();
         try {
             SendInputs(_link!);
         } catch {
@@ -228,9 +276,19 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
         return true;
     }
 
+    private void Predict() {
+        while (_session.Predicted.Tick < InputTick && Lead < _session.PredictionWindow) {
+            int tick = _session.Predicted.Tick + 1;
+            Authority<TInput>.Submit(_session, tick, _slot, Player, _local[tick % _local.Length]);
+            if (!_session.Advance()) {
+                throw new InvalidOperationException("The client must be the only driver of its session.");
+            }
+        }
+    }
+
     private void SendInputs(Channel link) {
         Span<byte> packet = stackalloc byte[sizeof(int) + TInput.Size];
-        while (_sent < _session.Predicted.Tick) {
+        while (_sent < InputTick) {
             int tick = _sent + 1;
             BinaryPrimitives.WriteInt32LittleEndian(packet, tick);
             packet[4..].Clear();

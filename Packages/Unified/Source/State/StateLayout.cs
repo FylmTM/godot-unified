@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Unified;
 
@@ -21,11 +22,14 @@ internal static class StateLayout<T> where T : unmanaged {
         }
         solver |= type.IsDefined(typeof(SolverDataAttribute));
         if (type == typeof(float) || type == typeof(double) || type == typeof(Half) || type == typeof(decimal) ||
-            type == typeof(nint) || type == typeof(nuint) || !type.IsValueType || type.IsAutoLayout) {
+            type == typeof(nint) || type == typeof(nuint) || !type.IsValueType || type.IsAutoLayout || type.IsExplicitLayout) {
             return $"{path} uses {type.Name}. Store integer-backed values and handles in match data.";
         }
         if (!type.IsPrimitive) {
             foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)) {
+                if (field.IsDefined(typeof(FixedBufferAttribute))) {
+                    return $"{path}.{field.Name} is a fixed buffer. Use an inline array.";
+                }
                 var problem = Inspect(field.FieldType, $"{path}.{field.Name}", solver);
                 if (problem != null) {
                     return problem;

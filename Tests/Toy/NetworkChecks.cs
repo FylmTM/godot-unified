@@ -36,6 +36,7 @@ internal static partial class NetworkChecks {
         Loopback();
         BadHandshake();
         NetworkRecovery();
+        ImpairedRoom();
     }
 
     private static void RecordAndVerify() {

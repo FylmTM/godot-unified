@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace Unified;
 
-// Save integer fields in metadata order, little endian. Managed layout is local only.
+// Save validated field bits in metadata order, little endian. Managed layout is local only.
 // Marshal.OffsetOf gives interop offsets, which can differ even for a bool followed by a byte.
 internal static class ImageLayout<T> where T : unmanaged {
     private readonly record struct Run(int Offset, int Size, bool Boolean);
@@ -19,9 +19,18 @@ internal static class ImageLayout<T> where T : unmanaged {
         }
         StateHash key = default;
         var runs = new List<Run>();
+        var sizes = new Dictionary<Type, int>();
+        var offsets = new Dictionary<FieldInfo, int>();
         Visit(typeof(T), 0);
         Fields = runs.ToArray();
         Schema = key.Value;
+
+        int SizeOf(Type type) {
+            if (!sizes.TryGetValue(type, out int size)) {
+                sizes[type] = size = Measure(type);
+            }
+            return size;
+        }
 
         void Name(string name) {
             key.Add(name.Length);
@@ -37,9 +46,6 @@ internal static class ImageLayout<T> where T : unmanaged {
                 throw new InvalidOperationException("Invalid field layout.");
             }
             if (type.IsPrimitive || type.IsEnum) {
-                if (type == typeof(float)) {
-                    throw new NotSupportedException("Solver state requires input replay.");
-                }
                 bool boolean = type == typeof(bool);
                 if (!boolean && runs.Count > 0 && !runs[^1].Boolean && runs[^1].Offset + runs[^1].Size == offset) {
                     var previous = runs[^1];
@@ -48,9 +54,6 @@ internal static class ImageLayout<T> where T : unmanaged {
                     runs.Add(new Run(offset, size, boolean));
                 }
                 return;
-            }
-            if (type.IsExplicitLayout) {
-                throw new NotSupportedException($"Use sequential field layout for {type.Name}.");
             }
 
             var fields = type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
@@ -64,16 +67,16 @@ internal static class ImageLayout<T> where T : unmanaged {
                 return;
             }
             foreach (var field in fields) {
-                if (field.IsDefined(typeof(FixedBufferAttribute))) {
-                    throw new NotSupportedException("Use an inline array for fixed-size collections.");
+                if (!offsets.TryGetValue(field, out int position)) {
+                    offsets[field] = position = OffsetOf(field);
                 }
                 Name(field.Name);
-                Visit(field.FieldType, checked(offset + OffsetOf(field)));
+                Visit(field.FieldType, checked(offset + position));
             }
         }
     }
 
-    private static int SizeOf(Type type) {
+    private static int Measure(Type type) {
         var method = new DynamicMethod("Size", typeof(int), Type.EmptyTypes, true);
         var il = method.GetILGenerator();
         il.Emit(OpCodes.Sizeof, type);

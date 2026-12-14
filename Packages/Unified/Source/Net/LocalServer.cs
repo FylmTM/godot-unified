@@ -31,7 +31,9 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     private const int HandshakeTimeoutMs = 5000;
     private readonly List<(Channel Link, long Started)> _waiting = [];
     private readonly List<Peer> _spectators = [];
-    private readonly TcpListener _listener;
+    private readonly List<(Channel Link, long Started)> _refusals = [];
+    private readonly TcpListener? _listener;
+    private readonly DatagramSocket? _datagrams;
     private readonly Seat[] _seats;
     private readonly Session<TInput, TEvent> _session;
     private readonly Protocol<TInput> _protocol;
@@ -47,7 +49,14 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     public int Spectators => _spectators.Count;
     public int Rejected { get; private set; }
     public int Tick => _session.Verified.Tick;
-    public bool CanJoin => _session.Verified.ImageStorage != null || _journal.Count == Tick;
+    /// <summary>Close admission while allowing existing players to reconnect with their ticket.</summary>
+    public bool Open { get; set; } = true;
+    /// <summary>A new player can take a free seat. Existing players can always present their own ticket.</summary>
+    public bool CanJoin => Open && CanRecover && Array.Exists(_seats, static seat => seat.Ticket == Guid.Empty);
+    public bool CanWatch => Open && CanRecover && Spectators < _options.SpectatorLimit;
+    public bool IsConnected(PlayerRef player) =>
+        player != default && Array.Exists(_seats, seat => seat.Member == player && seat.Peer != null);
+    private bool CanRecover => _session.Verified.ImageStorage != null || _journal.Count == Tick;
 
     public LocalServer(Session<TInput, TEvent> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
         : this(session, protocol, new IPEndPoint(IPAddress.Loopback, port), options) { }
@@ -63,16 +72,21 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _seats = new Seat[protocol.Slots];
         for (int i = 0; i < _seats.Length; i++) {
             var member = session.Verified.PlayerAt(i);
-            _seats[i] = new Seat(session.PredictionWindow, member);
+            _seats[i] = new Seat(session.PredictionWindow + LocalClient<TInput, TEvent>.BufferLimit, member);
             _nextPlayer = Math.Max(member.Id, _nextPlayer);
         }
         _rows = new byte[Math.Max(session.PredictionWindow + 1, protocol.TickRate + 1)][];
         for (int i = 0; i < _rows.Length; i++) {
             _rows[i] = new byte[protocol.RowSize];
         }
-        _listener = new TcpListener(endpoint);
-        _listener.Start(PendingLimit);
-        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        if (_options.Transport == RoomTransport.Datagram) {
+            _datagrams = new DatagramSocket(endpoint);
+            Port = _datagrams.Port;
+        } else {
+            _listener = new TcpListener(endpoint);
+            _listener.Start(PendingLimit);
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        }
         session.Finalized += Remember;
     }
 
@@ -127,16 +141,35 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         return true;
     }
 
+    /// <summary>After the last step, flush pending rows to the remaining peers. UDP also waits for acknowledgements.</summary>
+    public bool Drain(TimeSpan timeout) {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+        long start = Environment.TickCount64;
+        bool Finished(Peer peer) => !peer.Transferring && peer.Sent == Tick && peer.Link.Drained;
+        while (true) {
+            Pump();
+            if (_seats.All(seat => seat.Peer == null || Finished(seat.Peer)) && _spectators.TrueForAll(Finished)) {
+                return true;
+            }
+            if (Environment.TickCount64 - start >= timeout.TotalMilliseconds) {
+                return false;
+            }
+            Thread.Sleep(1);
+        }
+    }
+
     public void Pump() {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _datagrams?.Receive();
         long now = Environment.TickCount64;
         foreach (var seat in _seats) {
             if (seat.Peer is not { } peer) {
                 continue;
             }
             try {
-                SendFrames(peer);
+                SendFrames(peer, seat.Received - Tick);
                 ReceiveInputs(seat, peer);
+                peer.Link.Acknowledge();
                 if (_options.IdleTimeout > TimeSpan.Zero && !peer.Transferring && seat.Received <= Tick &&
                     now - peer.Link.LastReceive > _options.IdleTimeout.TotalMilliseconds) {
                     Drop(seat);
@@ -152,11 +185,13 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             var peer = _spectators[i];
             try {
                 SendFrames(peer);
+                peer.Link.Acknowledge();
             } catch (Exception ex) when (IsPeerFailure(ex)) {
                 peer.Dispose();
                 _spectators.RemoveAt(i);
             }
         }
+        FlushRefusals(now);
         AcceptPlayers(now);
     }
 
@@ -170,8 +205,9 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
     }
 
-    private void SendFrames(Peer peer) {
+    private void SendFrames(Peer peer, int? ahead = null) {
         var link = peer.Link;
+        link.Poll();
         if (!link.Flush()) {
             return;
         }
@@ -198,7 +234,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             if (expired && next > _journal.Count) {
                 throw new InvalidDataException("Spectator fell behind the available history.");
             }
-            if (!link.Send(expired ? _journal.At(next) : _rows[next % _rows.Length])) {
+            if (!link.Send(expired ? _journal.At(next) : _rows[next % _rows.Length], ahead)) {
                 return;
             }
             peer.Sent++;
@@ -219,7 +255,10 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     }
 
     private void AcceptPlayers(long now) {
-        for (int i = 0; i < PendingLimit && _waiting.Count < PendingLimit && _listener.Pending(); i++) {
+        while (_waiting.Count < PendingLimit && _datagrams != null && _datagrams.TryAccept(out var datagram)) {
+            _waiting.Add((new Channel(datagram!, _protocol.RowSize), now));
+        }
+        for (int i = 0; i < PendingLimit && _waiting.Count < PendingLimit && _listener != null && _listener.Pending(); i++) {
             var socket = _listener.AcceptSocket();
             _waiting.Add((new Channel(socket, _protocol.RowSize), now));
         }
@@ -234,11 +273,48 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
                     continue;
                 }
                 Join(link);
+            } catch (InvalidDataException error) {
+                Rejected++;
+                Refuse(link, error.Message, now);
             } catch (Exception ex) when (IsPeerFailure(ex)) {
                 Rejected++;
                 link.Dispose();
             }
             _waiting.RemoveAt(i);
+        }
+    }
+
+    private void Refuse(Channel link, string reason, long now) {
+        Span<byte> response = stackalloc byte[Channel.WelcomeSize];
+        response.Clear();
+        "DENY"u8.CopyTo(response);
+        var text = System.Text.Encoding.UTF8;
+        if (text.GetByteCount(reason) > response.Length - 4) {
+            reason = "Incompatible game, rules or input format.";
+        }
+        text.GetBytes(reason, response[4..]);
+        try {
+            link.Send(response);
+            if (!link.Drained && _refusals.Count < PendingLimit) {
+                _refusals.Add((link, now));
+                return;
+            }
+        } catch (Exception ex) when (IsPeerFailure(ex)) { }
+        link.Dispose();
+    }
+
+    private void FlushRefusals(long now) {
+        for (int i = _refusals.Count - 1; i >= 0; i--) {
+            var (link, start) = _refusals[i];
+            try {
+                link.Poll();
+                link.Flush();
+                if (now - start < 1000 && !link.Drained) {
+                    continue;
+                }
+            } catch (Exception ex) when (IsPeerFailure(ex)) { }
+            link.Dispose();
+            _refusals.RemoveAt(i);
         }
     }
 
@@ -253,20 +329,29 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         int mode = BinaryPrimitives.ReadInt32LittleEndian(hello[60..]);
         bool watch = mode == 1;
         if (ticket == Guid.Empty || window != _session.PredictionWindow || tick < 0 || tick > Tick ||
-            predicted < tick || predicted - tick > window || mode is < 0 or > 1 || (watch && Spectators >= _options.SpectatorLimit)) {
-            throw new InvalidDataException("Incompatible history or spectator limit reached.");
+            predicted < tick || predicted - tick > _seats[0].Inputs.Length || mode is < 0 or > 1) {
+            throw new InvalidDataException("Incompatible prediction history.");
         }
         if (tick == 0 && digest != _initial) {
             throw new InvalidDataException("Different initial state.");
         }
         int slot = -1;
         var player = default(PlayerRef);
+        if (watch && Spectators >= _options.SpectatorLimit) {
+            throw new InvalidDataException("Spectator limit reached.");
+        }
+        if (watch && !Open) {
+            throw new InvalidDataException("Room closed.");
+        }
         if (!watch) {
             slot = Array.FindIndex(_seats, seat => seat.Ticket == ticket);
+            if (slot < 0 && !Open) {
+                throw new InvalidDataException("Room closed.");
+            }
             if (slot < 0 && tick == 0) {
                 slot = Array.FindIndex(_seats, static seat => seat.Ticket == Guid.Empty);
             }
-            if (slot < 0 || _seats[slot].Peer != null) {
+            if (slot < 0) {
                 throw new InvalidDataException("No seat available.");
             }
             player = _seats[slot].Member;
@@ -306,6 +391,8 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             return;
         }
         var assigned = _seats[slot];
+        // A bearer ticket also resumes a process killed without a final disconnect packet.
+        Drop(assigned);
         assigned.Member = player;
         _nextPlayer = Math.Max(_nextPlayer, player.Id);
         assigned.Peer = peer;
@@ -320,9 +407,12 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
         _disposed = true;
         _session.Finalized -= Remember;
-        _listener.Stop();
+        _listener?.Stop();
         foreach (var seat in _seats) {
             seat.Peer?.Dispose();
+        }
+        foreach (var (link, _) in _refusals) {
+            link.Dispose();
         }
         foreach (var (link, _) in _waiting) {
             link.Dispose();
@@ -330,5 +420,6 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         foreach (var peer in _spectators) {
             peer.Dispose();
         }
+        _datagrams?.Dispose();
     }
 }

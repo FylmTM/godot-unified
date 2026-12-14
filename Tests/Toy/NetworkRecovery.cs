@@ -50,6 +50,10 @@ internal static partial class NetworkChecks {
     private static void NetworkRecovery() {
         PortableSave();
         Burst();
+        foreach (var transport in new[] { RoomTransport.Tcp, RoomTransport.Datagram }) {
+            Admission(transport);
+            Buffered(transport);
+        }
         LateJoinAndReplace();
         Journal();
         Repair();
@@ -166,6 +170,72 @@ internal static partial class NetworkChecks {
         Check(c.Player.Id > Second.Id && c.Advance(new Tap(3)) && a.Advance(default));
         Until(() => fresh.Session.Verified.Tick == 23 && alpha.Session.Verified.Tick == 23, () => { Drive(); c.Pump(); });
         Check(alpha.Session.Verified.PlayerAt(1) == c.Player && Digest(fresh.Session.Verified) == Digest(host.Session.Verified));
+    }
+
+    private static void Admission(RoomTransport transport) {
+        using var host = Shop();
+        using var server = new LocalServer<Tap, int>(host.Session, Rules, options: new() { Transport = transport });
+        using var game = Shop();
+        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        player.Connect(server.Port);
+        Until(() => player.Connected, () => { server.Pump(); player.Pump(); });
+        Check(server.IsConnected(First) && server.CanJoin && server.CanWatch);
+        server.Open = false;
+        Check(!server.CanJoin && !server.CanWatch);
+        using var visitor = Shop();
+        using var attempt = new LocalClient<Tap, int>(visitor.Session, Rules, transport: transport);
+        attempt.Connect(server.Port);
+        try {
+            Until(() => attempt.Connected, () => { server.Pump(); attempt.Pump(); });
+            throw new InvalidOperationException("Admitted a stranger to a closed room.");
+        } catch (RoomRejectedException refusal) {
+            Check(refusal.Reason == "Room closed." && !attempt.Connected);
+        }
+        player.Disconnect();
+        player.Connect(server.Port);
+        Until(() => player.Connected, () => { server.Pump(); player.Pump(); });
+        Check(server.IsConnected(First) && server.Connected == 1 && server.Rejected == 1);
+    }
+
+    private static void Buffered(RoomTransport transport) {
+        using var host = Start();
+        using var client = Start();
+        using var room = new LocalServer<Tap, int>(host, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
+        using var player = new LocalClient<Tap, int>(client, Rules, transport: transport, inputBuffer: 8);
+        player.Connect(room.Port);
+        void Pump() {
+            room.Pump();
+            player.Pump();
+        }
+        Until(() => player.Connected, Pump);
+        int awards = 0;
+        client.Confirmed += _ => awards++;
+        int window = client.PredictionWindow;
+        for (int tick = 1; tick <= window; tick++) {
+            Check(player.Advance(new Tap(1)));
+        }
+        Check(!player.CanAdvance);
+        Until(() => room.Step(), room.Pump);
+        Until(() => client.Verified.Tick == 1, Pump);
+        // Pump makes one or more slots available after the referee consumes its backlog.
+        while (!player.CanAdvance) {
+            Until(() => room.Step(), room.Pump);
+            int next = room.Tick;
+            Until(() => client.Verified.Tick == next, Pump);
+        }
+        while (player.CanAdvance) {
+            Check(player.Advance(new Tap(2)));
+        }
+        int last = player.InputTick;
+        Check(last > client.Predicted.Tick && player.Lead == window);
+        Until(() => room.Tick == last, () => { room.Pump(); room.Step(); });
+        player.Disconnect();
+        Until(() => room.Connected == 0, room.Pump);
+        player.Connect(room.Port);
+        Until(() => client.Verified.Tick == last, Pump);
+        Check(awards == last && client.Verified.Singleton<Counter>().Points ==
+            First.Id * (window + (last - window) * 2));
+        Check(Digest(client.Verified) == Digest(host.Verified));
     }
 
     private static void Journal() {

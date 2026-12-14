@@ -41,9 +41,6 @@ internal static class StateFields<T> where T : unmanaged {
                 return;
             }
             foreach (var field in fields) {
-                if (field.IsDefined(typeof(FixedBufferAttribute))) {
-                    throw new NotSupportedException($"Use an inline array in place of {type.Name}.{field.Name} for field hashing.");
-                }
                 Visit(Expression.Field(item, field));
             }
         }

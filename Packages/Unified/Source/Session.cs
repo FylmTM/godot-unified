@@ -109,7 +109,7 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     public event Action<TickEvent<TEvent>>? Confirmed;
     public event VerifiedTick<TInput>? Finalized;
 
-    internal bool TracksMembers => _history[0].Owners != null;
+    public bool TracksMembers => _history[0].Owners != null;
 
     // A fully local game can run without ever comparing two predictions.
     private static void ValidateEquality<T>() where T : unmanaged, IEquatable<T> {

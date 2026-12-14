@@ -9,7 +9,8 @@ internal sealed class Channel : IDisposable {
     internal const int WelcomeSize = 48;
     internal const int MaxImage = 32 * 1024 * 1024;
     internal const int History = -1;
-    private readonly Socket _socket;
+    private readonly Socket? _socket;
+    private readonly Datagram? _datagram;
     private readonly byte[] _incoming;
     private readonly byte[] _outgoing;
     private int _received;
@@ -17,15 +18,23 @@ internal sealed class Channel : IDisposable {
     private int _length;
     internal long LastReceive { get; private set; } = Environment.TickCount64;
 
-    internal Channel(Socket socket, int rowSize) {
+    internal Channel(Socket socket, int rowSize) : this(rowSize) {
         _socket = socket;
         _socket.Blocking = false;
         _socket.NoDelay = true;
-        _incoming = new byte[Math.Max(HelloSize, rowSize)];
+    }
+
+    internal Channel(Datagram datagram, int rowSize) : this(rowSize) => _datagram = datagram;
+
+    private Channel(int rowSize) {
+        _incoming = new byte[Math.Max(HelloSize, rowSize + 1)];
         _outgoing = new byte[_incoming.Length];
     }
 
     internal ReadOnlySpan<byte> Message(int length) => _incoming.AsSpan(0, length);
+    internal bool Drained => _sent == _length && (_datagram?.Drained ?? true);
+    internal void Acknowledge() => _datagram?.Acknowledge();
+    internal void Poll() => _datagram?.Poll();
 
     internal bool Receive(int length) {
         return Receive(_incoming.AsSpan(0, length));
@@ -33,8 +42,9 @@ internal sealed class Channel : IDisposable {
 
     internal bool Receive(Span<byte> buffer) {
         int length = buffer.Length;
-        int count = _socket.Receive(buffer[_received..], SocketFlags.None, out var error);
-        if (!Progress(count, error)) {
+        var error = SocketError.Success;
+        int count = _datagram?.Read(buffer[_received..]) ?? _socket!.Receive(buffer[_received..], SocketFlags.None, out error);
+        if (_datagram == null ? !Progress(count, error) : count == 0) {
             return false;
         }
         LastReceive = Environment.TickCount64;
@@ -50,16 +60,26 @@ internal sealed class Channel : IDisposable {
         if (!Flush()) {
             return 0;
         }
-        int count = _socket.Send(bytes, SocketFlags.None, out var error);
+        return Write(bytes);
+    }
+
+    private int Write(ReadOnlySpan<byte> bytes) {
+        if (_datagram != null) {
+            return _datagram.Write(bytes);
+        }
+        int count = _socket!.Send(bytes, SocketFlags.None, out var error);
         return Progress(count, error) ? count : 0;
     }
 
-    internal bool Send(ReadOnlySpan<byte> message) {
+    internal bool Send(ReadOnlySpan<byte> message, int? ahead = null) {
         if (!Flush()) {
             return false;
         }
         message.CopyTo(_outgoing);
         _length = message.Length;
+        if (ahead.HasValue) {
+            _outgoing[_length++] = checked((byte)ahead.Value);
+        }
         _sent = 0;
         Flush();
         return true;
@@ -67,11 +87,7 @@ internal sealed class Channel : IDisposable {
 
     internal bool Flush() {
         if (_sent < _length) {
-            int count = _socket.Send(_outgoing.AsSpan(_sent, _length - _sent), SocketFlags.None, out var error);
-            if (!Progress(count, error)) {
-                return false;
-            }
-            _sent += count;
+            _sent += Write(_outgoing.AsSpan(_sent, _length - _sent));
         }
         return _sent == _length;
     }
@@ -89,5 +105,8 @@ internal sealed class Channel : IDisposable {
         return true;
     }
 
-    public void Dispose() => _socket.Dispose();
+    public void Dispose() {
+        _socket?.Dispose();
+        _datagram?.Dispose();
+    }
 }

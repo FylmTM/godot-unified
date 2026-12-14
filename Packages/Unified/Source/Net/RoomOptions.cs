@@ -1,7 +1,15 @@
 namespace Unified.Net;
 
+/// <summary>Permanent handshake failure. Resuming the same request will fail until the room or game changes.</summary>
+public sealed class RoomRejectedException(string reason) : IOException(reason) {
+    public string Reason { get; } = reason;
+}
+
+public enum RoomTransport { Tcp, Datagram }
+
 /// <summary>Zero minimum waits for all players. A lower minimum runs unclaimed seats with neutral controls.</summary>
 public sealed record RoomOptions {
+    public RoomTransport Transport { get; init; }
     public int MinimumPlayers { get; init; }
     public int SpectatorLimit { get; init; } = 8;
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
@@ -9,7 +17,7 @@ public sealed record RoomOptions {
     public int HistoryBytes { get; init; } = 64 * 1024 * 1024;
 
     internal void Validate(int slots) {
-        if (MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
+        if (!Enum.IsDefined(Transport) || MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
             IdleTimeout < TimeSpan.Zero || HistoryBytes < 0) {
             throw new ArgumentOutOfRangeException(nameof(RoomOptions));
         }
