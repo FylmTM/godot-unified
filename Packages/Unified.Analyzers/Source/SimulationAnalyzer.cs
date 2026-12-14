@@ -76,15 +76,21 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
             var scopes = new ConcurrentDictionary<SyntaxTree, bool>();
             var options = start.Options.AnalyzerConfigOptionsProvider;
             options.GlobalOptions.TryGetValue("build_property.projectdir", out var project);
-            project = project?.Replace('\\', '/');
+            project = project?.Replace('\\', '/').TrimEnd('/');
+            // A rules project can itself live in a Simulation folder, as Beacon.Simulation.csproj does.
+            bool rulesProject = !string.IsNullOrEmpty(project) &&
+                project!.EndsWith("/Simulation", StringComparison.OrdinalIgnoreCase);
             bool Gameplay(SyntaxTree tree) => scopes.GetOrAdd(tree, key => {
                 if (options.GetOptions(key).TryGetValue("unified_simulation", out var value)) {
                     return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
                 }
                 // Look for a Simulation folder inside the project, in any case, so a parent folder never counts.
                 var path = key.FilePath.Replace('\\', '/');
-                if (!string.IsNullOrEmpty(project) && path.StartsWith(project, StringComparison.OrdinalIgnoreCase)) {
-                    path = "/" + path.Substring(project!.Length).TrimStart('/');
+                if (!string.IsNullOrEmpty(project) && path.StartsWith(project + "/", StringComparison.OrdinalIgnoreCase)) {
+                    if (rulesProject) {
+                        return true;
+                    }
+                    path = path.Substring(project!.Length);
                 }
                 return path.IndexOf("/Simulation/", StringComparison.OrdinalIgnoreCase) >= 0;
             });
@@ -125,7 +131,12 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         if (copy == null || copy.RefKind != RefKind.None || value == null) {
             return;
         }
-        ISymbol? member = value switch {
+        // A field of a stored row or of the game state is a copy too: var clock = game.State.Clock.
+        var root = value;
+        while (root is IFieldReferenceOperation { Instance: { } instance, Field.ContainingType.IsValueType: true }) {
+            root = instance;
+        }
+        ISymbol? member = root switch {
             IInvocationOperation { TargetMethod: { ReturnsByRef: true } method } => method,
             IPropertyReferenceOperation { Property: { ReturnsByRef: true } property } => property,
             _ => null
@@ -141,7 +152,7 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         bool changed = false;
         foreach (var operation in top.Descendants()) {
             if (operation is IAssignmentOperation { Value: var stored } write && IsLocal(stored, copy) && write.Target is IInvocationOperation
-                or IPropertyReferenceOperation) {
+                or IPropertyReferenceOperation or IFieldReferenceOperation) {
                 // A deliberate copy written back through the reference.
                 return;
             }

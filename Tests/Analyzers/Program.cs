@@ -110,14 +110,21 @@ internal static class Program {
                     heroes.Edit(game.State.Lead) = kept;
                     var read = heroes.Edit(game.State.Lead);
                     bool running = read.Rest.Running(3);
+                    var timer = game.State.Clock;
+                    timer.Advance();
+                    var restored = game.State.Clock;
+                    restored.Advance();
+                    game.State.Clock = restored;
+                    var glance = heroes.Edit(game.State.Lead).Rest;
+                    bool waiting = glance.Running(3);
                 }
             }
             """;
         var found = Run((Rules, source)).Where(d => d.Id == "UNI004").Select(d => d.GetMessage()).ToList();
-        foreach (var name in new[] { "resting", "hurt", "healed", "replaced", "later", "clock" }) {
+        foreach (var name in new[] { "resting", "hurt", "healed", "replaced", "later", "clock", "timer" }) {
             Check(found.Any(message => message.Contains($"'{name}'")), name + "\n" + string.Join("\n", found));
         }
-        Check(found.Count == 6, string.Join("\n", found));
+        Check(found.Count == 7, string.Join("\n", found));
     }
 
     private static void NamedEvents() {
@@ -149,6 +156,13 @@ internal static class Program {
         var options = new Options(new() { [View] = "true", [Rules] = "false" });
         Check(Run(options, (View, source), ("C:/game/Engine.cs", Engine)).Count(d => d.Id is "UNI002" or "UNI005") == 2);
         Check(!Run(options, (Rules, source), ("C:/game/Engine.cs", Engine)).Any(d => d.Id is "UNI002" or "UNI005"));
+        // Only folders inside the project count, but a rules project may itself be the Simulation folder.
+        int Count(string project, string path) =>
+            Run(new Options([], project), (path, source), ("C:/game/Engine.cs", Engine)).Count(d => d.Id is "UNI002" or "UNI005");
+        Check(Count("C:/Simulation/game/", "C:/Simulation/game/View/Hud.cs") == 0);
+        Check(Count("C:/game/", "C:/game/simulation/Rules.cs") == 2);
+        Check(Count("C:/game/Simulation/", "C:/game/Simulation/Rules.cs") == 2);
+        Check(Count("C:\\game\\Simulation\\", "C:/game/Simulation/Combat/Rules.cs") == 2);
     }
 
     private static void GeneratedInputs() {
@@ -242,8 +256,8 @@ internal static class Program {
         MetadataReference.CreateFromFile(typeof(Match<,>).Assembly.Location)
     ]);
 
-    private sealed class Options(Dictionary<string, string> simulation) : AnalyzerConfigOptionsProvider {
-        public override AnalyzerConfigOptions GlobalOptions => Empty.Instance;
+    private sealed class Options(Dictionary<string, string> simulation, string? project = null) : AnalyzerConfigOptionsProvider {
+        public override AnalyzerConfigOptions GlobalOptions => project == null ? Empty.Instance : new Project(project);
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) =>
             simulation.TryGetValue(tree.FilePath, out var value) ? new Single(value) : Empty.Instance;
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Empty.Instance;
@@ -252,6 +266,13 @@ internal static class Program {
             public override bool TryGetValue(string key, out string result) {
                 result = value;
                 return key == "unified_simulation";
+            }
+        }
+
+        private sealed class Project(string directory) : AnalyzerConfigOptions {
+            public override bool TryGetValue(string key, out string result) {
+                result = directory;
+                return key == "build_property.projectdir";
             }
         }
 

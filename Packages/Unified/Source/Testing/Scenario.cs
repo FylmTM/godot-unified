@@ -54,6 +54,24 @@ public sealed class Scenario<TState, TInput>
     public NetworkConditions Network { get; init; } = NetworkConditions.Poor;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Players seated in local runs when the match starts with an empty roster.</summary>
+    public int Players { get; init; } = 2;
+
+    /// <summary>
+    /// What each player chooses before joining, by the order they join, such as a role. It is their input on the
+    /// tick they join. Without it they join with the default input.
+    /// </summary>
+    public Func<int, TInput>? Entry { get; init; }
+
+    /// <summary>Each player's connection by the order they join. Without it every player uses Network.</summary>
+    public Func<int, NetworkConditions>? NetworkFor { get; init; }
+
+    /// <summary>
+    /// Called with the referee's match after each run, before it is disposed, to check what the game is about:
+    /// that a returning player kept their level, or that a wave started.
+    /// </summary>
+    public Action<string, Match<TState, TInput>>? Finally { get; init; }
+
     /// <summary>
     /// Deliver every input up to a prediction window late with VerifyRollback on. Every verified tick
     /// must match a run with all inputs on time. A difference names the first field that changed.
@@ -80,6 +98,7 @@ public sealed class Scenario<TState, TInput>
             throw new ScenarioException($"Rollback changed the outcome. {error.Message}", error);
         }
         Compare("Rollback", expected, digests, "on-time delivery");
+        Finally?.Invoke("Rollback", match);
         return new("Rollback", Ticks, expected[Ticks], session.ReplayedTicks, 0, 0, 0, default, default, clock.Elapsed);
     }
 
@@ -91,8 +110,7 @@ public sealed class Scenario<TState, TInput>
             for (int i = 0; i < pending.Count;) {
                 var (due, tick, slot) = pending[i];
                 if (due <= step && tick - session.Verified.Tick <= window) {
-                    var player = roster[slot];
-                    Authority<TInput>.Submit(session, tick, slot, player, player == default ? default : _play(tick, player));
+                    Authority<TInput>.Submit(session, tick, slot, roster[slot], Sample(session, tick, slot, roster[slot]));
                     pending.RemoveAt(i);
                 } else {
                     i++;
@@ -138,12 +156,15 @@ public sealed class Scenario<TState, TInput>
         }
         Guid ticket = default;
         bool fresh = players < _protocol.Slots;
+        int returned = 0;
         room.Run(tick => {
             if (tick == Ticks / 4 && ticket == default) {
                 ticket = room.Drop(players - 1);
-            } else if (tick == Ticks / 2 && ticket != default && room.Count == players) {
+            } else if (tick >= Ticks / 2 && ticket != default && returned == 0 && room.Leaves >= 1) {
+                // Return only once the room has seen the player go, so the leave is part of the verified match.
                 room.Add(ticket);
-            } else if (fresh && tick == 3 * Ticks / 4 && room.Count == players + 1) {
+                returned = tick;
+            } else if (fresh && returned != 0 && tick >= Math.Max(3 * Ticks / 4, returned + 1) && room.Count == players + 1) {
                 room.Add();
             }
         });
@@ -175,13 +196,16 @@ public sealed class Scenario<TState, TInput>
     }
 
     /// <summary>
-    /// Record a local run to <paramref name="path"/> the first time, or when <paramref name="bless"/> is
-    /// true or UNIFIED_BLESS=1. Afterwards replay it and require every tick to reproduce. A rules
-    /// change that alters outcomes fails here until the recording is blessed again.
+    /// Replay the recording at <paramref name="path"/> and require every tick to reproduce. A rules change that alters
+    /// outcomes fails here until the recording is blessed again. Record it with <paramref name="bless"/> or
+    /// UNIFIED_BLESS=1, and commit the file: a missing recording fails rather than passing silently.
     /// </summary>
     public ScenarioReport Replay(string path, bool bless = false) {
         var clock = Stopwatch.StartNew();
-        bless |= Environment.GetEnvironmentVariable("UNIFIED_BLESS") == "1" || !File.Exists(path);
+        bless |= Environment.GetEnvironmentVariable("UNIFIED_BLESS") == "1";
+        if (!bless && !File.Exists(path)) {
+            throw new ScenarioException($"{path} is missing. Record it with UNIFIED_BLESS=1 and commit it.");
+        }
         if (bless) {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             using var stream = File.Create(path);
@@ -200,6 +224,7 @@ public sealed class Scenario<TState, TInput>
             );
         }
         int ticks = match.Session.Verified.Tick;
+        Finally?.Invoke("Replay", match);
         return new("Replay", ticks, _protocol.Digest(match.Session.Verified), 0, 0, 0, 0, default, default, clock.Elapsed);
     }
 
@@ -214,8 +239,7 @@ public sealed class Scenario<TState, TInput>
         var roster = Roster(session);
         for (int tick = 1; tick <= Ticks; tick++) {
             for (int slot = 0; slot < roster.Length; slot++) {
-                var player = roster[slot];
-                Authority<TInput>.Submit(session, tick, slot, player, player == default ? default : _play(tick, player));
+                Authority<TInput>.Submit(session, tick, slot, roster[slot], Sample(session, tick, slot, roster[slot]));
             }
             session.Advance();
         }
@@ -228,13 +252,29 @@ public sealed class Scenario<TState, TInput>
         return digests;
     }
 
-    private static PlayerRef[] Roster(Session<TInput> session) {
+    // Local runs keep the starting roster, or seat Players bots when it is empty.
+    private PlayerRef[] Roster(Session<TInput> session) {
         var roster = new PlayerRef[session.SlotCount];
+        bool empty = true;
         for (int slot = 0; slot < roster.Length; slot++) {
             roster[slot] = session.Verified.PlayerAt(slot);
+            empty &= roster[slot] == default;
+        }
+        if (empty) {
+            if (Players < 1 || Players > roster.Length) {
+                throw new ArgumentOutOfRangeException(nameof(Players), $"Seat 1 to {roster.Length} players.");
+            }
+            for (int slot = 0; slot < Players; slot++) {
+                roster[slot] = new PlayerRef(slot + 1);
+            }
         }
         return roster;
     }
+
+    // In a changing roster, everyone seated in a local run joins on tick 1 and plays their entry there, as online.
+    private TInput Sample(Session<TInput> session, int tick, int slot, PlayerRef player) => player == default
+        ? default
+        : tick == 1 && session.TracksMembers ? Entry?.Invoke(slot) ?? default : _play(tick, player);
 
     private void Compare(string name, Dictionary<int, ulong> expected, Dictionary<int, ulong> actual, string against) {
         foreach (var tick in actual.Keys.Order()) {
@@ -282,6 +322,7 @@ public sealed class Scenario<TState, TInput>
         private int _seed;
 
         internal int Count => _players.Count;
+        internal int Leaves => _leaves;
 
         internal Room(Scenario<TState, TInput> scenario, RoomOptions options) {
             _scenario = scenario;
@@ -305,8 +346,12 @@ public sealed class Scenario<TState, TInput>
 
         internal void Add(Guid ticket = default) {
             var match = _scenario._start();
-            var link = new LossyLink(_server.Port, _scenario.Network, _seed++);
-            var client = new LocalClient<TInput>(match.Session, _scenario._protocol, ticket, RoomTransport.Datagram, inputBuffer: 16);
+            int index = _players.Count;
+            var link = new LossyLink(_server.Port, _scenario.NetworkFor?.Invoke(index) ?? _scenario.Network, _seed++);
+            var client = new LocalClient<TInput>(match.Session, _scenario._protocol, ticket, RoomTransport.Datagram);
+            if (match.Session.TracksMembers) {
+                client.Entry = _scenario.Entry?.Invoke(index) ?? default;
+            }
             var player = new Player($"player {_players.Count + 1}", match, link, client);
             player.Digests = _scenario.Track(match.Session);
             _players.Add(player);
@@ -381,6 +426,7 @@ public sealed class Scenario<TState, TInput>
         }
 
         internal ScenarioReport Report(string name) {
+            _scenario.Finally?.Invoke(name, _referee);
             int replayed = 0;
             var join = TimeSpan.Zero;
             foreach (var player in _players) {

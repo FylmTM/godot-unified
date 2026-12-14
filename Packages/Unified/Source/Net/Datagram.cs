@@ -11,10 +11,11 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     internal const int MaxPacket = 1200;
     internal const uint Magic = 0x32474455;
     private const int Window = 32;
-    // Retry after one and a half smoothed round trips plus a margin. Start near a fast local link.
-    private const double FirstRoundTripMs = 33;
+    // Retry after the smoothed round trip plus four deviations. Start near a fast local link and double the
+    // wait on every timeout, so a slow link soon gets a packet acknowledged before its retry and can be measured.
+    private const int FirstRetryMs = 64;
     private const int MinRetryMs = 30;
-    private const int MaxRetryMs = 500;
+    private const int MaxRetryMs = 1000;
     private const int HeartbeatMs = 1000;
     private const int TimeoutMs = 15000;
 
@@ -24,7 +25,9 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     private readonly int[] _outSizes = new int[Window];
     private readonly long[] _sentAt = new long[Window];
     private readonly bool[] _resent = new bool[Window];
-    private double _roundTrip = FirstRoundTripMs;
+    private double _roundTrip = -1;
+    private double _deviation;
+    private int _retryMs = FirstRetryMs;
     private int _first = 1;
     private int _next = 1;
     private int _read = 1;
@@ -38,7 +41,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
 
     internal bool Drained => _first == _next;
     internal double RoundTripMs => _roundTrip;
-    private int RetryMs => (int)Math.Clamp(_roundTrip * 1.5 + 15, MinRetryMs, MaxRetryMs);
+    internal int RetryMs => _retryMs;
     internal bool Matches(SocketAddress? address) => Equals(destination, address);
 
     internal void Poll() {
@@ -49,13 +52,18 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         if (now - _lastReceive > TimeoutMs || _end != 0 && _read >= _end) {
             throw new EndOfStreamException("Datagram peer disconnected.");
         }
-        int retry = RetryMs;
+        int retry = _retryMs;
+        bool expired = false;
         for (int seq = _first; seq < _next; seq++) {
             int index = seq % Window;
             if (_outSizes[index] > 0 && now - _sentAt[index] >= retry) {
                 _resent[index] = true;
                 SendPacket(seq, now);
+                expired = true;
             }
+        }
+        if (expired) {
+            _retryMs = Math.Min(_retryMs * 2, MaxRetryMs);
         }
         if (now - _lastSend > HeartbeatMs) {
             _ack = true;
@@ -85,6 +93,17 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         var packet = _outgoing.AsSpan(index * MaxPacket, _outSizes[index]);
         Transmit(packet, sequence, now);
         _sentAt[index] = now;
+    }
+
+    private void Measure(double sample) {
+        if (_roundTrip < 0) {
+            _roundTrip = sample;
+            _deviation = sample / 2;
+        } else {
+            _deviation += (Math.Abs(sample - _roundTrip) - _deviation) * 0.25;
+            _roundTrip += (sample - _roundTrip) * 0.125;
+        }
+        _retryMs = (int)Math.Clamp(_roundTrip + Math.Max(4 * _deviation, 10), MinRetryMs, MaxRetryMs);
     }
 
     internal int Write(ReadOnlySpan<byte> source) {
@@ -135,7 +154,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
                 }
             }
             if (newest >= 0) {
-                _roundTrip += (_lastReceive - newest - _roundTrip) * 0.125;
+                Measure(_lastReceive - newest);
             }
         }
         if (sequence <= 0) {

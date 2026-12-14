@@ -79,8 +79,10 @@ player. Local couch play adds and removes players through the
 A player picks a role or a color in a menu before they join. Put the
 choice in the input and give it as the player's entry: `LocalClient.Entry`
 online, or `game.AddPlayer(entry)` for couch play. On the tick a member
-joins, their input is the entry, even while they are still loading, so
-read it in the `Joined` loop and store it.
+joins, their input is the entry, even while they are still loading or
+dropped before that tick, so read it in the `Joined` loop and store it.
+Entries need a match with a changing roster. A fixed roster has no join
+tick, and a client refuses to connect with an entry set.
 
 ```csharp
 foreach (var player in game.Joined) {
@@ -163,13 +165,28 @@ arena.Rollback();         // inputs up to a window late, rollback verified every
 arena.Online(players: 3); // a referee and three clients on a lossy simulated network
 arena.Churn(players: 3);  // one drops out and returns, a newcomer takes a free seat
 arena.LateJoin(players: 3, at: 300);
-arena.Replay("Checks/arena.replay"); // set UNIFIED_BLESS=1 to accept a changed outcome
+arena.Replay("Checks/arena.replay"); // record with UNIFIED_BLESS=1 and commit the file
 ```
 
 Each throws a `ScenarioException` naming the first tick where peers
 disagree, and returns a report with replays, replaced inputs and the
-longest stall. Online runs take real time at the tick rate. See the
-[scenario checks](../Tests/Toy/ScenarioChecks.cs).
+longest stall. A missing recording fails rather than recording itself.
+Online runs take real time at the tick rate.
+
+Set `Entry` to give each player a role by the order they join, and
+`NetworkFor` to put one of them on bad Wi-Fi. `Finally` receives the
+referee's match after each run, to check what the game is about. Local
+runs of a match that starts empty seat `Players` bots.
+
+```csharp
+var arena = new Scenario<Arena, Controls>(Arena.Start, Arena.Protocol, Bot.Play) {
+    Entry = index => new Controls { Role = (Role)(index % 3) },
+    NetworkFor = index => index == 2 ? NetworkConditions.Poor : NetworkConditions.Perfect,
+    Finally = (name, referee) => Check(referee.Verified.Wave > 1),
+};
+```
+
+See the [scenario checks](../Tests/Toy/ScenarioChecks.cs).
 
 ## Test a late input
 

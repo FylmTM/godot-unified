@@ -39,12 +39,16 @@ internal static class ScenarioChecks {
         Check(online.Joins == 2);
         var churn = yard.Churn(2);
         Check(churn.Leaves >= 1 && churn.Joins >= 4);
-        var late = yard.LateJoin(2, at: 90);
+        var late = yard.LateJoin(2, at: 150);
         Check(late.Joins == 3 && late.Stall < TimeSpan.FromMilliseconds(400));
+        // Joining five times later costs about the same: the joiner loads state, it does not replay the match.
+        var early = yard.LateJoin(2, at: 30);
+        Check(late.Join < early.Join * 2 + TimeSpan.FromMilliseconds(100), $"join at 30: {early.Join}, at 150: {late.Join}");
 
         string path = Path.Combine(Path.GetTempPath(), $"unified-yard-{Guid.NewGuid():n}.replay");
         try {
-            Check(yard.Replay(path).Name == "Replay recorded");
+            Throws<ScenarioException>(() => yard.Replay(path));
+            Check(yard.Replay(path, bless: true).Name == "Replay recorded");
             Check(yard.Replay(path).Digest == rollback.Digest);
             var changed = new Scenario<Yard, Stroll>(() => Start(Faster), Rules, Play) { Ticks = 180 };
             Throws<ScenarioException>(() => changed.Replay(path));
@@ -52,13 +56,38 @@ internal static class ScenarioChecks {
             File.Delete(path);
         }
 
+        // Drop-in yard with nobody seated at the start: local runs seat bots, and each player's side comes from their entry.
+        var runs = new List<string>();
+        var sides = new Scenario<Yard, Stroll>(StartEmpty, Rules, Play) {
+            Ticks = 120,
+            Players = 2,
+            Entry = index => new Stroll((sbyte)(index % 2 == 0 ? -1 : 1), false),
+            Finally = (name, referee) => {
+                runs.Add(name);
+                int left = 0;
+                int right = 0;
+                var walkers = referee.Session.Verified.Read(referee.Verified.Walkers);
+                foreach (var player in walkers) {
+                    int x = walkers.Read(player).X;
+                    left += x < -500 ? 1 : 0;
+                    right += x > 500 ? 1 : 0;
+                }
+                Check(left == 1 && right == 1, $"{name}: {left} on the left, {right} on the right");
+            },
+        };
+        Check(sides.Rollback().Replayed > 0);
+        sides.Online(2);
+        Check(runs.SequenceEqual(["Rollback", "Online"]));
+
         var leaky = new Scenario<Yard, Stroll>(() => Start(Leaky), Rules, Play) { Ticks = 60 };
         Throws<ScenarioException>(() => leaky.Rollback());
         // A changed row type changes the fingerprint even when the version string stays the same.
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4).Rules);
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(OtherYard)).Rules);
         Check(Rules.Rules == new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(Yard)).Rules);
-        LatePlayer();
+        LatePlayer(RoomTransport.Tcp, silent: false);
+        LatePlayer(RoomTransport.Datagram, silent: false);
+        LatePlayer(RoomTransport.Datagram, silent: true);
         SavedAbsence();
         ChosenBeforeJoining();
     }
@@ -128,6 +157,16 @@ internal static class ScenarioChecks {
             frame.State.Walkers = frame.CreateMembers<Walker>(8);
         }, update);
 
+    private static Match<Yard, Stroll> StartEmpty() => new(new PlayerRef[4], frame => {
+        frame.State.Walkers = frame.CreateMembers<Walker>(8);
+    }, game => {
+        var walkers = game.Edit(game.State.Walkers);
+        foreach (var player in game.Joined) {
+            walkers.GetOrAdd(player, default, out bool added).X = added ? 1000 * game.Input(player).Step : 0;
+        }
+        Walk(game, 1);
+    });
+
     private static Stroll Play(int tick, PlayerRef player) {
         int phase = (tick / 7 + player.Id * 3) % 5;
         return new((sbyte)(phase - 2 is < -1 ? -1 : phase - 2 > 1 ? 1 : phase - 2), (tick + player.Id) % 23 == 0);
@@ -163,52 +202,77 @@ internal static class ScenarioChecks {
 
     // One player stops sending for half a second. The room keeps its pace with predicted input,
     // the player catches up and both peers still agree.
-    private static void LatePlayer() {
+    // One player's connection drops out at tick 40. They return after half a second, or never on UDP, where their
+    // unacknowledged rows pile up. Either way the room keeps the tick rate and the others never wait for them.
+    private static void LatePlayer(RoomTransport transport, bool silent) {
         using var referee = Start(Update);
-        using var room = new LocalServer<Stroll>(referee.Session, Rules, options: new() { MinimumPlayers = 2 });
+        var options = new RoomOptions { MinimumPlayers = 2, Transport = transport };
+        using var room = new LocalServer<Stroll>(referee.Session, Rules, options: options);
         using var first = Start(Update);
         using var second = Start(Update);
-        using var a = new LocalClient<Stroll>(first.Session, Rules);
-        using var b = new LocalClient<Stroll>(second.Session, Rules);
+        using var a = new LocalClient<Stroll>(first.Session, Rules, transport: transport);
+        using var b = new LocalClient<Stroll>(second.Session, Rules, transport: transport);
         a.Connect(room.Port);
         b.Connect(room.Port);
         long period = Stopwatch.Frequency / Hz;
-        long next = Stopwatch.GetTimestamp();
-        long hitch = 0;
+        long next = 0;
+        long hitch = long.MaxValue;
         long longest = 0;
         long last = 0;
-        const int ticks = 120;
+        long lateStart = 0;
+        long lateEnd = 0;
+        const int ticks = 160;
         var timeout = Stopwatch.StartNew();
-        while (referee.Session.Verified.Tick < ticks || first.Session.Verified.Tick < ticks || second.Session.Verified.Tick < ticks) {
-            Check(timeout.Elapsed < TimeSpan.FromSeconds(20));
+        // Each client samples on its own clock, as a host would, never by looking at the room.
+        void Drive(LocalClient<Stroll> client, ref long due, long now) {
+            client.Pump();
+            if (client.Connected && due == 0) {
+                due = now;
+            }
+            if (client.Connected && client.CanAdvance && client.InputTick < ticks && now >= due) {
+                client.Advance(Play(client.InputTick + 1, client.Player));
+                due += period;
+            }
+        }
+        long dueA = 0;
+        long dueB = 0;
+        bool Done() => referee.Session.Verified.Tick >= ticks && first.Session.Verified.Tick >= ticks &&
+            (silent || second.Session.Verified.Tick >= ticks);
+        while (!Done()) {
+            Check(timeout.Elapsed < TimeSpan.FromSeconds(20), $"{transport} room stalled at {room.Tick}");
             long now = Stopwatch.GetTimestamp();
             room.Pump();
-            if (room.Tick < ticks && now >= next && room.Step()) {
+            if (room.Connected == 2 && next == 0) {
+                next = now;
+            }
+            if (next != 0 && room.Tick < ticks && now >= next && room.Step()) {
                 if (last != 0) {
                     longest = Math.Max(longest, now - last);
                 }
                 last = now;
                 next = Math.Max(next + period, now);
                 if (room.Tick == 40) {
-                    hitch = now + Stopwatch.Frequency / 2;
+                    hitch = silent ? long.MaxValue / 2 : now + Stopwatch.Frequency / 2;
                 }
+                lateStart = room.Tick == 50 ? now : lateStart;
+                lateEnd = room.Tick == 150 ? now : lateEnd;
             }
-            a.Pump();
-            if (a.Connected && a.CanAdvance && a.InputTick < ticks && a.InputTick <= room.Tick + 2) {
-                a.Advance(Play(a.InputTick + 1, a.Player));
-            }
-            if (now >= hitch) {
-                b.Pump();
-                if (b.Connected && b.CanAdvance && b.InputTick < ticks && b.InputTick <= room.Tick + 2) {
-                    b.Advance(Play(b.InputTick + 1, b.Player));
-                }
+            Drive(a, ref dueA, now);
+            if (room.Tick < 40 || now >= hitch) {
+                Drive(b, ref dueB, now);
             }
             Thread.Sleep(1);
         }
         var stall = TimeSpan.FromSeconds((double)longest / Stopwatch.Frequency);
+        var pace = TimeSpan.FromSeconds((double)(lateEnd - lateStart) / Stopwatch.Frequency);
         // The player may predict the same inputs the room filled in, so only the room counts replacements reliably.
-        Check(room.Replaced > 10 && stall < TimeSpan.FromMilliseconds(250), $"replaced {room.Replaced}/{b.Replaced}, stall {stall.TotalMilliseconds} ms");
+        Check(
+            room.Replaced > 10 && stall < TimeSpan.FromMilliseconds(250) && pace < TimeSpan.FromSeconds(100.0 / Hz * 1.15),
+            $"{transport}: replaced {room.Replaced}, stall {stall.TotalMilliseconds:F0} ms, 100 ticks in {pace.TotalMilliseconds:F0} ms"
+        );
         Check(Rules.Digest(first.Session.Verified) == Rules.Digest(referee.Session.Verified));
-        Check(Rules.Digest(second.Session.Verified) == Rules.Digest(referee.Session.Verified));
+        if (!silent) {
+            Check(Rules.Digest(second.Session.Verified) == Rules.Digest(referee.Session.Verified));
+        }
     }
 }

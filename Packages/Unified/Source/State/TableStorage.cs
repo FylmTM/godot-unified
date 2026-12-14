@@ -6,6 +6,12 @@ internal interface IGameStorage : IFrameExtension {
     TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged;
     void Append(ref StateHash hash);
     string? Compare(IGameStorage actual);
+    // Record who left and who returned in every member table, whether or not the update edits it this tick.
+    void StampMembers(ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left, int tick);
+}
+
+internal interface IMemberStamp {
+    void Stamp(ITableRows table, ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left, int tick);
 }
 
 internal sealed partial class GameStorage<TState> : IGameStorage where TState : unmanaged {
@@ -33,6 +39,21 @@ internal sealed partial class GameStorage<TState> : IGameStorage where TState : 
         return new Table<T>(id);
     }
 
+    // Member tables are fixed at initialization, so copies share this list.
+    private List<(int Index, IMemberStamp Stamp)> _members = [];
+
+    internal Members<T> AddMembers<T>(int capacity) where T : unmanaged {
+        var rows = Add<MemberRow<T>>(capacity);
+        _members.Add((rows.Id - 1, MemberStamp<T>.Instance));
+        return new Members<T>(rows);
+    }
+
+    public void StampMembers(ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left, int tick) {
+        foreach (var (index, stamp) in _members) {
+            stamp.Stamp(_tables[index], joined, left, tick);
+        }
+    }
+
     public TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged {
         if (table.Id <= 0 || table.Id > _tables.Count || _tables[table.Id - 1] is not TableRows<T> rows) {
             throw Missing(table);
@@ -44,7 +65,7 @@ internal sealed partial class GameStorage<TState> : IGameStorage where TState : 
         new($"No {typeof(T).Name} table #{table.Id}. Create the table during initialization.");
 
     public IFrameExtension CreateCopy() {
-        var copy = new GameStorage<TState> { Value = Value };
+        var copy = new GameStorage<TState> { Value = Value, _members = _members };
         foreach (var rows in _tables) {
             copy._tables.Add(rows.CreateCopy());
         }

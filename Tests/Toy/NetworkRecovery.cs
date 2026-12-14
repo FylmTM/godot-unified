@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Unified;
 using Unified.Net;
@@ -57,6 +58,7 @@ internal static partial class NetworkChecks {
             Rebase(transport);
         }
         LateJoinAndReplace();
+        SlowLink();
         Journal();
         Repair();
         Diagnostics();
@@ -233,6 +235,34 @@ internal static partial class NetworkChecks {
         Throws<EndOfStreamException>(() => Until(() => !guest.Connected, guest.Pump));
     }
 
+    // A 300 ms round trip outlasts the first retry. Doubling the wait lets one packet arrive unrepeated,
+    // so the link measures the real round trip and stops sending every input several times.
+    private static void SlowLink() {
+        using var host = Start();
+        using var client = Start();
+        var options = Waiting with { MinimumPlayers = 1, Transport = RoomTransport.Datagram };
+        using var room = new LocalServer<Tap>(host, Rules, options: options);
+        using var link = new Unified.Testing.LossyLink(room.Port, new(DelayMs: 150, JitterMs: 0, Loss: 0), seed: 7);
+        using var player = new LocalClient<Tap>(client, Rules, transport: RoomTransport.Datagram, inputBuffer: 16);
+        player.Connect(link.Port);
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(4)) {
+            link.Pump();
+            room.Pump();
+            room.Step();
+            player.Pump();
+            if (player.CanAdvance && player.InputTick < clock.ElapsedMilliseconds * Rules.TickRate / 1000) {
+                player.Advance(new Tap(1));
+            }
+            Thread.Sleep(1);
+        }
+        Check(
+            player.RoundTripMs is > 250 and < 400 && player.RetryMs > 300,
+            $"round trip {player.RoundTripMs:F0} ms, retry {player.RetryMs} ms"
+        );
+        Check(client.Verified.Tick > 60);
+    }
+
     private static void Buffered(RoomTransport transport) {
         using var host = Start();
         using var client = Start();
@@ -254,6 +284,8 @@ internal static partial class NetworkChecks {
             Check(player.Advance(new Tap(1)));
         }
         Check(!player.CanAdvance);
+        // The join tick plays the entry without waiting, so the ones may run a tick past the window.
+        int ones = player.InputTick;
         Until(() => room.Step(), room.Pump);
         Until(() => client.Verified.Tick == 1, Pump);
         // Pump makes one or more slots available after the referee consumes its backlog.
@@ -272,8 +304,7 @@ internal static partial class NetworkChecks {
         Until(() => room.Connected == 0, room.Pump);
         player.Connect(room.Port);
         Until(() => client.Verified.Tick == last, Pump);
-        Check(awards == last && client.Verified.Singleton<Counter>().Points ==
-            First.Id * (window + (last - window) * 2));
+        Check(awards == last && client.Verified.Singleton<Counter>().Points == First.Id * (ones + (last - ones) * 2));
         Check(Digest(client.Verified) == Digest(host.Verified));
     }
 

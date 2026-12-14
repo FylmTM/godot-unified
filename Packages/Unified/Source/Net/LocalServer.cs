@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 
@@ -25,6 +26,7 @@ public sealed class LocalServer<TInput> : IDisposable
         internal PlayerRef Member = member;
         internal TInput Last;
         internal TInput Entry;
+        internal int EntryTick;
         internal Guid Ticket;
         internal long Attempt;
         internal Peer? Peer;
@@ -161,8 +163,10 @@ public sealed class LocalServer<TInput> : IDisposable
             return false;
         }
         bool late = false;
-        foreach (var seat in _seats) {
-            late |= seat.Peer != null && seat.Received < tick;
+        for (int slot = 0; slot < _seats.Length; slot++) {
+            var seat = _seats[slot];
+            // A joining player's first tick plays their entry, so it never waits for their input.
+            late |= seat.Peer != null && seat.Received < tick && !Joining(slot, tick);
         }
         if (!late) {
             // Start the clock afresh at the next late tick, so a hitch after smooth play waits in full.
@@ -173,13 +177,11 @@ public sealed class LocalServer<TInput> : IDisposable
         for (int slot = 0; slot < _seats.Length; slot++) {
             var seat = _seats[slot];
             var input = default(TInput);
-            bool away = seat.Peer == null && seat.Ticket != default && _options.OnDisconnect == Disconnected.Leave;
-            var member = away ? default : seat.Member;
-            bool joining = _session.TracksMembers && member != default && seat.Peer != null &&
-                (tick == 1 || _session.Verified.PlayerAt(slot) != member);
-            if (joining) {
+            var member = Away(seat) ? default : seat.Member;
+            if (Joining(slot, tick)) {
                 // A player's first tick carries what they chose before joining.
                 input = seat.Entry;
+                seat.EntryTick = tick;
             } else if (seat.Peer != null && seat.Received >= tick) {
                 input = seat.Inputs[tick % seat.Inputs.Length];
             } else if (seat.Peer != null) {
@@ -195,6 +197,16 @@ public sealed class LocalServer<TInput> : IDisposable
         return true;
     }
 
+    private bool Away(Seat seat) => seat.Peer == null && seat.Ticket != default && _options.OnDisconnect == Disconnected.Leave;
+
+    // A member's first tick in their seat carries what they chose before joining.
+    private bool Joining(int slot, int tick) {
+        var seat = _seats[slot];
+        // A joiner who drops before their first tick still keeps the role they chose.
+        return _session.TracksMembers && seat.Member != default && !Away(seat) &&
+            (tick == 1 || _session.Verified.PlayerAt(slot) != seat.Member);
+    }
+
     private bool Ready(int tick) {
         int minimum = _options.MinimumPlayers == 0 ? _seats.Length : _options.MinimumPlayers;
         if (Connected < minimum) {
@@ -205,8 +217,9 @@ public sealed class LocalServer<TInput> : IDisposable
                 if (seat.Ticket != default && _options.OnDisconnect == Disconnected.Wait) {
                     return false;
                 }
-            } else if (!seat.Peer.Transferring && tick - seat.Peer.Sent > _session.PredictionWindow) {
-                // A connection that cannot take more rows holds the room. A joiner catches up from history instead.
+            } else if (!seat.Peer.Transferring && tick - seat.Peer.Sent >= _rows.Length && _journal.Count != Tick) {
+                // A connection that cannot take more rows catches up from the journal later. Only when the journal
+                // is exhausted does it hold the room, because its next row would be lost.
                 return false;
             }
         }
@@ -219,17 +232,19 @@ public sealed class LocalServer<TInput> : IDisposable
         if (_options.LateInput == Timeout.InfiniteTimeSpan) {
             return false;
         }
-        double period = 1000.0 / _protocol.TickRate;
-        double tolerance = Math.Max(1, Math.Ceiling(_options.LateInput.TotalMilliseconds / period));
-        long now = Environment.TickCount64;
+        double period = (double)Stopwatch.Frequency / _protocol.TickRate;
+        double tolerance = Math.Max(1, Math.Ceiling(_options.LateInput.TotalSeconds * _protocol.TickRate));
+        long now = Stopwatch.GetTimestamp();
         if (_anchor == 0) {
             _anchor = now - (long)(tick * period);
         }
         double clock = (now - _anchor) / period;
-        if (clock > tick + tolerance) {
-            // Never let a pause in calls to Step build a backlog of replaced inputs.
-            _anchor = now - (long)((tick + tolerance) * period);
-            clock = tick + tolerance;
+        // Keep one tick of slack so a host stepping on its own schedule keeps the tick rate, but never let a pause in
+        // calls to Step build a backlog of replaced inputs.
+        double limit = tick + tolerance + 1;
+        if (clock > limit) {
+            _anchor = now - (long)(limit * period);
+            clock = limit;
         }
         return clock >= tick + tolerance;
     }
@@ -278,7 +293,8 @@ public sealed class LocalServer<TInput> : IDisposable
                 continue;
             }
             try {
-                SendFrames(peer, seat.Received - Tick);
+                // The entry tick never waited for an input, so it does not make the player look late.
+                SendFrames(peer, Math.Max(seat.Received, seat.EntryTick) - Tick);
                 ReceiveInputs(seat, peer);
                 peer.Link.Acknowledge();
                 if (_options.IdleTimeout > TimeSpan.Zero && seat.Received <= Tick &&
@@ -533,6 +549,7 @@ public sealed class LocalServer<TInput> : IDisposable
         }
         assigned.Member = player;
         assigned.Entry = entry;
+        assigned.EntryTick = 0;
         _nextPlayer = Math.Max(_nextPlayer, player.Id);
         assigned.Peer = peer;
         assigned.Ticket = ticket;

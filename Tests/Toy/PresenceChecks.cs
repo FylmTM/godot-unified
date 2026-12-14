@@ -168,6 +168,34 @@ internal static class PresenceChecks {
         var seated = handover.Session.Verified.Read(handover.Verified.Survivors);
         Check(seated.Contains(Ash) && seated.Contains(Cedar) && !seated.Contains(Birch));
 
+        // A game that only touches the table when someone joins still forgets the member who left longest ago.
+        var dana = new PlayerRef(4);
+        using var quiet = new Match<Yard, int>(
+            [Ash, Birch, Cedar],
+            frame => frame.State.Survivors = frame.CreateMembers<Survivor>(3),
+            game => {
+                if (game.Joined.Length == 0) {
+                    return;
+                }
+                var survivors = game.Edit(game.State.Survivors);
+                foreach (var player in game.Joined) {
+                    survivors.GetOrAdd(player);
+                }
+            }
+        );
+        void Quiet(int tick, PlayerRef first, PlayerRef second, PlayerRef third) {
+            quiet.Session.Submit(tick, 0, first, 0);
+            quiet.Session.Submit(tick, 1, second, 0);
+            quiet.Session.Submit(tick, 2, third, 0);
+            Check(quiet.Session.Advance());
+        }
+        Quiet(1, Ash, Birch, Cedar);
+        Quiet(2, default, Birch, Cedar);
+        Quiet(3, default, Birch, default);
+        Quiet(4, dana, Birch, default);
+        var remembered = quiet.Session.Verified.Read(quiet.Verified.Survivors);
+        Check(!remembered.Contains(Ash) && remembered.Contains(Cedar) && remembered.Contains(dana));
+
         // A full table of present members is a setup error the game should see.
         using var full = Start([Ash, Birch], capacity: 1);
         full.Session.Submit(1, 0, Ash, 0);

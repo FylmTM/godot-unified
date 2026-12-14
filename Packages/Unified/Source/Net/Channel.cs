@@ -35,6 +35,8 @@ internal sealed class Channel : IDisposable {
     internal ReadOnlySpan<byte> Message(int length) => _incoming.AsSpan(0, length);
     internal bool Drained => _sent == _length && (_datagram?.Drained ?? true);
     internal void Acknowledge() => _datagram?.Acknowledge();
+    internal double RoundTripMs => _datagram?.RoundTripMs ?? -1;
+    internal int RetryMs => _datagram?.RetryMs ?? -1;
     internal void Poll() {
         if (_socket != null && _socket.Poll(0, SelectMode.SelectRead) && _socket.Available == 0) {
             throw new EndOfStreamException("The other end of the room disconnected.");

@@ -38,6 +38,9 @@ public sealed class LocalClient<TInput> : IDisposable
 
     /// <summary>Last accepted local input. May run ahead of prediction on a slow connection.</summary>
     public int InputTick { get; private set; }
+    // The datagram link's smoothed round trip and current retry wait, for checks. Negative over TCP.
+    internal double RoundTripMs => _link?.RoundTripMs ?? -1;
+    internal int RetryMs => _link?.RetryMs ?? -1;
     public bool CanAdvance => Connected && !_watch && _session.Verified.Tick >= _holdUntil &&
         InputTick - _session.Verified.Tick < _local.Length && InputTick - _lastProgress < _session.PredictionWindow;
     public Guid Ticket { get; }
@@ -62,7 +65,7 @@ public sealed class LocalClient<TInput> : IDisposable
         Protocol<TInput> protocol,
         Guid ticket = default,
         RoomTransport transport = RoomTransport.Tcp,
-        int inputBuffer = 0
+        int inputBuffer = BufferLimit
     ) {
         protocol.ValidateRoom(session);
         if (!Enum.IsDefined(transport)) {
@@ -85,6 +88,11 @@ public sealed class LocalClient<TInput> : IDisposable
 
     private void Open(string host, int port, bool watch) {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!watch && !_session.TracksMembers && !Entry.Equals(default)) {
+            throw new InvalidOperationException(
+                "A fixed roster has no join tick to carry an entry. Pass the choice to the initializer or send it as input."
+            );
+        }
         if (_link != null || _connecting != null || (_slot >= 0 && watch) || (_watch && !watch)) {
             throw new InvalidOperationException("Disconnect before reconnecting in the same role.");
         }
@@ -183,7 +191,9 @@ public sealed class LocalClient<TInput> : IDisposable
                     throw new InvalidDataException("Local member replaced without a new assignment.");
                 }
                 ahead = (sbyte)row[^1];
-                _authority.Queue(_session, row[..^1], _slot, _local[next % _local.Length]);
+                // The join tick carries the entry, not a sample, so it is never a replaced input.
+                bool joined = _session.TracksMembers && next == _joinTick + 1;
+                _authority.Queue(_session, row[..^1], joined ? -1 : _slot, _local[next % _local.Length]);
             }
             Commit();
             if (!Connected) {

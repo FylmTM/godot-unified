@@ -16,18 +16,15 @@ internal struct MemberRow<T> where T : unmanaged {
     public T Value;
 }
 
-/// <summary>Short-lived access to member data during an update.</summary>
-public readonly ref struct MembersEditor<T> where T : unmanaged {
-    private readonly Frame _frame;
-    private readonly MembersReader<T> _reader;
+internal sealed class MemberStamp<T> : IMemberStamp where T : unmanaged {
+    internal static readonly MemberStamp<T> Instance = new();
 
-    internal MembersEditor(Frame frame, TableRows<MemberRow<T>> rows, ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left) {
-        _frame = frame;
-        _reader = new MembersReader<T>(frame, rows);
+    public void Stamp(ITableRows table, ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left, int tick) {
+        var rows = (TableRows<MemberRow<T>>)table;
         foreach (var player in left) {
             int index = MembersReader<T>.Find(rows, player);
             if (index >= 0) {
-                rows.At(index).LeftAt = frame.Tick;
+                rows.At(index).LeftAt = tick;
             }
         }
         foreach (var player in joined) {
@@ -36,6 +33,17 @@ public readonly ref struct MembersEditor<T> where T : unmanaged {
                 rows.At(index).LeftAt = 0;
             }
         }
+    }
+}
+
+/// <summary>Short-lived access to member data during an update.</summary>
+public readonly ref struct MembersEditor<T> where T : unmanaged {
+    private readonly Frame _frame;
+    private readonly MembersReader<T> _reader;
+
+    internal MembersEditor(Frame frame, TableRows<MemberRow<T>> rows) {
+        _frame = frame;
+        _reader = new MembersReader<T>(frame, rows);
     }
 
     /// <summary>Members known to this table, present or away.</summary>

@@ -48,6 +48,9 @@ public sealed class Frame<TInput> : Frame where TInput : unmanaged {
         InvalidateBorrows();
         Tick = checked(Tick + 1);
         TrackPresence(previous);
+        if ((_joinedCount != 0 || _leftCount != 0) && TryGetExtension<IGameStorage>(out var storage)) {
+            storage.StampMembers(Joined, Left, Tick);
+        }
         try {
             Run(update, inputs, events);
         } finally {

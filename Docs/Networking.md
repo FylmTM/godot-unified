@@ -96,8 +96,13 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
    pauses the group. Their client accepts the replacement and skips ahead.
    `Replaced` counts these on both ends. A replaced press is lost, so a
    one-shot action on a slow connection can need a second press. Use an
-   infinite span to wait instead. `RoomOptions.IdleTimeout` drops a silent
-   connection. UDP retries follow the measured round trip.
+   infinite span to wait instead. A player who goes silent is replaced every
+   tick and catches up from the journal if they return.
+   `RoomOptions.IdleTimeout` drops a silent connection. UDP waits for a
+   measured round trip and deviation before resending and doubles the wait
+   while packets go unanswered. Inputs arrive in order, so one lost packet
+   delays the inputs behind it until it is resent, and the room replaces
+   any that pass `LateInput`.
    When finishing, call `Drain` or pump until `Drained` with a deadline.
    TCP confirms a local write. UDP waits for peer acknowledgements.
 4. The server runs the rules. It sends a final row containing member IDs,
@@ -110,9 +115,10 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
    Inspect `LastMismatch` even after recovery. Clear speculative effects on
    `Resynchronized`. A restored snapshot skips historical rewards.
 
-The default raw client stops sampling at the prediction limit. Godot
-also holds up to 16 accepted future inputs when a round trip exceeds
-that limit. This costs local input latency while keeping the checkpoint
+A client holds up to 16 accepted future inputs beyond the prediction
+window when a round trip exceeds it. With a smaller `inputBuffer` the
+client stops sampling at that limit, and the room replaces its inputs
+once the round trip outlasts the window and `LateInput`. This costs local input latency while keeping the checkpoint
 ring small. The server reports queue depth to help the client reduce lag
 after a stall. A stalled start accepts at most one prediction window.
 The Debug panel shows how many accepted samples still await prediction.
