@@ -211,6 +211,7 @@ public partial class Main {
     }
 
     private static void CheckListen(RoomTransport transport) {
+        CheckParty(transport);
         var rules = Rules.Standard with { Duration = Battle.Hz };
         var protocol = Network.Protocol(rules);
         static bool Finished(BattleState state) => state.FinishedAt > 0;

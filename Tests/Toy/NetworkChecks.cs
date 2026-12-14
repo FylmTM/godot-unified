@@ -20,7 +20,8 @@ internal static partial class NetworkChecks {
     private static readonly Protocol<Tap> Rules = new(42, 64, 2, Digest);
 
     private static ulong Digest(ReadOnlyFrame frame) => StateHash.Match(frame);
-    private static Session<Tap, int> Start() => new([First, Second], frame => frame.Add<Counter>(frame.Create()), frame => {
+    private static Session<Tap, int> Start() => Start([First, Second]);
+    private static Session<Tap, int> Start(PlayerRef[] members) => new(members, frame => frame.Add<Counter>(frame.Create()), frame => {
         ref var state = ref frame.Singleton<Counter>();
         for (int i = 0; i < frame.SlotCount; i++) {
             var member = frame.PlayerAt(i);
@@ -37,6 +38,8 @@ internal static partial class NetworkChecks {
         BadHandshake();
         NetworkRecovery();
         ImpairedRoom();
+        Party(RoomTransport.Tcp);
+        Party(RoomTransport.Datagram);
     }
 
     private static void RecordAndVerify() {

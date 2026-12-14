@@ -5,8 +5,8 @@ namespace Unified.Net;
 // A message can span several socket reads or writes. Keep one of each in flight.
 // The handshake and each direction's tick messages have fixed, known lengths.
 internal sealed class Channel : IDisposable {
-    internal const int HelloSize = 72;
-    internal const int WelcomeSize = 48;
+    internal const int HelloSize = 76;
+    internal const int WelcomeSize = 48 + 32 * sizeof(int);
     internal const int MaxImage = 32 * 1024 * 1024;
     internal const int History = -1;
     private readonly Socket? _socket;
@@ -28,7 +28,7 @@ internal sealed class Channel : IDisposable {
     internal Channel(Datagram datagram, int rowSize) : this(rowSize) => _datagram = datagram;
 
     private Channel(int rowSize) {
-        _incoming = new byte[Math.Max(HelloSize, rowSize + 1)];
+        _incoming = new byte[Math.Max(WelcomeSize, rowSize + 1)];
         _outgoing = new byte[_incoming.Length];
     }
 

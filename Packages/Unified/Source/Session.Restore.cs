@@ -23,7 +23,7 @@ public sealed partial class Session<TInput, TEvent> {
 
     // Called only for a failed digest, before Publish has dispatched any changes.
     // Reconstruct the previously displayed event lists, then regenerate the whole prediction once.
-    internal void RepairPrediction(VerifiedTick<TInput> validate) {
+    internal void RepairPrediction(VerifiedTick<TInput> validate, int confirmedThrough) {
         if (!_faulted || _executing || _verified == _live.Tick) {
             throw new InvalidOperationException("No failed prediction to repair.");
         }
@@ -50,7 +50,7 @@ public sealed partial class Session<TInput, TEvent> {
         _changes.Clear();
         _dirty = _verified + 1;
         _faulted = false;
-        Run(false, validate);
+        Run(false, validate, confirmedThrough);
     }
 
     // The referee ended the game. A fast client may already have shown later actions.

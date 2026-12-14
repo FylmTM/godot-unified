@@ -13,7 +13,7 @@ public interface IGameInput<T> where T : unmanaged, IEquatable<T>, IGameInput<T>
 public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     internal const int HeaderSize = 24;
     private const int RecordingVersion = 1;
-    private const int RoomVersion = 2;
+    private const int RoomVersion = 3;
 
     public ulong Rules { get; }
     public int TickRate { get; }
@@ -103,21 +103,24 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         Session<TInput, TEvent> session,
         ReadOnlySpan<byte> row
     ) where TEvent : unmanaged, IEquatable<TEvent> {
-        Queue(session, row, -1, default);
+        Queue(session, row, [], [], []);
         Commit(session, true);
     }
 
     internal void Queue<TEvent>(
         Session<TInput, TEvent> session,
         ReadOnlySpan<byte> row,
-        int localSlot,
-        TInput local
+        ReadOnlySpan<int> slots,
+        ReadOnlySpan<PlayerRef> owners,
+        ReadOnlySpan<TInput> local
     ) where TEvent : unmanaged, IEquatable<TEvent> {
         int tick = BinaryPrimitives.ReadInt32LittleEndian(row);
         if (tick != session.Verified.Tick + Pending + 1 || session.SlotCount != protocol.Slots || Pending == _expected.Length) {
             throw new InvalidDataException($"Unexpected input row {tick} after {session.Verified.Tick}.");
         }
         row = row[4..];
+        int controller = 0;
+        uint known = 0;
         for (int i = 0; i < protocol.Slots; i++) {
             int id = BinaryPrimitives.ReadInt32LittleEndian(row);
             var value = Protocol<TInput>.Decode(row.Slice(4, TInput.Size));
@@ -126,9 +129,15 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
             }
             var player = id == 0 ? default : new PlayerRef(id);
             if ((id != 0 && _players.AsSpan(0, i).Contains(player)) ||
-                (!session.TracksMembers && session.Verified.PlayerAt(i) != player) ||
-                (i == localSlot && !value.Equals(local))) {
+                (!session.TracksMembers && session.Verified.PlayerAt(i) != player)) {
                 throw new InvalidDataException($"Invalid assignment for slot {i} on tick {tick}.");
+            }
+            if (controller < slots.Length && slots[controller] == i) {
+                if (player != owners[controller] || !value.Equals(local[controller])) {
+                    throw new InvalidDataException($"Changed local member or input at tick {tick}.");
+                }
+                known |= 1u << i;
+                controller++;
             }
             _players[i] = player;
             _inputs[i] = value;
@@ -136,7 +145,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         }
         _expected[tick % _expected.Length] = BinaryPrimitives.ReadUInt64LittleEndian(row);
         for (int i = 0; i < protocol.Slots; i++) {
-            if (i != localSlot) {
+            if ((known & (1u << i)) == 0) {
                 Submit(session, tick, i, _players[i], _inputs[i]);
             }
         }
@@ -153,14 +162,14 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         bool repaired = false;
         _check ??= Verify;
         try {
-            session.Run(advance, _check);
+            session.Run(advance, _check, tick);
         } catch (InvalidDataException error) when (!advance && Mismatch != 0) {
             Report = error.Message;
             int divergent = Mismatch;
             using var prediction = new OwnedFrame();
             session.CopyCheckpoint(divergent, prediction);
             Mismatch = 0;
-            session.RepairPrediction(_check);
+            session.RepairPrediction(_check, tick);
             var expected = session.CheckpointView(divergent);
             if (expected.Difference(new ReadOnlyFrame(prediction)) is { } field) {
                 Report += $" {field}";

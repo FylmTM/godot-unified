@@ -120,7 +120,7 @@ internal static partial class NetworkChecks {
             referee.Submit(tick, 0, First, default);
             referee.Submit(tick, 1, Second, new Tap((byte)(tick % 2)));
             Check(referee.Advance());
-            receiver.Queue(game, row, 0, default);
+            receiver.Queue(game, row, [0], [First], [default]);
         }
         Check(!receiver.Commit(game));
         Check(game.ReplayedTicks == 8 && withdrawn == 8 && Digest(game.Verified) == Digest(referee.Verified));

@@ -11,6 +11,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     private sealed class Peer(Channel channel, int sent) : IDisposable {
         internal readonly Channel Link = channel;
         internal int Sent = sent;
+        internal int[] Slots = [];
         internal byte[]? Image;
         internal int Offset;
         internal int Completed;
@@ -122,7 +123,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _recording?.WriteRow(row);
     }
 
-    /// <summary>Retire a member permanently. The next occupant receives a fresh identity on the next step.</summary>
+    /// <summary>Retire a member and any other players sharing the same ticket. The next occupant receives a fresh identity on the next step.</summary>
     public bool Release(PlayerRef member) {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!_session.TracksMembers || member == default) {
@@ -130,9 +131,14 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
         foreach (var seat in _seats) {
             if (seat.Member == member) {
+                var ticket = seat.Ticket;
                 Drop(seat);
-                seat.Member = default;
-                seat.Ticket = default;
+                foreach (var other in _seats) {
+                    if (other == seat || ticket != Guid.Empty && other.Ticket == ticket) {
+                        other.Member = default;
+                        other.Ticket = default;
+                    }
+                }
                 return true;
             }
         }
@@ -207,7 +213,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _datagrams?.Receive();
         long now = Environment.TickCount64;
         foreach (var seat in _seats) {
-            if (seat.Peer is not { } peer) {
+            if (seat.Peer is not { } peer || seat != _seats[peer.Slots[0]]) {
                 continue;
             }
             try {
@@ -242,10 +248,12 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     private static bool IsPeerFailure(Exception error) => error is SocketException or EndOfStreamException or InvalidDataException;
 
     private void Drop(Seat seat) {
-        if (seat.Peer != null) {
-            seat.Peer.Dispose();
-            seat.Peer = null;
-            Connected--;
+        if (seat.Peer is { } peer) {
+            peer.Dispose();
+            foreach (int slot in peer.Slots) {
+                _seats[slot].Peer = null;
+                Connected--;
+            }
         }
     }
 
@@ -292,7 +300,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     }
 
     private void ReceiveInputs(Seat seat, Peer peer) {
-        int length = sizeof(int) + TInput.Size;
+        int length = sizeof(int) + TInput.Size * peer.Slots.Length;
         while (peer.Link.Receive(length)) {
             var packet = peer.Link.Message(length);
             int tick = BinaryPrimitives.ReadInt32LittleEndian(packet);
@@ -303,9 +311,14 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             if (tick != seat.Received + 1 || tick - Tick > seat.Inputs.Length || tick <= Tick || peer.Transferring) {
                 throw new InvalidDataException("Input outside the negotiated window.");
             }
-            seat.Inputs[tick % seat.Inputs.Length] = Protocol<TInput>.Decode(packet[4..]);
+            // No Step can run during Pump. A bad controller drops the entire party.
+            foreach (int slot in peer.Slots) {
+                var member = _seats[slot];
+                member.Inputs[tick % member.Inputs.Length] = Protocol<TInput>.Decode(packet.Slice(4, TInput.Size));
+                member.Received = tick;
+                packet = packet[TInput.Size..];
+            }
             peer.Total = 0;
-            seat.Received = tick;
         }
     }
 
@@ -391,40 +404,20 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         if (tick == 0 && digest != _initial) {
             throw new InvalidDataException("Different initial state.");
         }
-        int slot = -1;
-        var player = default(PlayerRef);
+        int count = BinaryPrimitives.ReadInt32LittleEndian(hello[72..]);
+        if (watch ? count != 0 : count < 1 || count > _seats.Length) {
+            throw new InvalidDataException("Invalid party size.");
+        }
         if (watch && Spectators >= _options.SpectatorLimit) {
             throw new InvalidDataException("Spectator limit reached.");
         }
         if (watch && !Open) {
             throw new InvalidDataException("Room closed.");
         }
-        if (!watch) {
-            slot = Array.FindIndex(_seats, seat => seat.Ticket == ticket);
-            if (slot < 0 && mode is 2 or 3) {
-                throw new InvalidDataException("Expired player ticket.");
-            }
-            if (slot < 0 && !Open) {
-                throw new InvalidDataException("Room closed.");
-            }
-            if (slot < 0 && tick == 0) {
-                slot = Array.FindIndex(_seats, static seat => seat.Ticket == Guid.Empty);
-            }
-            if (slot < 0) {
-                throw new InvalidDataException("No seat available.");
-            }
-            if (_seats[slot].Peer != null && _seats[slot].Attempt >= attempt) {
-                throw new InvalidDataException("A newer connection holds this seat.");
-            }
-            player = _seats[slot].Member;
-            if (player == default) {
-                player = new PlayerRef(checked(_nextPlayer + 1));
-            }
-        }
-
+        int[] slots = watch ? [] : AssignSlots(ticket, count, mode, tick, attempt);
         bool restore = mode == 2 || Tick > predicted || (watch || _options.ContinueOnDisconnect) && Tick != tick || (tick > 0 &&
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
-        var peer = new Peer(link, restore ? Tick : tick);
+        var peer = new Peer(link, restore ? Tick : tick) { Slots = slots };
         if (restore) {
             if (_session.Verified.ImageStorage != null) {
                 using var buffer = new MemoryStream();
@@ -441,11 +434,17 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
         peer.Total = peer.Image?.Length ?? peer.JournalEnd;
         Span<byte> welcome = stackalloc byte[Channel.WelcomeSize];
+        welcome.Clear();
         _protocol.Header(welcome, live: true);
-        BinaryPrimitives.WriteInt32LittleEndian(welcome[24..], slot);
+        BinaryPrimitives.WriteInt32LittleEndian(welcome[24..], count);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[28..], Tick);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[32..], peer.Image?.Length ?? (peer.Transferring ? Channel.History : 0));
-        BinaryPrimitives.WriteInt32LittleEndian(welcome[36..], player.Id);
+        int next = _nextPlayer;
+        foreach (int slot in slots) {
+            var member = _seats[slot].Member;
+            int id = member == default ? checked(++next) : member.Id;
+            BinaryPrimitives.WriteInt32LittleEndian(welcome[(48 + 4 * slot)..], id);
+        }
         BinaryPrimitives.WriteUInt64LittleEndian(welcome[40..], _protocol.Digest(_session.Verified));
         link.Send(welcome);
 
@@ -453,16 +452,50 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             _spectators.Add(peer);
             return;
         }
-        var assigned = _seats[slot];
-        // A bearer ticket also resumes a process killed without a final disconnect packet.
-        Drop(assigned);
-        assigned.Member = player;
-        _nextPlayer = Math.Max(_nextPlayer, player.Id);
-        assigned.Peer = peer;
-        assigned.Ticket = ticket;
-        assigned.Attempt = attempt;
-        assigned.Received = Tick;
-        Connected++;
+        Drop(_seats[slots[0]]);
+        _nextPlayer = next;
+        foreach (int slot in slots) {
+            var assigned = _seats[slot];
+            assigned.Member = new PlayerRef(BinaryPrimitives.ReadInt32LittleEndian(welcome[(48 + 4 * slot)..]));
+            assigned.Peer = peer;
+            assigned.Ticket = ticket;
+            assigned.Attempt = attempt;
+            assigned.Received = Tick;
+            Connected++;
+        }
+    }
+
+    // Reserve all seats together. Keep slot order stable across warm and cold reconnects.
+    private int[] AssignSlots(Guid ticket, int count, int mode, int tick, long attempt) {
+        bool returning = Array.Exists(_seats, seat => seat.Ticket == ticket);
+        if (!returning && (mode is 2 or 3 || tick != 0)) {
+            throw new InvalidDataException("Expired player ticket.");
+        }
+        if (!returning && !Open) {
+            throw new InvalidDataException("Room closed.");
+        }
+        var slots = new int[count];
+        int found = 0;
+        for (int i = 0; i < _seats.Length; i++) {
+            var seat = _seats[i];
+            if (seat.Ticket != (returning ? ticket : Guid.Empty)) {
+                continue;
+            }
+            if (seat.Peer != null && seat.Attempt >= attempt) {
+                throw new InvalidDataException("A newer connection holds this seat.");
+            }
+            if (found == count) {
+                throw new InvalidDataException("Party size changed.");
+            }
+            slots[found++] = i;
+            if (!returning && found == count) {
+                break;
+            }
+        }
+        if (found != count) {
+            throw new InvalidDataException(returning ? "Party size changed." : "No seat available.");
+        }
+        return slots;
     }
 
     public void Dispose() {
@@ -473,7 +506,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _session.Finalized -= Remember;
         _listener?.Stop();
         foreach (var seat in _seats) {
-            seat.Peer?.Dispose();
+            Drop(seat);
         }
         foreach (var (link, _) in _refusals) {
             link.Dispose();

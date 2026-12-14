@@ -41,6 +41,8 @@ public abstract class GameHost<TState, TInput, TEvent> : IDisposable
     public int ReplayedTicks => Session.ReplayedTicks;
     public PlayMode Mode { get; }
     public virtual PlayerRef LocalPlayer => Session.Predicted.PlayerAt(0);
+    /// <summary>Players sampled on this machine, including local bots. Network order is stable across reconnects.</summary>
+    public virtual ReadOnlySpan<PlayerRef> LocalPlayers => Mode == PlayMode.Local ? Session.Predicted.Players : [];
     /// <summary>Capture the referee's complete input stream in a listening game. The caller owns the stream.</summary>
     public virtual IDisposable RecordRoom(Stream output) => throw new InvalidOperationException("Only a listening game owns a room.");
     public virtual int ListeningPort => 0;
@@ -172,7 +174,8 @@ public static class Hosting {
             Func<int, PlayerRef, TInput> sample,
             IPEndPoint endpoint,
             Predicate<TState>? finished = null,
-            RoomOptions? options = null
+            RoomOptions? options = null,
+            int localPlayers = 1
         ) {
             try {
                 ArgumentNullException.ThrowIfNull(sample);
@@ -193,7 +196,8 @@ public static class Hosting {
                     finished,
                     options.Transport,
                     endpoint,
-                    options
+                    options,
+                    localPlayers
                 );
             } catch {
                 match.Dispose();
@@ -208,11 +212,22 @@ public static class Hosting {
             int port,
             Guid ticket = default,
             Predicate<TState>? finished = null,
-            RoomTransport transport = RoomTransport.Tcp
+            RoomTransport transport = RoomTransport.Tcp,
+            int localPlayers = 1
         ) {
             try {
                 ArgumentNullException.ThrowIfNull(sample);
-                return new OnlineHost<TState, TInput, TEvent>(match, protocol, sample, host, port, ticket, finished, transport);
+                return new OnlineHost<TState, TInput, TEvent>(
+                    match,
+                    protocol,
+                    sample,
+                    host,
+                    port,
+                    ticket,
+                    finished,
+                    transport,
+                    localPlayers: localPlayers
+                );
             } catch {
                 match.Dispose();
                 throw;

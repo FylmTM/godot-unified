@@ -45,6 +45,7 @@ internal sealed class OnlineHost<TState, TInput, TEvent> : GameHost<TState, TInp
     where TEvent : unmanaged, IEquatable<TEvent> {
     private const int InputBuffer = 16;
     private readonly LocalClient<TInput, TEvent> _client;
+    private readonly TInput[] _samples;
     private readonly Func<int, PlayerRef, TInput>? _sample;
     private readonly Predicate<TState>? _finished;
     private readonly Session<TInput, TEvent>? _referee;
@@ -63,13 +64,15 @@ internal sealed class OnlineHost<TState, TInput, TEvent> : GameHost<TState, TInp
         Predicate<TState>? finished,
         RoomTransport transport,
         IPEndPoint? bind = null,
-        RoomOptions? options = null
+        RoomOptions? options = null,
+        int localPlayers = 1
     ) : base(match, protocol.TickRate, bind != null ? PlayMode.Listen : sample == null ? PlayMode.Watch : PlayMode.Online) {
         _sample = sample;
         _host = host;
         _port = port;
         _finished = finished;
-        _client = new(Session, protocol, ticket, transport, inputBuffer: InputBuffer);
+        _client = new(Session, protocol, ticket, transport, inputBuffer: InputBuffer, localPlayers: localPlayers);
+        _samples = new TInput[localPlayers];
         _client.Resynchronized += ResetViews;
         try {
             if (bind != null) {
@@ -85,6 +88,7 @@ internal sealed class OnlineHost<TState, TInput, TEvent> : GameHost<TState, TInp
     }
 
     public override PlayerRef LocalPlayer => _client.Player;
+    public override ReadOnlySpan<PlayerRef> LocalPlayers => _client.LocalPlayers;
     public override IDisposable RecordRoom(Stream output) => _room?.Record(output) ?? base.RecordRoom(output);
     public override int ListeningPort => _room?.Port ?? 0;
     public override string? LastMismatch => _client.LastMismatch;
@@ -148,9 +152,12 @@ internal sealed class OnlineHost<TState, TInput, TEvent> : GameHost<TState, TInp
             return PredictedTick > previous;
         }
         int tick = checked(_client.InputTick + 1);
-        var input = _sample(tick, LocalPlayer);
+        var players = LocalPlayers;
+        for (int i = 0; i < players.Length; i++) {
+            _samples[i] = _sample(tick, players[i]);
+        }
         try {
-            if (!_client.Advance(input)) {
+            if (!_client.AdvanceParty(_samples)) {
                 return PredictedTick > previous;
             }
         } catch (Exception error) when (error is SocketException or EndOfStreamException) {

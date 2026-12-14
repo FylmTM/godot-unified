@@ -197,7 +197,7 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     /// <summary>Reconcile and step once. Returns false when waiting for input at the prediction limit.</summary>
     public bool Advance() => Run(true);
 
-    internal bool Run(bool advance, VerifiedTick<TInput>? validate = null) {
+    internal bool Run(bool advance, VerifiedTick<TInput>? validate = null, int confirmedThrough = int.MaxValue) {
         EnsureIdle();
         _live.EnsureNoQueries();
         At(_verified).State.EnsureNoQueries();
@@ -214,12 +214,12 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
                 }
             }
 
-            Publish(validate);
+            Publish(validate, confirmedThrough);
             if (!advance || _live.Tick - _verified == PredictionWindow) {
                 return false;
             }
             Step();
-            Publish(validate);
+            Publish(validate, confirmedThrough);
             return true;
         } catch {
             // Game or view callbacks can have partially completed. Never continue from a partial tick.
@@ -303,10 +303,12 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    private void Publish(VerifiedTick<TInput>? validate) {
+    private void Publish(VerifiedTick<TInput>? validate, int confirmedThrough) {
+        // Even when every player is local, a network tick needs the referee's matching digest.
+        int limit = Math.Min(confirmedThrough, _live.Tick);
         // Check the final rows before any presentation callback.
         if (validate != null) {
-            for (int tick = _verified; tick < _live.Tick;) {
+            for (int tick = _verified; tick < limit;) {
                 var next = At(++tick);
                 if (next.Known != SlotCount) {
                     break;
@@ -323,7 +325,7 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         }
         _changes.Clear();
 
-        while (_verified < _live.Tick && At(_verified + 1).Known == SlotCount) {
+        while (_verified < limit && At(_verified + 1).Known == SlotCount) {
             var slot = At(_verified + 1);
             At(_verified).Retire();
             _verified++;

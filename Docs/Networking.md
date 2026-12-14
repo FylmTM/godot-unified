@@ -108,6 +108,30 @@ ring small. The server reports queue depth to help the client reduce lag
 after a stall. A stalled start accepts at most one prediction window.
 The Debug panel shows how many accepted samples still await prediction.
 
+## Two controllers on one connection
+
+In a three-player game a pair on a sofa can join a third player over the
+network. Use the same sampling function as local play.
+
+```csharp
+_game = match.Join(protocol, Sample, host, port, localPlayers: 2);
+
+Controls Sample(int tick, PlayerRef player) {
+    return player == _game.LocalPlayer ? ReadKeyboard() : ReadPad();
+}
+```
+
+The room assigns the whole group or refuses it. `game.LocalPlayers` is in
+controller order, even when the seats are separated. `LocalPlayer` is the
+first. Each tick calls `Sample` once per controller, then fires `Accepted`
+once for the group. Clear both sets of pending buttons there. `Listen`
+takes the same option. Without Godot, call `client.AdvanceParty(inputs)`
+with one sample per member in order.
+
+Keep one private ticket for the group. Rejoin with the original count.
+Releasing any member retires the whole group. Live peers must use the
+same protocol version. Recordings still store the same per-player rows.
+
 ## Seats and recovery
 
 A room has 2–32 slots. By default all must connect. For a changing roster,
@@ -123,7 +147,7 @@ using var room = new LocalServer<Controls, Effect>(match.Session, protocol, port
 ```
 
 Unclaimed slots get neutral controls. A disconnected member keeps their
-identity and seat. Continuing requires the minimum number of connections.
+identity and seat. Continuing requires the minimum number of connected players.
 `room.Release(member)` retires the identity permanently, so the next
 occupant gets a new one. Close admission with `room.Open = false` while
 allowing existing players to return. `RoomRejectedException.Reason` explains

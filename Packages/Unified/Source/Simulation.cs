@@ -78,6 +78,8 @@ public readonly partial struct ReadOnlyFrame {
     public int Count => Source.Count;
     public int SlotCount => Source.SlotCount;
     public PlayerRef PlayerAt(int slot) => Source.PlayerAt(slot);
+    /// <summary>Current roster in input order. Empty slots contain default. Use within this frame only.</summary>
+    public ReadOnlySpan<PlayerRef> Players => Source.Roster;
     public int SlotOf(PlayerRef player) => Source.SlotOf(player);
     public bool Exists(Entity entity) => Source.Exists(entity);
     public bool Has<T>(Entity entity) where T : unmanaged => Source.Has<T>(entity);
