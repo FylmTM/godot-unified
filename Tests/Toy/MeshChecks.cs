@@ -109,7 +109,7 @@ internal static class MeshChecks {
     }
 
     private static void Replay(WalkMesh mesh, MeshLocation start, MeshLocation goal, MeshLocation upper) {
-        Match<MeshLocation, bool, int> Start() {
+        Match<MeshLocation, bool> Start() {
             var routes = new MeshRoutes(mesh);
             return new(1, frame => frame.State = start, frame => {
                 routes.SetGoal(frame.Input(0) ? goal : upper);
@@ -121,8 +121,8 @@ internal static class MeshChecks {
         using var late = Start();
         var expected = new List<TickEvent<int>>();
         var actual = new List<TickEvent<int>>();
-        clean.Session.Confirmed += expected.Add;
-        late.Session.Confirmed += actual.Add;
+        clean.Session.Events<int>().Confirmed += expected.Add;
+        late.Session.Events<int>().Confirmed += actual.Add;
         for (int tick = 1; tick <= 8; tick++) {
             clean.Session.Submit(tick, 0, true);
             Check(clean.Session.Advance() && late.Session.Advance());

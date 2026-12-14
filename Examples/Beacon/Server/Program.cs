@@ -40,7 +40,7 @@ try {
 static void Serve(string path, IPEndPoint endpoint, Rules rules, RoomOptions room) {
     using var game = Battle.Start(rules);
     var protocol = Network.Protocol(rules);
-    using var server = new LocalServer<Controls, Effect>(game.Session, protocol, endpoint, room);
+    using var server = new LocalServer<Controls>(game.Session, protocol, endpoint, room);
     using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
     using var record = server.Record(stream);
     Console.WriteLine($"Beacon listening on {endpoint.Address}:{server.Port} ({room.Transport}), waiting for two players.");
@@ -73,7 +73,7 @@ static void Replay(string path, Rules rules) {
     using var stream = File.OpenRead(path);
     var replay = new Playback<Controls>(stream, Network.Protocol(rules));
     using var game = Battle.Start(rules);
-    game.Session.Confirmed += notice => {
+    game.Session.Events<Effect>().Confirmed += notice => {
         if (notice.Value.Kind is EffectKind.Defeat or EffectKind.Victory or EffectKind.Breach) {
             Console.WriteLine($"{notice.Tick,5} {notice.Value.Kind}");
         }
@@ -82,7 +82,7 @@ static void Replay(string path, Rules rules) {
     Report(game);
 }
 
-static void Report(Match<BattleState, Controls, Effect> game) {
+static void Report(Match<BattleState, Controls> game) {
     ref readonly var state = ref game.Verified;
     var frame = game.Session.Verified;
     Console.WriteLine($"tick={frame.Tick} integrity={state.Integrity} defeated={state.Defeated} digest={StateHash.Match(frame):x16}");

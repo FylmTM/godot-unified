@@ -36,6 +36,9 @@ public partial class Frame {
 
     public int SlotCount => Roster.Length;
 
+    /// <summary>The members present on this tick, in slot order.</summary>
+    public PresentPlayers Players => new(Roster);
+
     /// <summary>Returns the member in this input slot at this tick, or default for an empty slot.</summary>
     public PlayerRef PlayerAt(int slot) {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
@@ -53,5 +56,44 @@ public partial class Frame {
             return index;
         }
         return Roster.AsSpan().IndexOf(player);
+    }
+}
+
+/// <summary>Members present on one tick, in slot order. Empty slots are skipped.</summary>
+public readonly ref struct PresentPlayers {
+    private readonly ReadOnlySpan<PlayerRef> _roster;
+    internal PresentPlayers(ReadOnlySpan<PlayerRef> roster) => _roster = roster;
+
+    public int Count {
+        get {
+            int count = 0;
+            foreach (var player in _roster) {
+                count += player == default ? 0 : 1;
+            }
+            return count;
+        }
+    }
+
+    public Enumerator GetEnumerator() => new(_roster);
+
+    public ref struct Enumerator {
+        private readonly ReadOnlySpan<PlayerRef> _roster;
+        private int _index;
+
+        internal Enumerator(ReadOnlySpan<PlayerRef> roster) {
+            _roster = roster;
+            _index = -1;
+        }
+
+        public readonly PlayerRef Current => _roster[_index];
+
+        public bool MoveNext() {
+            while (++_index < _roster.Length) {
+                if (_roster[_index] != default) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

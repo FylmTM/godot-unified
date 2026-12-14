@@ -1,5 +1,4 @@
 using Unified;
-using Unified.Net;
 
 namespace Beacon;
 
@@ -10,23 +9,12 @@ public enum Buttons : byte {
     Pulse = 2
 }
 
-public readonly record struct Controls(sbyte X, sbyte Z, Buttons Pressed = Buttons.None) : IGameInput<Controls> {
-    public static int Size => 3;
-
-    public void Encode(Span<byte> destination) {
-        destination[0] = unchecked((byte)X);
-        destination[1] = unchecked((byte)Z);
-        destination[2] = (byte)Pressed;
-    }
-
-    public static Controls Decode(ReadOnlySpan<byte> source) {
-        var input = new Controls(unchecked((sbyte)source[0]), unchecked((sbyte)source[1]), (Buttons)source[2]);
-        if (input.X is < -1 or > 1 || input.Z is < -1 or > 1 || (input.Pressed & ~(Buttons.Dash | Buttons.Pulse)) != 0) {
-            throw new InvalidDataException("Unknown movement or action.");
-        }
-        return input;
-    }
-
+[GameInput]
+public readonly partial record struct Controls(
+    [InputRange(-1, 1)] sbyte X,
+    [InputRange(-1, 1)] sbyte Z,
+    [OneShot] Buttons Pressed = Buttons.None
+) {
     public static Controls Companion(int tick, PlayerRef player) {
         // Patrol opposite sides of the crystal. Every third turn starts with a dash.
         const int stride = Battle.Hz / 2;

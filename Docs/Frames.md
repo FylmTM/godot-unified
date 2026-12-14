@@ -28,9 +28,9 @@ and reacquire the frame when reading simulation state again.
 
 ## Driving a session
 
-1. Construct `Match<TState, TInput, TEvent>` with a slot count, an initializer
+1. Construct `Match<TState, TInput>` with a slot count, an initializer
    and an update. Initialization runs once at tick zero. Each update sees a
-   `GameFrame<TState, TInput, TEvent>` for one tick, starting at one.
+   `GameFrame<TState, TInput>` for one tick, starting at one.
    In a headless test, drive `match.Session` directly. In Godot, let
    [the host](Views.md) manage it.
 2. Submit final values with `Submit(tick, slot, input)`. Batch deliveries
@@ -72,7 +72,7 @@ slot. Submit the occupant and controls together for every slot and tick.
 
 ```csharp
 PlayerRef[] players = [alice, default];
-using var match = new Match<GameState, Input, Reward>(players, Initialize, Update);
+using var match = new Match<GameState, Input>(players, Initialize, Update);
 var session = match.Session;
 session.Submit(1, 0, bob, input);
 session.Submit(1, 1, default, default);
@@ -83,8 +83,9 @@ In this example Bob takes Alice's slot. Even identical controls require
 replay if the predicted owner was Alice. A missing submission predicts
 the previous occupant and their controls. Moving to a new slot vacates
 the old one during prediction. Empty slots always have default input.
-Check presence before requesting input by member if the character can
-outlive its controller. Decide in gameplay what happens to that character
+The update sees the change in `Joined` and `Left`, including on replay,
+and `Players` lists who is present. Check presence before requesting
+input by member if the character can outlive its controller. Decide in gameplay what happens to that character
 and its score. See the [handoff and reconnect tests](../Tests/Toy/PlayerChecks.cs).
 
 Use the authoritative assignment for the input's tick. Never label a late
@@ -94,22 +95,24 @@ Identifying a connection and authorizing its assignments belong to the host.
 ## Input and commands
 
 Use small unmanaged record structs with value equality. Two inputs that
-compare equal must have identical gameplay effects. Use integer ticks for
-timers. Validate ranges and contested actions in the update, including on
+compare equal must have identical gameplay effects. Mark a partial input
+struct `[GameInput]` to generate its fixed-width format, validation and
+prediction. Decoding rejects an undeclared enum value or flag, a bool that
+is not 0 or 1 and an integer outside its `[InputRange]`. Use integer ticks
+for countdowns. Validate contested actions in the update, including on
 replay. A player can request a dash even when it is on cooldown.
 
-The session checks that default inputs and events compare equal to themselves
-before initialization. This catches records containing inline arrays without
-custom equality. Use `CommandBatch<T>` to put up to four ordered requests
+The session checks that the default input compares equal to itself
+before initialization, and each event type on its first emit. This catches
+records containing inline arrays without custom equality. Use `CommandBatch<T>` to put up to four ordered requests
 in an input. [The shop test](../Tests/Toy/CommandChecks.cs) delivers
 duplicates, handles a full batch and corrects who paid for a purchase.
 The host can defer a fifth request or reject it explicitly.
 
-The default predictor repeats the last value, starting from `default`.
-For a mix of continuous and edge-triggered actions, explicitly clear the
-one-shot fields. For example, `predict: last => new Input(last.Move)`
-keeps moving without repeating Dash. A turn-based game can predict
-`default` for every missing command. In the [card encounter](../Examples/Deckbuilder/Simulation/Encounter.cs)
+The default predictor repeats the last value, starting from `default`,
+and clears `[OneShot]` members and command batches. Movement continues
+without repeating Dash. Pass `predict:` for any other rule. A turn-based
+game can predict `default` for every missing command. In the [card encounter](../Examples/Deckbuilder/Simulation/Encounter.cs)
 a play names a round and a hand slot. A stale selection cannot spend a
 newly drawn card. Players share a pool of focus, so gameplay defines which
 player gets first pick. Preview runs the same rule on a copy of the encounter.
@@ -118,9 +121,13 @@ Keep one-shot requests pending in the host until it accepts the input.
 ## Events
 
 `frame.Emit(value)` records presentation effects in execution order.
-Use `Confirmed` alone for effects that must happen once. For immediate
-feedback, handle `Emitted` and `Retracted` together. The key is the
-tick and zero-based ordinal. Replay keeps equal payloads in the same slot,
+An event is any unmanaged record struct. Emit named types such as
+`new Shattered(wisp, position)` rather than a bare number: a listener
+subscribes by type, and a `byte` is not an `int`. Subscribe with
+`session.Events<Shattered>()`. Use `Confirmed` alone for effects that must
+happen once. For immediate feedback, handle `Emitted` and `Retracted`
+together. The key is the tick and zero-based ordinal across every event
+type on that tick. `Observed` receives every event, boxed, for diagnostics. Replay keeps equal payloads in the same slot,
 retracts removed or changed effects and emits new ones. Inserting an earlier
 effect can therefore restart a later one. Treat events as values. Include
 the location of a destroyed pickup in its event if the view needs it.

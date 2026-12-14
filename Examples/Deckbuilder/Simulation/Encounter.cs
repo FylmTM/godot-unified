@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using Unified;
 using Unified.Net;
-using Tick = Unified.GameFrame<Deckbuilder.Encounter, Deckbuilder.Play, Deckbuilder.Outcome>;
+using Tick = Unified.GameFrame<Deckbuilder.Encounter, Deckbuilder.Play>;
 
 namespace Deckbuilder;
 
@@ -115,7 +115,7 @@ internal struct Encounter {
         return new Outcome(a, b, focus, strike, guard, lost);
     }
 
-    public static Match<Encounter, Play, Outcome> Start() => new(2, Initialize, Update, predict: static _ => default);
+    public static Match<Encounter, Play> Start() => new(2, Initialize, Update, predict: static _ => default);
 
     private static void Initialize(Tick frame) {
         frame.State = new Encounter {

@@ -134,8 +134,8 @@ public partial class Main {
         using var clean = Encounter.Start();
         var expected = new List<TickEvent<Outcome>>();
         var actual = new List<TickEvent<Outcome>>();
-        clean.Session.Confirmed += expected.Add;
-        _match.Session.Confirmed += actual.Add;
+        clean.Session.Events<Outcome>().Confirmed += expected.Add;
+        _match.Session.Events<Outcome>().Confirmed += actual.Add;
 
         foreach (var (left, right) in new[] { (3, 0), (1, 1), (3, 3), (1, 1) }) {
             Select(left - 1);

@@ -7,7 +7,7 @@ namespace Playground;
 public partial class Main : Node3D {
     private const int Delay = 8;
     private readonly Dictionary<Entity, MeshInstance3D> _views = [];
-    private GameHost<PlaygroundState, Shot, Hit> _game = null!;
+    private GameHost<PlaygroundState, Shot> _game = null!;
     private Scene _scene;
     private bool _delay = true;
     private bool _paused;

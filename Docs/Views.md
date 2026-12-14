@@ -24,11 +24,11 @@ the Godot project. Keep the match constructor in gameplay code so the
 same game still runs without a scene tree.
 
 ```csharp
-private GameHost<Race, Controls, Pickup> _game = null!;
+private GameHost<Race, Controls> _game = null!;
 
 public override void _Ready() {
     _game = Game.Start().Local(Game.TickRate, Sample, delayTicks: 6, delayedSlot: 1, finished: race => race.Winner != default);
-    _game.Confirmed += notice => Celebrate(notice.Value);
+    _game.Events<Pickup>().Confirmed += notice => Celebrate(notice.Value);
 }
 
 public override void _PhysicsProcess(double delta) => _game.Tick();
@@ -70,9 +70,9 @@ the sampling callback risks losing it.
 _game = Battle.Start(rules).Join(protocol, Sample, address, port, finished: state => state.FinishedAt > 0);
 _game.Accepted += () => _pressed = Buttons.None;
 _game.Resynchronized += _court.Reset;
-_game.Emitted += _court.Emit;
-_game.Retracted += _court.Retract;
-_game.Confirmed += _ => _effects++;
+_game.Events<Effect>().Emitted += _court.Emit;
+_game.Events<Effect>().Retracted += _court.Retract;
+_game.Events<Effect>().Confirmed += _ => _effects++;
 ```
 
 [Beacon](../Examples/Beacon/View/Launch.cs) also selects `Local`, `Listen`,

@@ -12,13 +12,13 @@ internal static class MixedReplay {
     public static void Run() {
         const int ticks = 240;
         const int delay = 5;
-        using var clean = new Session<int, ulong>(2, f => Initialize(f, 1), Update);
-        using var late = new Session<int, ulong>(2, f => Initialize(f, 4), Update);
+        using var clean = new Session<int>(2, f => Initialize(f, 1), Update);
+        using var late = new Session<int>(2, f => Initialize(f, 4), Update);
         var expected = new ulong[ticks + 1];
         var matches = new ulong[ticks + 1];
         clean.Finalized += (frame, _) => matches[frame.Tick] = StateHash.Match(frame);
         var inputs = new int[ticks + 1];
-        clean.Confirmed += notice => expected[notice.Tick] = notice.Value;
+        clean.Events<ulong>().Confirmed += notice => expected[notice.Tick] = notice.Value;
         int verified = 0;
         var trace = new Digest();
         StateHash solverTrace = default;
@@ -29,7 +29,7 @@ internal static class MixedReplay {
             }
             solverTrace.Add(actual);
         };
-        late.Confirmed += notice => {
+        late.Events<ulong>().Confirmed += notice => {
             Check(notice.Tick == ++verified && notice.Index == 0);
             if (notice.Value != expected[notice.Tick]) {
                 throw new InvalidOperationException($"Physics diverged on tick {notice.Tick} after correction.");
@@ -80,7 +80,7 @@ internal static class MixedReplay {
         }
     }
 
-    private static void Update(Frame<int, ulong> frame) {
+    private static void Update(Frame<int> frame) {
         var world = frame.Physics();
         int slot = frame.Input(0);
         int input = frame.Input(1);

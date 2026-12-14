@@ -60,7 +60,7 @@ internal static class BodyChecks {
         var start = Fix.FromRatio(90, 100);
         var end = Fix.FromRatio(130, 100);
         var progress = Fix.FromRatio(1, 4);
-        Match<Entity, bool, Entity> Start() => new(
+        Match<Entity, bool> Start() => new(
             1,
             frame => {
                 var world = frame.Frame.EnablePhysics(Vector3.Zero);
@@ -85,9 +85,9 @@ internal static class BodyChecks {
         var expected = new List<TickEvent<Entity>>();
         var emitted = new List<TickEvent<Entity>>();
         var confirmed = new List<TickEvent<Entity>>();
-        onTime.Session.Confirmed += expected.Add;
-        late.Session.Emitted += emitted.Add;
-        late.Session.Confirmed += confirmed.Add;
+        onTime.Session.Events<Entity>().Confirmed += expected.Add;
+        late.Session.Events<Entity>().Emitted += emitted.Add;
+        late.Session.Events<Entity>().Confirmed += confirmed.Add;
         onTime.Session.Submit(1, 0, true);
         Check(onTime.Session.Advance() && late.Session.Advance());
         Check(expected.Count == 1 && emitted.Count == 0 && confirmed.Count == 0);
@@ -105,7 +105,7 @@ internal static class BodyChecks {
 
         Frame saved = null!;
         PhysicsWorld previous = default;
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             1,
             frame => {
                 saved = frame;

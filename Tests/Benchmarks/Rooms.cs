@@ -19,9 +19,9 @@ internal static partial class Program {
             using var left = Game();
             using var right = Game();
             var rules = new Protocol<Button>(1, 64, 2, StateHash.Match);
-            using var room = new LocalServer<Button, int>(referee.Session, rules, options: new() { Transport = transport, HistoryBytes = 0 });
-            using var a = new LocalClient<Button, int>(left.Session, rules, transport: transport);
-            using var b = new LocalClient<Button, int>(right.Session, rules, transport: transport);
+            using var room = new LocalServer<Button>(referee.Session, rules, options: new() { Transport = transport, HistoryBytes = 0 });
+            using var a = new LocalClient<Button>(left.Session, rules, transport: transport);
+            using var b = new LocalClient<Button>(right.Session, rules, transport: transport);
             long start = Stopwatch.GetTimestamp();
             a.Connect(room.Port);
             b.Connect(room.Port);
@@ -55,7 +55,7 @@ internal static partial class Program {
             }
         }
 
-        static Match<int, Button, int> Game() => new(2, _ => { }, frame => {
+        static Match<int, Button> Game() => new(2, _ => { }, frame => {
             frame.State += frame.Input(frame.PlayerAt(0)).Value + frame.Input(frame.PlayerAt(1)).Value;
             frame.Emit(frame.State);
         });

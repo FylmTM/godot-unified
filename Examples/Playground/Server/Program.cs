@@ -23,7 +23,7 @@ try {
         case ["serve", var output, ..] when args.Length <= 4:
             int port = args.Length >= 3 ? int.Parse(args[2]) : 32718;
             var address = args.Length == 4 ? IPAddress.Parse(args[3]) : IPAddress.Loopback;
-            using (var room = new LocalServer<Shot, Hit>(session, protocol, new IPEndPoint(address, port), options))
+            using (var room = new LocalServer<Shot>(session, protocol, new IPEndPoint(address, port), options))
             using (var stream = File.Open(output, FileMode.CreateNew, FileAccess.Write))
             using (var recording = room.Record(stream)) {
                 Console.WriteLine($"{scene} waiting for two players on {address}:{room.Port} ({options.Transport}).");

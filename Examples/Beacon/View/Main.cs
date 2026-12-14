@@ -8,7 +8,7 @@ public partial class Main : Node3D {
     [Export] public Encounter Encounter { get; set; } = null!;
     [Export] public PackedScene Wisp { get; set; } = null!;
 
-    private GameHost<BattleState, Controls, Effect> _game = null!;
+    private GameHost<BattleState, Controls> _game = null!;
     private Court _court = null!;
     private Hud _hud = null!;
     private RoomPanel _room = null!;

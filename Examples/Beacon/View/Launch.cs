@@ -60,7 +60,7 @@ public partial class Main {
         return true;
     }
 
-    private GameHost<BattleState, Controls, Effect> Create(GameLaunch play, bool check = false) {
+    private GameHost<BattleState, Controls> Create(GameLaunch play, bool check = false) {
         var protocol = Network.Protocol(_rules);
         static bool Finished(BattleState state) => state.FinishedAt > 0;
         var bind = play.Mode == PlayMode.Listen ? new IPEndPoint(IPAddress.Parse(play.Host), play.Port) : null;
@@ -106,9 +106,9 @@ public partial class Main {
         _game.Accepted += () => _pressed = Buttons.None;
         _game.Resynchronized += _court.Reset;
         _paused = false;
-        _game.Emitted += _court.Emit;
-        _game.Retracted += _court.Retract;
-        _game.Confirmed += _ => _effects++;
+        _game.Events<Effect>().Emitted += _court.Emit;
+        _game.Events<Effect>().Retracted += _court.Retract;
+        _game.Events<Effect>().Confirmed += _ => _effects++;
         _pressed = Buttons.None;
         _waiting = 0;
         _effects = 0;
@@ -123,7 +123,7 @@ public partial class Main {
             _room.Error(_game.Disconnected ? "Reconnect to keep your seat, or start solo to leave." : "Start solo to leave this match first.");
             return;
         }
-        GameHost<BattleState, Controls, Effect> next;
+        GameHost<BattleState, Controls> next;
         try {
             next = Create(_room.Read(mode));
         } catch (System.Net.Sockets.SocketException) {

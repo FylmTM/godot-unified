@@ -21,11 +21,11 @@ internal static class SessionChecks {
     private static void VerifyRollback() {
         int outside = 0;
         int published = 0;
-        using var effects = new Session<int, int>(1, _ => { }, frame => frame.Emit(++outside)) { VerifyRollback = true };
-        effects.Emitted += _ => published++;
+        using var effects = new Session<int>(1, _ => { }, frame => frame.Emit(++outside)) { VerifyRollback = true };
+        effects.Events<int>().Emitted += _ => published++;
         Throws<InvalidDataException>(() => effects.Advance());
         Check(published == 0);
-        using var state = new Session<int, int>(1, frame => frame.Add<int>(frame.Create()), frame => {
+        using var state = new Session<int>(1, frame => frame.Add<int>(frame.Create()), frame => {
             ref var counter = ref frame.Singleton<int>();
             counter = ++outside;
         }) { VerifyRollback = true };
@@ -44,11 +44,14 @@ internal static class SessionChecks {
 
     private static void CompoundInput() {
         bool initialized = false;
-        Throws<InvalidOperationException>(() => new Session<ArrayCommand, int>(1, _ => initialized = true, _ => { }));
-        Throws<InvalidOperationException>(() => new Session<int, ArrayCommand>(1, _ => initialized = true, _ => { }));
+        Throws<InvalidOperationException>(() => new Session<ArrayCommand>(1, _ => initialized = true, _ => { }));
         Check(!initialized);
+        using (var events = new Session<int>(1, _ => { }, f => f.Emit(new ArrayCommand()))) {
+            events.Submit(1, 0, 0);
+            Throws<InvalidOperationException>(() => events.Advance());
+        }
 
-        using var session = new Session<Play, int>(
+        using var session = new Session<Play>(
             1,
             _ => { },
             f => {
@@ -57,7 +60,7 @@ internal static class SessionChecks {
             }
         );
         var confirmed = new List<int>();
-        session.Confirmed += notice => confirmed.Add(notice.Value);
+        session.Events<int>().Confirmed += notice => confirmed.Add(notice.Value);
         session.Submit(1, 0, new Play(2, 3));
         Check(session.Advance() && session.Advance());
         session.Submit(2, 0, new Play(2, 4));
@@ -68,7 +71,7 @@ internal static class SessionChecks {
     private static void WindowAndDuplicates() {
         int initializations = 0;
         int updates = 0;
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             2,
             f => {
                 initializations++;
@@ -81,7 +84,7 @@ internal static class SessionChecks {
             predictionWindow: 2
         );
         var confirmed = new List<int>();
-        session.Confirmed += notice => {
+        session.Events<int>().Confirmed += notice => {
             Check(notice.Tick == session.Verified.Tick && notice.Index == 0);
             confirmed.Add(notice.Value);
         };
@@ -110,7 +113,7 @@ internal static class SessionChecks {
     }
 
     private static void EventChanges() {
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             1,
             _ => { },
             f => {
@@ -121,9 +124,9 @@ internal static class SessionChecks {
             }
         );
         var notices = new List<(char Kind, int Tick, int Index, int Value)>();
-        session.Emitted += e => notices.Add(('+', e.Tick, e.Index, e.Value));
-        session.Retracted += e => notices.Add(('-', e.Tick, e.Index, e.Value));
-        session.Confirmed += e => notices.Add(('!', e.Tick, e.Index, e.Value));
+        session.Events<int>().Emitted += e => notices.Add(('+', e.Tick, e.Index, e.Value));
+        session.Events<int>().Retracted += e => notices.Add(('-', e.Tick, e.Index, e.Value));
+        session.Events<int>().Confirmed += e => notices.Add(('!', e.Tick, e.Index, e.Value));
         Check(session.Advance() && session.Advance());
         Check(notices.Count == 4);
         notices.Clear();
@@ -141,10 +144,10 @@ internal static class SessionChecks {
     }
 
     private static void LateEventSubscriptions() {
-        using var session = new Session<int, int>(1, _ => { }, frame => frame.Emit(frame.Input(0)));
+        using var session = new Session<int>(1, _ => { }, frame => frame.Emit(frame.Input(0)));
         Check(session.Advance());
         var confirmed = new List<int>();
-        session.Confirmed += notice => confirmed.Add(notice.Value);
+        session.Events<int>().Confirmed += notice => confirmed.Add(notice.Value);
         session.Submit(1, 0, 0);
         session.Reconcile();
         Check(confirmed is [0]);
@@ -156,7 +159,7 @@ internal static class SessionChecks {
 
         Check(session.Advance());
         var retracted = new List<int>();
-        session.Retracted += notice => retracted.Add(notice.Value);
+        session.Events<int>().Retracted += notice => retracted.Add(notice.Value);
         session.Submit(3, 0, 5);
         session.Reconcile();
         Check(retracted is [3] && confirmed is [0, 3, 5]);
@@ -169,7 +172,7 @@ internal static class SessionChecks {
         const int batches = 64;
         var random = new Random(774 + window);
         Entity counter = default;
-        using var session = new Session<Input, int>(
+        using var session = new Session<Input>(
             players,
             f => {
                 counter = f.Create();
@@ -210,9 +213,9 @@ internal static class SessionChecks {
             scores[tick] = value;
         }
 
-        session.Emitted += notice => visible.Add((notice.Tick, notice.Index), notice.Value);
-        session.Retracted += notice => Check(visible.Remove((notice.Tick, notice.Index), out int value) && value == notice.Value);
-        session.Confirmed += notice => {
+        session.Events<int>().Emitted += notice => visible.Add((notice.Tick, notice.Index), notice.Value);
+        session.Events<int>().Retracted += notice => Check(visible.Remove((notice.Tick, notice.Index), out int value) && value == notice.Value);
+        session.Events<int>().Confirmed += notice => {
             Check(visible.Remove((notice.Tick, notice.Index), out int value) && value == notice.Value);
             Check(session.Verified.Read<Score>(counter).Points == scores[notice.Tick]);
             confirmed.Add(notice);
@@ -282,7 +285,7 @@ internal static class SessionChecks {
     }
 
     private static void Failures() {
-        using var busy = new Session<int, int>(1, frame => frame.Create(), _ => { });
+        using var busy = new Session<int>(1, frame => frame.Create(), _ => { });
         foreach (var _ in busy.Verified.Query()) {
             Throws<InvalidOperationException>(() => busy.Advance());
             Throws<InvalidOperationException>(busy.Dispose);
@@ -295,16 +298,16 @@ internal static class SessionChecks {
         }
         Check(busy.Advance());
 
-        Throws<ArgumentOutOfRangeException>(() => new Session<int, int>(0, _ => { }, _ => { }));
-        Throws<ArgumentOutOfRangeException>(() => new Session<int, int>(1, _ => { }, _ => { }, 0));
-        using var session = new Session<int, int>(1, _ => { }, f => f.Emit(f.Input(1)));
+        Throws<ArgumentOutOfRangeException>(() => new Session<int>(0, _ => { }, _ => { }));
+        Throws<ArgumentOutOfRangeException>(() => new Session<int>(1, _ => { }, _ => { }, 0));
+        using var session = new Session<int>(1, _ => { }, f => f.Emit(f.Input(1)));
         Throws<ArgumentOutOfRangeException>(() => session.Advance());
         Throws<InvalidOperationException>(() => session.Reconcile());
         session.Dispose();
         Throws<ObjectDisposedException>(() => session.Advance());
 
         var extension = new Counter();
-        Throws<InvalidOperationException>(() => new Session<int, int>(
+        Throws<InvalidOperationException>(() => new Session<int>(
             1,
             f => {
                 f.Attach(extension);
@@ -313,8 +316,8 @@ internal static class SessionChecks {
             _ => { }
         ));
         Check(extension.Disposed);
-        using var nested = new Session<int, int>(1, _ => { }, f => f.Emit(1));
-        nested.Emitted += _ => Throws<InvalidOperationException>(() => nested.Advance());
+        using var nested = new Session<int>(1, _ => { }, f => f.Emit(1));
+        nested.Events<int>().Emitted += _ => Throws<InvalidOperationException>(() => nested.Advance());
         Check(nested.Advance());
     }
 }

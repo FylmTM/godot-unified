@@ -7,7 +7,7 @@ internal static partial class Program {
     private static void Grow() {
         const int ticks = 4096;
         Entity last = default;
-        using var session = new Session<int, int>(1, _ => { }, frame => {
+        using var session = new Session<int>(1, _ => { }, frame => {
             last = frame.Create();
             frame.Add(last, frame.Tick);
         });
@@ -20,7 +20,7 @@ internal static partial class Program {
 
     private static void Simulation(int count) {
         const int depth = 8;
-        using var game = new Session<int, int>(
+        using var game = new Session<int>(
             2,
             f => Spawn(f, count),
             f => {
@@ -31,8 +31,8 @@ internal static partial class Program {
         );
         int confirmed = 0;
         int retracted = 0;
-        game.Confirmed += _ => confirmed++;
-        game.Retracted += _ => retracted++;
+        game.Events<int>().Confirmed += _ => confirmed++;
+        game.Events<int>().Retracted += _ => retracted++;
         int forward = Measure("verified tick", 131072 / count, () => {
             int tick = game.Predicted.Tick + 1;
             game.Submit(tick, 0, 0);
@@ -74,7 +74,7 @@ internal static partial class Program {
         var first = new PlayerRef(202);
         var second = new PlayerRef(303);
         var owner = first;
-        using var game = new Session<int, PlayerRef>(
+        using var game = new Session<int>(
             [local, first],
             _ => { },
             frame => frame.Emit(frame.PlayerAt(1)),
@@ -82,11 +82,11 @@ internal static partial class Program {
         );
         int confirmed = 0;
         int retracted = 0;
-        game.Confirmed += notice => {
+        game.Events<PlayerRef>().Confirmed += notice => {
             Check(notice.Value == owner);
             confirmed++;
         };
-        game.Retracted += _ => retracted++;
+        game.Events<PlayerRef>().Retracted += _ => retracted++;
         int corrections = Measure("correct 8 owners", 1, game.Reconcile, () => {
             int tick = game.Verified.Tick;
             owner = owner == first ? second : first;
@@ -106,7 +106,7 @@ internal static partial class Program {
 
     private static void Events(bool speculative) {
         const int count = 256;
-        using var game = new Session<int, Contact>(1, _ => { }, frame => {
+        using var game = new Session<int>(1, _ => { }, frame => {
             for (int i = 0; i < count; i++) {
                 frame.Emit(new Contact(i, frame.Input(0), i, 2, 3, 4));
             }
@@ -114,10 +114,10 @@ internal static partial class Program {
         int confirmed = 0;
         int emitted = 0;
         int retracted = 0;
-        game.Confirmed += _ => confirmed++;
+        game.Events<Contact>().Confirmed += _ => confirmed++;
         if (speculative) {
-            game.Emitted += _ => emitted++;
-            game.Retracted += _ => retracted++;
+            game.Events<Contact>().Emitted += _ => emitted++;
+            game.Events<Contact>().Retracted += _ => retracted++;
         }
         string mode = speculative ? "all listeners" : "confirmed only";
         int forward = Measure($"on time, {mode}", 32, () => {

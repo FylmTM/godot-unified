@@ -1,5 +1,5 @@
 using Unified;
-using Tick = Unified.GameFrame<Minimal.Race, Minimal.Controls, Minimal.Pickup>;
+using Tick = Unified.GameFrame<Minimal.Race, Minimal.Controls>;
 
 namespace Minimal;
 
@@ -33,7 +33,7 @@ internal static class Game {
         new(510, -240), new(0, 300), new(-630, 0), new(0, 0)
     ];
 
-    public static Match<Race, Controls, Pickup> Start() => new(2, Initialize, Update);
+    public static Match<Race, Controls> Start() => new(2, Initialize, Update);
 
     private static void Initialize(Tick frame) {
         ref var race = ref frame.State;

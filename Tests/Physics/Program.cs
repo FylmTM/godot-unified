@@ -39,10 +39,10 @@ internal static class Program {
         var confirmed = new List<TickEvent<Crossed>>();
         var emitted = new List<TickEvent<Crossed>>();
         var retracted = new List<TickEvent<Crossed>>();
-        clean.Confirmed += expected.Add;
-        session.Confirmed += confirmed.Add;
-        session.Emitted += emitted.Add;
-        session.Retracted += retracted.Add;
+        clean.Events<Crossed>().Confirmed += expected.Add;
+        session.Events<Crossed>().Confirmed += confirmed.Add;
+        session.Events<Crossed>().Emitted += emitted.Add;
+        session.Events<Crossed>().Retracted += retracted.Add;
 
         // Predict continued motion to the right while the player actually reverses on tick two.
         session.Submit(1, 0, new Move(1));

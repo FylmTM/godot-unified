@@ -14,6 +14,15 @@ public struct StateHash {
 
     public void Add(long value) => Add(unchecked((ulong)value));
 
+    /// <summary>Add text by its UTF-16 code units and length, so "ab" + "c" differs from "a" + "bc".</summary>
+    public void Add(string value) {
+        ArgumentNullException.ThrowIfNull(value);
+        Add(value.Length);
+        foreach (char c in value) {
+            Add((ulong)c);
+        }
+    }
+
     public void Add(ulong value) {
         unchecked {
             Value ^= value + 0x9E3779B97F4A7C15UL;

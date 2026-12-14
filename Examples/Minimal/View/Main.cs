@@ -14,7 +14,7 @@ public partial class Main : Node3D {
     private const float PulseHeight = 0.06f;
     private const float PulseSeconds = 0.35f;
 
-    private GameHost<Race, Controls, Pickup> _game = null!;
+    private GameHost<Race, Controls> _game = null!;
     private (Controls First, Controls Second) _controls;
     private PilotView[] _pilots = [];
     private Node3D _crystal = null!;
@@ -54,7 +54,7 @@ public partial class Main : Node3D {
         _celebration?.Kill();
         _game?.Dispose();
         _game = Game.Start().Local(Game.TickRate, Sample, Delay, delayedSlot: 1, finished: race => race.Winner != default);
-        _game.Confirmed += notice => Celebrate(notice.Value);
+        _game.Events<Pickup>().Confirmed += notice => Celebrate(notice.Value);
         _pulse.Hide();
         foreach (var pilot in _pilots) {
             pilot.Reset();

@@ -18,7 +18,7 @@ public partial class Main {
         _rules = Rules.Standard with { Duration = Battle.Hz };
         var protocol = Network.Protocol(_rules);
         using var server = Battle.Start(_rules);
-        using var room = new LocalServer<Controls, Effect>(server.Session, protocol);
+        using var room = new LocalServer<Controls>(server.Session, protocol);
         long deadline = System.Environment.TickCount64 + 5000;
         using var open = new InputEventKey { Keycode = Key.F2, Pressed = true };
         _Input(open);

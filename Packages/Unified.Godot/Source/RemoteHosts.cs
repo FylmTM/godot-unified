@@ -4,15 +4,14 @@ using Unified.Net;
 
 namespace Unified.Godot;
 
-internal sealed class ReplayHost<TState, TInput, TEvent> : GameHost<TState, TInput, TEvent>
+internal sealed class ReplayHost<TState, TInput> : GameHost<TState, TInput>
     where TState : unmanaged
-    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput>
-    where TEvent : unmanaged, IEquatable<TEvent> {
+    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     private readonly Stream _stream;
     private readonly Playback<TInput> _playback;
 
     internal ReplayHost(
-        Match<TState, TInput, TEvent> match,
+        Match<TState, TInput> match,
         Protocol<TInput> protocol,
         string path
     ) : base(match, protocol.TickRate, PlayMode.Replay) {
@@ -39,22 +38,21 @@ internal sealed class ReplayHost<TState, TInput, TEvent> : GameHost<TState, TInp
     private protected override void Close() => _stream.Dispose();
 }
 
-internal sealed class OnlineHost<TState, TInput, TEvent> : GameHost<TState, TInput, TEvent>
+internal sealed class OnlineHost<TState, TInput> : GameHost<TState, TInput>
     where TState : unmanaged
-    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput>
-    where TEvent : unmanaged, IEquatable<TEvent> {
+    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     private const int InputBuffer = 16;
-    private readonly LocalClient<TInput, TEvent> _client;
+    private readonly LocalClient<TInput> _client;
     private readonly Func<int, PlayerRef, TInput>? _sample;
     private readonly Predicate<TState>? _finished;
-    private readonly Session<TInput, TEvent>? _referee;
-    private readonly LocalServer<TInput, TEvent>? _room;
+    private readonly Session<TInput>? _referee;
+    private readonly LocalServer<TInput>? _room;
     private readonly string _host;
     private readonly int _port;
     private long? _finishing;
 
     internal OnlineHost(
-        Match<TState, TInput, TEvent> match,
+        Match<TState, TInput> match,
         Protocol<TInput> protocol,
         Func<int, PlayerRef, TInput>? sample,
         string host,

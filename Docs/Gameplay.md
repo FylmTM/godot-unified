@@ -6,10 +6,11 @@ the other runner spawned first. A late dash can change the winner.
 
 ## Write the rule
 
-Declare one [state](State.md) struct, an input and a presentation event.
-Use fields for individual values, inline arrays for small fixed sets
-and tables for objects with their own lifetimes. A shard can disappear,
-so an event names it with a typed handle.
+Declare one [state](State.md) struct, an input and the events
+presentation reacts to. Use fields for individual values, inline arrays
+for small fixed sets and tables for objects with their own lifetimes.
+A shard can disappear, so an event names it with a typed handle.
+Mark the input `[GameInput]` so Unified generates its network format.
 
 ```csharp
 internal struct Race {
@@ -19,12 +20,13 @@ internal struct Race {
 
 internal record struct Runner(PlayerRef Player, int X, int Points = 0);
 internal readonly record struct Shard(int X);
-internal readonly record struct Input(int Move, bool Dash = false);
+[GameInput]
+internal readonly partial record struct Input([InputRange(-1, 1)] int Move, [OneShot] bool Dash = false);
 internal readonly record struct Collected(Handle<Shard> Shard, PlayerRef Winner);
 ```
 
-Create a `Match<Race, Input, Collected>`. Its two methods receive a
-`GameFrame<Race, Input, Collected>`. Use a file-level C# alias to shorten
+Create a `Match<Race, Input>`. Its two methods receive a
+`GameFrame<Race, Input>`. Use a file-level C# alias to shorten
 that name. Initialization reserves the tables and spawns the runners
 and shards. Each update moves **all** runners before awarding a pickup.
 
@@ -43,12 +45,59 @@ score, remove the shard and emit the effect together. A second pickup
 attempt in this tick sees the removal immediately. Keep calls in the
 order the rules require. Pass the frame to a helper when the rule grows.
 
+## Let players come and go
+
+A player can join or leave on any tick. `game.Joined` lists members who
+took a slot this tick, `game.Left` those who left, and `game.Players`
+those present. On tick 1 everyone in the starting roster joins, so one
+loop places both the first players and anyone who drops in later.
+
+Keep what a player earned in `Members<T>`. It holds one value per member
+and keeps it while they are away, so a returning player gets their level
+back while a new one starts fresh.
+
+```csharp
+var survivors = game.Edit(arena.Survivors);
+foreach (var player in game.Joined) {
+    ref var survivor = ref survivors.GetOrAdd(player, Survivor.Fresh);
+    survivor.Body = Spawn(game, player);
+}
+foreach (var player in game.Left) {
+    Despawn(game, survivors.Edit(player).Body);
+}
+```
+
+Create it in the initializer with `game.CreateMembers<Survivor>(capacity)`.
+When it is full, the member who left longest ago is forgotten. Local
+couch play adds and removes players through the [host](Views.md).
+See the [presence checks](../Tests/Toy/PresenceChecks.cs).
+
 ## Choose a prediction
 
-Predict held movement and clear the dash with
-`predict: last => new Input(last.Move)`. Read by `PlayerRef` when a
+A missing input repeats the last one, except members marked `[OneShot]`,
+which are cleared. Movement continues and a dash is not pressed twice.
+Pass `predict:` to the match for anything else; a turn-based game can
+predict `default` for every missing command. Read by `PlayerRef` when a
 character belongs to a member. For fixed roles such as two hands at a
 table, `frame.Input(0)` reads the first input slot directly.
+
+## Measure time
+
+Keep a `Clock` in state when the game can pause, and advance it once at
+the top of the update. A `Countdown` measures a cooldown, respawn delay
+or buff on that clock, so it waits out a pause.
+
+```csharp
+ref var arena = ref game.State;
+arena.Clock.Paused = arena.PausedBy != default;
+arena.Clock.Advance();
+if (input.Dash && !hero.Dash.Running(arena.Clock.Now)) {
+    hero.Dash.Start(arena.Clock.Now, DashTicks);
+}
+```
+
+A game that never pauses can pass `game.Tick` as now. `clock.Every(period)`
+is true on one tick of every period, for spawn waves and periodic checks.
 
 [Deckbuilder](../Examples/Deckbuilder/Simulation/Encounter.cs) needs no
 object tables. A command names a round and a hand slot. Each player
@@ -63,13 +112,10 @@ Use a button flag when repeated presses in one tick have the same effect
 as a single press. If two purchases must both count, a
 [`CommandBatch<T>`](../Packages/Unified/Source/State/CommandBatch.cs)
 carries up to four requests in order, including duplicates. A command
-implements `IGameInput<T>` and uses 1–63 encoded bytes. The batch is
-itself a valid input. A game with held controls can include it as a
-field and clear just that field during prediction.
-
-```csharp
-predict: last => last with { Plays = default }
-```
+is a `[GameInput]` struct of 1–63 encoded bytes. The batch is itself a
+valid input, and a game with held controls includes it as a field.
+Prediction never repeats a batch. For several kinds of command, give the
+command a kind enum and read the fields that kind uses.
 
 Append with `Add` when the game guarantees space. Otherwise use `TryAdd`.
 A false result leaves the batch unchanged. Keep excess requests for the
@@ -91,6 +137,10 @@ player has collected the shard. After correction it checks the actual
 winner, the retraction, the ordered rewards and the state digest against
 uninterrupted play. Test the expected outcome separately because both
 runs can agree on the same mistake.
+
+Debug builds, including the editor and headless checks, run every tick
+twice from its saved state and compare the results, so a rule that reads
+something outside the frame fails on the tick it diverges.
 
 Use [confirmed events](Frames.md#events) for rewards that play once.
 For immediate feedback, handle removal of a predicted effect as well.

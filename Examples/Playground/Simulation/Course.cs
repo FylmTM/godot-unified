@@ -1,6 +1,6 @@
 using System.Numerics;
 using Unified;
-using Tick = Unified.GameFrame<Playground.PlaygroundState, Playground.Shot, Playground.Hit>;
+using Tick = Unified.GameFrame<Playground.PlaygroundState, Playground.Shot>;
 
 namespace Playground;
 
@@ -14,7 +14,7 @@ public readonly record struct Course(Entity Shuttle, Entity Finish) {
     public static readonly CharacterMotor Motor = new() { Speed = 4, JumpSpeed = 5.5f };
     private const float StepTime = 1f / Simulation.Hz;
 
-    public static Shot Bot(int tick) => new(tick is 20 or 84, tick < 195 ? 1 : 0);
+    public static Shot Bot(int tick) => new(tick is 20 or 84, (sbyte)(tick < 195 ? 1 : 0));
 
     internal static void Initialize(Tick game) {
         var frame = game.Frame;

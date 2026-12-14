@@ -8,7 +8,7 @@ public partial class Main : Node2D {
 
     private const int Delay = 6;
     private Rules _rules;
-    private GameHost<SwarmState, Move, Volley> _game = null!;
+    private GameHost<SwarmState, Move> _game = null!;
     private Volley _last;
     private Move _pulse;
     private Move _cross;
@@ -44,7 +44,7 @@ public partial class Main : Node2D {
             delayTicks: Delay,
             delayedSlot: 1
         );
-        _game.Confirmed += notice => _last = notice.Value;
+        _game.Events<Volley>().Confirmed += notice => _last = notice.Value;
 #if DEBUG
         _diagnostics = _game.AttachDiagnostics(this, state => $"Hits {state.Total} / {_rules.Goal}    Drones {_rules.Count}");
 #endif

@@ -33,10 +33,10 @@ On tick two we know P2 reaches 2. P1's input is missing.
 [The race](../Tests/Toy/ShardRace.cs) supplies exactly one guess.
 
 ```csharp
-public static Match<Race, Input, Collected> Start() => new(2, Initialize, Update, predict: last => new Input(last.Move));
+public static Match<Race, Input> Start() => new(2, Initialize, Update);
 ```
 
-Repeat the last movement. Leave Dash false. P1 appears to stand still.
+Repeat the last movement. Dash is `[OneShot]`, so prediction leaves it false. P1 appears to stand still.
 Now look at [the two lines in the test](../Tests/Toy/Program.cs) that
 deliver the missing dash.
 
@@ -121,7 +121,7 @@ The [scene host](../Examples/Minimal/View/Main.cs) samples controls at
 
 ```csharp
 _game = Game.Start().Local(Game.TickRate, Sample, Delay, delayedSlot: 1, finished: race => race.Winner != default);
-_game.Confirmed += notice => Celebrate(notice.Value);
+_game.Events<Pickup>().Confirmed += notice => Celebrate(notice.Value);
 ```
 
 The [pilot node](../Examples/Minimal/View/PilotView.cs) reads one frame
@@ -151,11 +151,16 @@ crystal is still there and no celebration has started.
 
 Follow a single Space press. The [scene](../Examples/Beacon/View/Main.cs)
 holds it until the host accepts an input. [The binding](../Examples/Beacon/View/Launch.cs)
-then clears it. [The battle](../Examples/Beacon/Simulation/Battle.cs) uses
-this predictor in local and remote play.
+then clears it. [The controls](../Examples/Beacon/Simulation/Controls.cs)
+mark the press as one-shot, so local and remote play predict it released.
 
 ```csharp
-predict: last => last with { Pressed = Buttons.None }
+[GameInput]
+public readonly partial record struct Controls(
+    [InputRange(-1, 1)] sbyte X,
+    [InputRange(-1, 1)] sbyte Z,
+    [OneShot] Buttons Pressed = Buttons.None
+);
 ```
 
 Movement can continue through missing input. The press starts an
@@ -239,7 +244,7 @@ input trace across actual builds and machines before adding a target.
    recording. Compare frames with `Difference` to find the first affected
    field. Check [arithmetic](Arithmetic.md), random streams and any mutable
    data stored outside the frame.
-   In a test, set `match.Session.VerifyRollback = true;` before playing.
+   Debug hosts verify every tick. In a test, set `match.Session.VerifyRollback = true;` before playing.
    Every tick runs twice, including corrections. The second pass restores
    the previous checkpoint and repeats the same inputs. A difference in
    state or ordered events fails the tick before any view receives it.

@@ -75,10 +75,12 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
 
 ## What happens to a dash?
 
-1. [Controls](../Examples/Beacon/Simulation/Controls.cs) encodes direction
-   and presses. `Decode` rejects illegal actions. A game's inputs must have
-   a canonical encoding of 1–256 bytes. The predictor repeats heading and
-   clears presses. [Network](../Examples/Beacon/Simulation/Network.cs)
+1. [Controls](../Examples/Beacon/Simulation/Controls.cs) is a `[GameInput]`:
+   Unified generates its encoding, and decoding rejects an out-of-range
+   heading or an unknown press. A game's inputs must have a canonical
+   encoding of 1–256 bytes. The predictor repeats heading and clears the
+   one-shot presses. `new Protocol<Controls>(game, version, tickRate, slots)`
+   fingerprints the game name, version and input format. [Network](../Examples/Beacon/Simulation/Network.cs)
    fingerprints the rules and version. Change the version for incompatible
    schema, code or input changes.
 2. The host samples only when `client.CanAdvance`. It submits the press for

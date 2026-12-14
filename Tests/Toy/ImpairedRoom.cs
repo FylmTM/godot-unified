@@ -8,7 +8,7 @@ namespace Toy;
 
 internal static partial class NetworkChecks {
     private static void ImpairedRoom() {
-        static Match<Inventory, Tap, int> Loaded() => new([First, Second], frame => {
+        static Match<Inventory, Tap> Loaded() => new([First, Second], frame => {
             ref var bag = ref frame.State;
             bag.Items = frame.CreateTable<Loot>(4096);
             var items = frame.Edit(bag.Items);
@@ -18,18 +18,18 @@ internal static partial class NetworkChecks {
         }, frame => {
             ref var bag = ref frame.State;
             bag.Draw += frame.Input(First).Power;
-            frame.Emit(bag.Draw);
+            frame.Emit((int)bag.Draw);
         });
 
         const RoomTransport udp = RoomTransport.Datagram;
         using var host = Loaded();
-        using var server = new LocalServer<Tap, int>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = udp });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = udp });
         using var route = new ImpairedLink(server.Port);
         using var game = Loaded();
-        using var client = new LocalClient<Tap, int>(game.Session, Rules, transport: udp);
+        using var client = new LocalClient<Tap>(game.Session, Rules, transport: udp);
         client.Connect(route.Port);
         int awards = 0;
-        game.Session.Confirmed += _ => awards++;
+        game.Session.Events<int>().Confirmed += _ => awards++;
         void Pump() {
             route.Pump();
             server.Pump();
@@ -51,9 +51,9 @@ internal static partial class NetworkChecks {
         // Resume with a fresh process before the server observes a disconnect. The save spans several UDP windows.
         using var next = Loaded();
         using var nextRoute = new ImpairedLink(server.Port);
-        using var resumed = new LocalClient<Tap, int>(next.Session, Rules, client.Ticket, udp);
+        using var resumed = new LocalClient<Tap>(next.Session, Rules, client.Ticket, udp);
         resumed.Connect(nextRoute.Port);
-        next.Session.Confirmed += _ => awards++;
+        next.Session.Events<int>().Confirmed += _ => awards++;
         void Resume() {
             nextRoute.Pump();
             server.Pump();

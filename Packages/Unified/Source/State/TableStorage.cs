@@ -131,6 +131,9 @@ internal sealed partial class TableRows<T> : ITableRows where T : unmanaged {
         return ref _items[handle.Index];
     }
 
+    // Row access for keyed storage built on a table. The caller checks Births first.
+    internal ref T At(int index) => ref _items[index];
+
     private InvalidOperationException Missing(Handle<T> handle) => new($"Missing {typeof(T).Name} {handle} in table #{Id}.");
 
     internal bool TryAdd(T value, out Handle<T> handle) {

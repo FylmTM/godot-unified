@@ -67,16 +67,11 @@ the simulation project before the import. To bake a 3D level, enable both
 `UnifiedGodot` and `UnifiedPhysics` on the host. This adds the Godot level
 adapter, while a dedicated server keeps its ordinary simulation reference.
 
-The import supplies the runtime and a compiler analyzer. Enable the
-[arithmetic checks](Arithmetic.md) in the simulation's `.editorconfig`.
-Keep the section scoped to gameplay so ordinary Godot rendering math can
-use floats. Adjust the glob to fit the location of your file.
-
-```ini
-[Simulation/**.cs]
-dotnet_diagnostic.UNI002.severity = error
-dotnet_diagnostic.UNI003.severity = error
-```
+The import supplies the runtime, a compiler analyzer and the input
+generator. The [gameplay checks](Arithmetic.md) apply to files under a
+`Simulation` folder, so ordinary Godot rendering code can use floats.
+Name the folder that way, or set `unified_simulation = true` for your
+rules in `.editorconfig`.
 
 ### Switching without editing the game
 

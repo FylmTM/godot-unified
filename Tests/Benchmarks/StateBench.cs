@@ -19,7 +19,7 @@ internal static partial class Program {
         var remote = new PlayerRef(2);
         foreach (int capacity in new[] { count, count * 8 }) {
             Console.WriteLine($"{count} walkers in a table with capacity {capacity}");
-            using var match = new Match<Crowd, int, int>(
+            using var match = new Match<Crowd, int>(
                 2,
                 frame => {
                     frame.State.Walkers = frame.CreateTable<Walker>(capacity);
@@ -46,8 +46,8 @@ internal static partial class Program {
             );
             var session = match.Session;
             int confirmed = 0, retracted = 0;
-            session.Confirmed += _ => confirmed++;
-            session.Retracted += _ => retracted++;
+            session.Events<int>().Confirmed += _ => confirmed++;
+            session.Events<int>().Retracted += _ => retracted++;
             int forward = Measure("verified table tick", 131072 / count, () => {
                 int tick = session.Predicted.Tick + 1;
                 session.Submit(tick, 0, 0);

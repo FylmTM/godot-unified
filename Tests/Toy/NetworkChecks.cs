@@ -20,7 +20,7 @@ internal static partial class NetworkChecks {
     private static readonly Protocol<Tap> Rules = new(42, 64, 2, Digest);
 
     private static ulong Digest(ReadOnlyFrame frame) => StateHash.Match(frame);
-    private static Session<Tap, int> Start() => new([First, Second], frame => frame.Add<Counter>(frame.Create()), frame => {
+    private static Session<Tap> Start() => new([First, Second], frame => frame.Add<Counter>(frame.Create()), frame => {
         ref var state = ref frame.Singleton<Counter>();
         for (int i = 0; i < frame.SlotCount; i++) {
             var member = frame.PlayerAt(i);
@@ -61,7 +61,7 @@ internal static partial class NetworkChecks {
         byte[] data = stream.ToArray();
         using var replayed = Start();
         var scores = new List<int>();
-        replayed.Confirmed += notice => scores.Add(notice.Value);
+        replayed.Events<int>().Confirmed += notice => scores.Add(notice.Value);
         var replay = new Playback<Tap>(new MemoryStream(data), Rules);
         while (replay.Step(replayed)) { }
         Check(scores.SequenceEqual([7, 21, 54]));
@@ -87,9 +87,9 @@ internal static partial class NetworkChecks {
         data[Protocol<Tap>.HeaderSize + Rules.RowSize - 1] ^= 1;
         using var broken = Start();
         int published = 0;
-        broken.Emitted += _ => published++;
-        broken.Retracted += _ => published++;
-        broken.Confirmed += _ => published++;
+        broken.Events<int>().Emitted += _ => published++;
+        broken.Events<int>().Retracted += _ => published++;
+        broken.Events<int>().Confirmed += _ => published++;
         broken.Finalized += (_, _) => published++;
         var corrupt = new Playback<Tap>(new MemoryStream(data), Rules);
         Throws<InvalidDataException>(() => corrupt.Step(broken));
@@ -107,15 +107,15 @@ internal static partial class NetworkChecks {
         using var referee = Start();
         using var left = Start();
         using var right = Start();
-        using var server = new LocalServer<Tap, int>(referee, Rules);
-        using var a = new LocalClient<Tap, int>(left, Rules);
-        using var b = new LocalClient<Tap, int>(right, Rules);
+        using var server = new LocalServer<Tap>(referee, Rules);
+        using var a = new LocalClient<Tap>(left, Rules);
+        using var b = new LocalClient<Tap>(right, Rules);
         var awards = new List<int>();
         var confirmations = new List<int>();
         int cancelled = 0;
-        right.Retracted += _ => cancelled++;
-        right.Confirmed += e => confirmations.Add(e.Value);
-        referee.Confirmed += e => awards.Add(e.Value);
+        right.Events<int>().Retracted += _ => cancelled++;
+        right.Events<int>().Confirmed += e => confirmations.Add(e.Value);
+        referee.Events<int>().Confirmed += e => awards.Add(e.Value);
         Check(!a.Advance(default));
         a.Connect(server.Port);
         Until(() => a.Connected, () => { server.Pump(); a.Pump(); });
@@ -135,7 +135,7 @@ internal static partial class NetworkChecks {
         Until(() => server.Connected == 1, server.Pump);
         Check(!server.Step() && right.Verified.Tick == 0 && !b.Advance(default));
         using var stranger = Start();
-        using var replacement = new LocalClient<Tap, int>(stranger, Rules);
+        using var replacement = new LocalClient<Tap>(stranger, Rules);
         replacement.Connect(server.Port);
         Throws<RoomRejectedException>(() => Until(() => replacement.Connected, () => { server.Pump(); replacement.Pump(); }));
         Check(server.Connected == 1);
@@ -168,7 +168,7 @@ internal static partial class NetworkChecks {
 
     private static void BadHandshake() {
         using var session = Start();
-        using var server = new LocalServer<Tap, int>(session, Rules);
+        using var server = new LocalServer<Tap>(session, Rules);
         using var socket = new TcpClient();
         socket.Connect(IPAddress.Loopback, server.Port);
         var stream = socket.GetStream();
@@ -179,7 +179,7 @@ internal static partial class NetworkChecks {
         stream.Write(garbage.AsSpan(3));
         Until(() => server.Rejected == 1, server.Pump);
         using var game = Start();
-        using var mismatched = new LocalClient<Tap, int>(game, new(42, 64, 2, _ => 99));
+        using var mismatched = new LocalClient<Tap>(game, new(42, 64, 2, _ => 99));
         mismatched.Connect(server.Port);
         Throws<RoomRejectedException>(() => Until(() => mismatched.Connected, () => { server.Pump(); mismatched.Pump(); }));
         Check(server.Connected == 0);

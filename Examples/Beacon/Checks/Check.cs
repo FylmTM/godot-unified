@@ -241,7 +241,7 @@ public partial class Main {
     private static void CheckStalledInput() {
         var protocol = Network.Protocol(Rules.Standard);
         using var server = Battle.Start(Rules.Standard);
-        using var room = new LocalServer<Controls, Effect>(server.Session, protocol);
+        using var room = new LocalServer<Controls>(server.Session, protocol);
         var pending = Buttons.None;
         using var first = Battle.Start(Rules.Standard).Join(protocol, (_, _) => new Controls(0, 0, pending), "127.0.0.1", room.Port);
         first.Accepted += () => pending = Buttons.None;
@@ -264,7 +264,7 @@ public partial class Main {
         int target = accepted + 2;
         using var second = Battle.Start(Rules.Standard).Join(protocol, (_, _) => default, "127.0.0.1", room.Port);
         int pulses = 0;
-        first.Confirmed += notice => pulses += notice.Value.Kind == EffectKind.Pulse ? 1 : 0;
+        first.Events<Effect>().Confirmed += notice => pulses += notice.Value.Kind == EffectKind.Pulse ? 1 : 0;
         while (first.VerifiedTick < target && System.Environment.TickCount64 < deadline) {
             room.Pump();
             room.Step();

@@ -36,7 +36,7 @@ internal static class ArithmeticChecks {
             Check(original.Next(6) == spawns.Next(6));
         }
 
-        using var game = new Match<RandomStream, int, ulong>(1, frame => frame.State = new RandomStream(0), frame => {
+        using var game = new Match<RandomStream, int>(1, frame => frame.State = new RandomStream(0), frame => {
             if (frame.Input(frame.PlayerAt(0)) == 1) {
                 frame.State.NextUInt64();
             }
@@ -44,7 +44,7 @@ internal static class ArithmeticChecks {
         });
         var session = game.Session;
         ulong award = 0;
-        session.Confirmed += notice => award = notice.Value;
+        session.Events<ulong>().Confirmed += notice => award = notice.Value;
         Check(session.Advance());
         session.Submit(1, 0, 1);
         session.Reconcile();
@@ -119,7 +119,7 @@ internal static class ArithmeticChecks {
         var end = new Fix3(Fix.FromRatio(130, 100), 0, 0);
         Fix line = 1;
         var collector = new PlayerRef(1);
-        using var match = new Match<Fix3, bool, Fix3>(
+        using var match = new Match<Fix3, bool>(
             1,
             frame => frame.State = start,
             frame => {
@@ -132,7 +132,7 @@ internal static class ArithmeticChecks {
         );
         var session = match.Session;
         var awards = new List<TickEvent<Fix3>>();
-        session.Confirmed += awards.Add;
+        session.Events<Fix3>().Confirmed += awards.Add;
         for (int tick = 1; tick < collectTick; tick++) {
             session.Submit(tick, 0, false);
             Check(session.Advance());

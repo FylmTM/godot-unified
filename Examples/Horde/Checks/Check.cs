@@ -67,8 +67,8 @@ public partial class Main {
         using var clean = Swarm.Start(_rules);
         var expected = new List<TickEvent<Volley>>();
         var actual = new List<TickEvent<Volley>>();
-        clean.Session.Confirmed += expected.Add;
-        _game.Confirmed += actual.Add;
+        clean.Session.Events<Volley>().Confirmed += expected.Add;
+        _game.Events<Volley>().Confirmed += actual.Add;
 
         for (int tick = 1; tick <= _rules.Ticks + Delay; tick++) {
             Step(Pulse(tick), Cross(tick));

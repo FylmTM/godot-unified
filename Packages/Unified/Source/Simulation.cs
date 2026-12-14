@@ -1,9 +1,13 @@
 namespace Unified;
 
 /// <summary>Borrowed for initialization or one update. Keep persistent gameplay state in components.</summary>
-public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where TEvent : unmanaged {
+public sealed class Frame<TInput> : Frame where TInput : unmanaged {
     private TInput[]? _inputs;
-    private List<TEvent>? _events;
+    private EventLog? _events;
+    private PlayerRef[] _joined = [];
+    private PlayerRef[] _left = [];
+    private int _joinedCount;
+    private int _leftCount;
 
     internal Frame(PlayerRef[] players) => Roster = players;
 
@@ -24,22 +28,52 @@ public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where
         return ref _inputs[slot];
     }
 
-    public void Emit(TEvent value) {
+    /// <summary>Members who took a slot on this tick, in slot order. On tick 1 this is everyone in the starting roster.</summary>
+    public ReadOnlySpan<PlayerRef> Joined => _joined.AsSpan(0, _joinedCount);
+
+    /// <summary>Members who left their slot on this tick, in their previous slot order.</summary>
+    public ReadOnlySpan<PlayerRef> Left => _left.AsSpan(0, _leftCount);
+
+    /// <summary>Report something presentation should react to. Any unmanaged value type with value equality is an event.</summary>
+    public void Emit<T>(T value) where T : unmanaged, IEquatable<T> {
         if (_events == null) {
             throw new InvalidOperationException("Emit events only during an update.");
         }
         _events.Add(value);
     }
 
-    internal void Initialize(Action<Frame<TInput, TEvent>> initialize) => Run(initialize, null, null);
+    internal void Initialize(Action<Frame<TInput>> initialize) => Run(initialize, null, null);
 
-    internal void Step(Action<Frame<TInput, TEvent>> update, TInput[] inputs, List<TEvent> events) {
+    internal void Step(Action<Frame<TInput>> update, TInput[] inputs, EventLog events, ReadOnlySpan<PlayerRef> previous) {
         InvalidateBorrows();
         Tick = checked(Tick + 1);
-        Run(update, inputs, events);
+        TrackPresence(previous);
+        try {
+            Run(update, inputs, events);
+        } finally {
+            _joinedCount = _leftCount = 0;
+        }
     }
 
-    private void Run(Action<Frame<TInput, TEvent>> callback, TInput[]? inputs, List<TEvent>? events) {
+    // A member who moves to another slot neither joins nor leaves.
+    private void TrackPresence(ReadOnlySpan<PlayerRef> previous) {
+        if (_joined.Length < Roster.Length) {
+            _joined = new PlayerRef[Roster.Length];
+            _left = new PlayerRef[Roster.Length];
+        }
+        foreach (var player in Roster) {
+            if (player != default && !previous.Contains(player)) {
+                _joined[_joinedCount++] = player;
+            }
+        }
+        foreach (var player in previous) {
+            if (player != default && !Roster.AsSpan().Contains(player)) {
+                _left[_leftCount++] = player;
+            }
+        }
+    }
+
+    private void Run(Action<Frame<TInput>> callback, TInput[]? inputs, EventLog? events) {
         Writable = true;
         _inputs = inputs;
         _events = events;
@@ -77,6 +111,7 @@ public readonly partial struct ReadOnlyFrame {
     public int Tick => Source.Tick;
     public int Count => Source.Count;
     public int SlotCount => Source.SlotCount;
+    public PresentPlayers Players => Source.Players;
     public PlayerRef PlayerAt(int slot) => Source.PlayerAt(slot);
     public int SlotOf(PlayerRef player) => Source.SlotOf(player);
     public bool Exists(Entity entity) => Source.Exists(entity);
@@ -87,4 +122,3 @@ public readonly partial struct ReadOnlyFrame {
     public Query Query() => Source.Query();
 }
 
-public readonly record struct TickEvent<T>(int Tick, int Index, T Value) where T : unmanaged;

@@ -19,7 +19,7 @@ internal static class PlayerChecks {
     }
 
     private static void FixedRoster() {
-        using var session = new Session<int, int>(2, _ => { }, frame => {
+        using var session = new Session<int>(2, _ => { }, frame => {
             var player = frame.PlayerAt(1);
             Check(frame.SlotOf(player) == 1 && frame.Input(player) == 7);
         });
@@ -36,11 +36,11 @@ internal static class PlayerChecks {
     private static void ValidateAssignments() {
         Throws<ArgumentOutOfRangeException>(() => new PlayerRef(0));
         Throws<ArgumentOutOfRangeException>(() => new PlayerRef(-1));
-        Throws<ArgumentException>(() => new Session<int, int>([], _ => { }, _ => { }));
-        Throws<ArgumentException>(() => new Session<int, int>([Alice, Alice], _ => { }, _ => { }));
+        Throws<ArgumentException>(() => new Session<int>([], _ => { }, _ => { }));
+        Throws<ArgumentException>(() => new Session<int>([Alice, Alice], _ => { }, _ => { }));
 
         PlayerRef[] initial = [Alice, default];
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             initial,
             frame => Check(frame.PlayerAt(0) == Alice),
             frame => {
@@ -63,7 +63,7 @@ internal static class PlayerChecks {
 
     // The same control arrives from a different person. The old owner reconnects in the second slot.
     private static void CorrectOwner() {
-        using var session = new Session<int, PlayerRef>(
+        using var session = new Session<int>(
             [Alice, default],
             frame => {
                 foreach (var member in new[] { Alice, Bob }) {
@@ -86,11 +86,11 @@ internal static class PlayerChecks {
         );
         var confirmed = new List<PlayerRef>();
         var retracted = new List<PlayerRef>();
-        session.Confirmed += notice => {
+        session.Events<PlayerRef>().Confirmed += notice => {
             Check(session.Verified.PlayerAt(0) == notice.Value);
             confirmed.Add(notice.Value);
         };
-        session.Retracted += notice => retracted.Add(notice.Value);
+        session.Events<PlayerRef>().Retracted += notice => retracted.Add(notice.Value);
         session.Submit(1, 0, Alice, 1);
         session.Submit(1, 1, default, 0);
         Check(session.Advance());
@@ -115,7 +115,7 @@ internal static class PlayerChecks {
     }
 
     private static void MoveBeforeVacancy() {
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             [Alice, default],
             _ => { },
             frame => {
@@ -139,7 +139,7 @@ internal static class PlayerChecks {
     private static void InterruptedPrediction() {
         // Predicting slot 1 fails after a replacement was submitted for slot 0.
         // No update ran, so the session must not expose the new owner at tick zero.
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             [Alice, Bob],
             _ => { },
             _ => throw new InvalidOperationException("The update should not have started."),
@@ -156,7 +156,7 @@ internal static class PlayerChecks {
     private readonly record struct Assignment(int Tick, int Slot, PlayerRef Member, int Input);
 
     private static void ShuffledInputs(int window) {
-        static Session<int, PlayerRef> Start(int depth) => new(
+        static Session<int> Start(int depth) => new(
             [default, default, default],
             frame => frame.Add<Score>(frame.Create()),
             frame => {
@@ -179,8 +179,8 @@ internal static class PlayerChecks {
         using var late = Start(window);
         var expected = new List<TickEvent<PlayerRef>>();
         var confirmed = new List<TickEvent<PlayerRef>>();
-        clean.Confirmed += expected.Add;
-        late.Confirmed += confirmed.Add;
+        clean.Events<PlayerRef>().Confirmed += expected.Add;
+        late.Events<PlayerRef>().Confirmed += confirmed.Add;
         var random = new Random(807 + window);
         PlayerRef[] pool = [Alice, Bob, new(3), new(1), default, default];
         var pending = new Assignment[window * clean.SlotCount];

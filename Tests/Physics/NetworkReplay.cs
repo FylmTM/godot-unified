@@ -21,7 +21,7 @@ internal static class NetworkReplay {
     private readonly record struct Ball(BodyState Pose);
     private static readonly Protocol<Push> Rules = new(1, 60, 2, StateHash.Match);
 
-    private static Session<Push, PhysicsEvent> Start(int workers, float force = 12) => new(
+    private static Session<Push> Start(int workers, float force = 12) => new(
         2,
         frame => {
             var world = frame.EnablePhysics(Vector3.Zero, workers);
@@ -63,18 +63,18 @@ internal static class NetworkReplay {
         using var right = Start(4);
         using var audience = Start(1);
         using var restarted = Start(2);
-        using var server = new LocalServer<Push, PhysicsEvent>(referee, Rules, options: new RoomOptions { Transport = transport });
-        using var a = new LocalClient<Push, PhysicsEvent>(left, Rules, transport: transport);
-        using var b = new LocalClient<Push, PhysicsEvent>(right, Rules, transport: transport);
-        using var watcher = new LocalClient<Push, PhysicsEvent>(audience, Rules, transport: transport);
-        using var replacement = new LocalClient<Push, PhysicsEvent>(restarted, Rules, a.Ticket, transport);
+        using var server = new LocalServer<Push>(referee, Rules, options: new RoomOptions { Transport = transport });
+        using var a = new LocalClient<Push>(left, Rules, transport: transport);
+        using var b = new LocalClient<Push>(right, Rules, transport: transport);
+        using var watcher = new LocalClient<Push>(audience, Rules, transport: transport);
+        using var replacement = new LocalClient<Push>(restarted, Rules, a.Ticket, transport);
         using var stream = new MemoryStream();
         var expected = new List<TickEvent<PhysicsEvent>>();
         var confirmed = new List<TickEvent<PhysicsEvent>>();
         var watched = new List<TickEvent<PhysicsEvent>>();
-        referee.Confirmed += expected.Add;
-        right.Confirmed += confirmed.Add;
-        audience.Confirmed += watched.Add;
+        referee.Events<PhysicsEvent>().Confirmed += expected.Add;
+        right.Events<PhysicsEvent>().Confirmed += confirmed.Add;
+        audience.Events<PhysicsEvent>().Confirmed += watched.Add;
         const int join = 264;
         int restored = 0;
         var firstClient = a;
@@ -138,7 +138,7 @@ internal static class NetworkReplay {
         playback.VerifyRollback = true;
         var replay = new Playback<Push>(stream, Rules);
         var observed = new List<TickEvent<PhysicsEvent>>();
-        playback.Confirmed += observed.Add;
+        playback.Events<PhysicsEvent>().Confirmed += observed.Add;
         while (replay.Step(playback)) { }
         Check(observed.SequenceEqual(expected));
         replay.Seek(playback, join);

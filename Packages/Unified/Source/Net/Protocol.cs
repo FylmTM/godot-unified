@@ -2,11 +2,28 @@ using System.Buffers.Binary;
 
 namespace Unified.Net;
 
-/// <summary>A fixed-width, canonical input. Reject unknown actions and invalid ranges in Decode.</summary>
+/// <summary>
+/// A fixed-width, canonical input. Mark a partial struct with <see cref="GameInputAttribute"/> to generate this.
+/// Write it by hand only for a custom wire format: reject unknown actions and invalid ranges in Decode.
+/// </summary>
 public interface IGameInput<T> where T : unmanaged, IEquatable<T>, IGameInput<T> {
     static abstract int Size { get; }
     void Encode(Span<byte> destination);
     static abstract T Decode(ReadOnlySpan<byte> source);
+
+    /// <summary>The input assumed for a tick that has not arrived. Generated inputs clear their one-shot members.</summary>
+    static virtual T Predict(T last) => last;
+
+    /// <summary>Describes the encoded format. A change gives the protocol a different fingerprint.</summary>
+    static virtual string Layout => typeof(T).FullName ?? typeof(T).Name;
+}
+
+/// <summary>Reach a nested input's static members from generated code.</summary>
+public static class InputCodec {
+    public static int Size<T>() where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Size;
+    public static string Layout<T>() where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Layout;
+    public static T Decode<T>(ReadOnlySpan<byte> source) where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Decode(source);
+    public static T Predict<T>(T last) where T : unmanaged, IEquatable<T>, IGameInput<T> => T.Predict(last);
 }
 
 /// <summary>Use the same rules fingerprint, tick rate and state digest for recording, playback, server and peers.</summary>
@@ -21,6 +38,13 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
     public Func<ReadOnlyFrame, ulong> Digest { get; }
     internal int RowSize => sizeof(int) + Slots * (sizeof(int) + TInput.Size) + sizeof(ulong);
 
+    /// <summary>
+    /// Fingerprint the game by name, version and input format. Change the version whenever the rules change,
+    /// so an old build refuses a new room instead of diverging.
+    /// </summary>
+    public Protocol(string game, string version, int tickRate, int slots, Func<ReadOnlyFrame, ulong>? digest = null)
+        : this(Fingerprint(game, version), tickRate, slots, digest ?? StateHash.Match) { }
+
     public Protocol(ulong rules, int tickRate, int slots, Func<ReadOnlyFrame, ulong> digest) {
         ArgumentNullException.ThrowIfNull(digest);
         if (slots is < 1 or > 32 || tickRate is < 1 or > 1000 || TInput.Size is < 1 or > 256) {
@@ -32,7 +56,17 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         Digest = digest;
     }
 
-    internal void ValidateRoom<TEvent>(Session<TInput, TEvent> session) where TEvent : unmanaged, IEquatable<TEvent> {
+    private static ulong Fingerprint(string game, string version) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(game);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+        StateHash key = default;
+        key.Add(game);
+        key.Add(version);
+        key.Add(TInput.Layout);
+        return key.Value;
+    }
+
+    internal void ValidateRoom(Session<TInput> session) {
         if (Slots < 2 || session.SlotCount != Slots || !session.IsFresh || session.PredictionWindow > 64) {
             throw new ArgumentException("Start with a fresh session, at least two members and a window up to 64.");
         }
@@ -99,20 +133,20 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
     internal string? Report { get; private set; }
     internal int Mismatch { get; private set; }
 
-    internal void Apply<TEvent>(
-        Session<TInput, TEvent> session,
+    internal void Apply(
+        Session<TInput> session,
         ReadOnlySpan<byte> row
-    ) where TEvent : unmanaged, IEquatable<TEvent> {
+    ) {
         Queue(session, row, -1, default);
         Commit(session, true);
     }
 
-    internal void Queue<TEvent>(
-        Session<TInput, TEvent> session,
+    internal void Queue(
+        Session<TInput> session,
         ReadOnlySpan<byte> row,
         int localSlot,
         TInput local
-    ) where TEvent : unmanaged, IEquatable<TEvent> {
+    ) {
         int tick = BinaryPrimitives.ReadInt32LittleEndian(row);
         if (tick != session.Verified.Tick + Pending + 1 || session.SlotCount != protocol.Slots || Pending == _expected.Length) {
             throw new InvalidDataException($"Unexpected input row {tick} after {session.Verified.Tick}.");
@@ -143,7 +177,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         Pending++;
     }
 
-    internal bool Commit<TEvent>(Session<TInput, TEvent> session, bool advance = false) where TEvent : unmanaged, IEquatable<TEvent> {
+    internal bool Commit(Session<TInput> session, bool advance = false) {
         if (Pending == 0) {
             return false;
         }
@@ -173,13 +207,13 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         return repaired;
     }
 
-    internal static void Submit<TEvent>(
-        Session<TInput, TEvent> session,
+    internal static void Submit(
+        Session<TInput> session,
         int tick,
         int slot,
         PlayerRef member,
         TInput input
-    ) where TEvent : unmanaged, IEquatable<TEvent> {
+    ) {
         if (session.TracksMembers) {
             session.Submit(tick, slot, member, input);
         } else {

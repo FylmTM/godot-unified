@@ -1,5 +1,5 @@
 using Unified;
-using Tick = Unified.GameFrame<Toy.Race, Toy.Input, Toy.Collected>;
+using Tick = Unified.GameFrame<Toy.Race, Toy.Input>;
 
 namespace Toy;
 
@@ -18,7 +18,7 @@ internal static class ShardRace {
     private const int DashDistance = 2;
     private const int Finish = 4;
 
-    public static Match<Race, Input, Collected> Start() => new(2, Initialize, Update, predict: last => new Input(last.Move));
+    public static Match<Race, Input> Start() => new(2, Initialize, Update, predict: last => new Input(last.Move));
 
     private static void Initialize(Tick frame) {
         ref var state = ref frame.State;

@@ -70,7 +70,7 @@ internal static class CharacterChecks {
     }
 
     private static void Replay() {
-        Match<CharacterState, Controls, Entity> Start(int workers) => new(
+        Match<CharacterState, Controls> Start(int workers) => new(
             1,
             game => {
                 var world = game.Frame.EnablePhysics(new Vector3(0, -10, 0), workers);
@@ -93,8 +93,8 @@ internal static class CharacterChecks {
         using var delayed = Start(4);
         var jumps = new List<TickEvent<Entity>>();
         var replayed = new List<TickEvent<Entity>>();
-        direct.Session.Confirmed += jumps.Add;
-        delayed.Session.Confirmed += replayed.Add;
+        direct.Session.Events<Entity>().Confirmed += jumps.Add;
+        delayed.Session.Events<Entity>().Confirmed += replayed.Add;
         const int ticks = 150;
         static Controls Sample(int tick) => new(new Fix2(1, tick > 40 ? 1 : 0), tick is 6 or 90);
         for (int tick = 1; tick <= ticks; tick++) {

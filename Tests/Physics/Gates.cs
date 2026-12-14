@@ -8,9 +8,9 @@ internal readonly record struct Crossed(Entity Gate, Entity Runner);
 internal record struct Runner(Vector3 Position, int Score);
 
 internal static class Gates {
-    internal static Session<Move, Crossed> Start() => new(1, Initialize, Update);
+    internal static Session<Move> Start() => new(1, Initialize, Update);
 
-    private static void Initialize(Frame<Move, Crossed> frame) {
+    private static void Initialize(Frame<Move> frame) {
         var physics = frame.EnablePhysics(Vector3.Zero);
         foreach (int side in new[] { -1, 1 }) {
             var gate = Body.Box(new Vector3(1.5f * side, 0, 0), new Vector3(0.3f, 1, 1), Motion.Static);
@@ -21,7 +21,7 @@ internal static class Gates {
         physics.Add(runner, Body.Sphere(Vector3.Zero, 0.25f));
     }
 
-    private static void Update(Frame<Move, Crossed> frame) {
+    private static void Update(Frame<Move> frame) {
         var physics = frame.Physics();
         foreach (var runner in frame.Query().With<Runner>()) {
             physics.SetVelocity(runner, Vector3.UnitX * (30 * frame.Input(0).Direction));

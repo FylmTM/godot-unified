@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Packages/Unified/Unified.csproj" />
   <Project Path="Packages/Unified.Analyzers/Unified.Analyzers.csproj" />
+  <Project Path="Tests/Analyzers/Analyzers.csproj" />
   <Project Path="Tests/Benchmarks/Benchmarks.csproj" />
   <Project Path="Tests/Toy/Toy.csproj" />
 </Solution>

@@ -5,10 +5,9 @@ using System.Net.Sockets;
 namespace Unified.Net;
 
 /// <summary>One trusted player or spectator. Persist the ticket privately to reclaim this member after a restart.</summary>
-public sealed class LocalClient<TInput, TEvent> : IDisposable
-    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput>
-    where TEvent : unmanaged, IEquatable<TEvent> {
-    private readonly Session<TInput, TEvent> _session;
+public sealed class LocalClient<TInput> : IDisposable
+    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
+    private readonly Session<TInput> _session;
     private readonly Protocol<TInput> _protocol;
     private readonly Authority<TInput> _authority;
     private readonly RoomTransport _transport;
@@ -30,7 +29,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     private int _joinTick;
     private ulong _joinDigest;
     private byte[]? _image;
-    private Session<TInput, TEvent>? _joining;
+    private Session<TInput>? _joining;
 
     private int _lastProgress;
     private int _holdUntil;
@@ -51,7 +50,7 @@ public sealed class LocalClient<TInput, TEvent> : IDisposable
     public event Action<int>? Resynchronized;
 
     public LocalClient(
-        Session<TInput, TEvent> session,
+        Session<TInput> session,
         Protocol<TInput> protocol,
         Guid ticket = default,
         RoomTransport transport = RoomTransport.Tcp,

@@ -1,5 +1,5 @@
 using Unified;
-using Tick = Unified.GameFrame<Beacon.BattleState, Beacon.Controls, Beacon.Effect>;
+using Tick = Unified.GameFrame<Beacon.BattleState, Beacon.Controls>;
 
 namespace Beacon;
 
@@ -55,13 +55,12 @@ public static class Battle {
     private static readonly Fix WispSpeed = Fix.FromRatio(2, Hz);
     private static readonly Fix BeaconRadius = Fix.FromRatio(3, 5);
 
-    public static Match<BattleState, Controls, Effect> Start(Rules rules) {
+    public static Match<BattleState, Controls> Start(Rules rules) {
         rules.Validate();
-        return new Match<BattleState, Controls, Effect>(
+        return new Match<BattleState, Controls>(
             2,
             frame => Initialize(frame, rules),
-            frame => Update(frame, rules),
-            predict: last => last with { Pressed = Buttons.None }
+            frame => Update(frame, rules)
         );
     }
 

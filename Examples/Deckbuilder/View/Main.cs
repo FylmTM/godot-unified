@@ -8,7 +8,7 @@ public partial class Main : Control {
     private const double DelaySeconds = 0.65;
     private readonly CardButton[] _cards = new CardButton[2 * Deck.HandSize];
     private readonly Play[] _plays = new Play[2];
-    private Match<Encounter, Play, Outcome> _match = null!;
+    private Match<Encounter, Play> _match = null!;
     private readonly Button _resolve = new() { Position = new(485, 602), Size = new(310, 54) };
     private readonly CheckButton _delay = new() { Position = new(65, 607), Text = "Delay P2", ButtonPressed = true };
     private double _waiting;
@@ -43,7 +43,7 @@ public partial class Main : Control {
 
     private void Restart() => Begin(Encounter.Start());
 
-    private void Begin(Match<Encounter, Play, Outcome> match) {
+    private void Begin(Match<Encounter, Play> match) {
         _match?.Dispose();
         _match = match;
         _saveStatus = "";

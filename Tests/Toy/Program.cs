@@ -10,6 +10,7 @@ internal static class Program {
         QueryChecks.Run();
         OwnershipChecks.Run();
         PlayerChecks.Run();
+        PresenceChecks.Run();
         SessionChecks.Run();
         NetworkChecks.Run();
         NetworkChecks.CommandTicks();
@@ -31,14 +32,14 @@ internal static class Program {
         var retracted = new List<TickEvent<Collected>>();
         var confirmed = new List<TickEvent<Collected>>();
         var expected = new List<TickEvent<Collected>>();
-        live.Emitted += emitted.Add;
-        live.Retracted += retracted.Add;
-        live.Confirmed += confirmed.Add;
-        clean.Confirmed += expected.Add;
+        live.Events<Collected>().Emitted += emitted.Add;
+        live.Events<Collected>().Retracted += retracted.Add;
+        live.Events<Collected>().Confirmed += confirmed.Add;
+        clean.Events<Collected>().Confirmed += expected.Add;
         if (trace) {
-            live.Emitted += pickup => Print("Predicted", pickup);
-            live.Retracted += pickup => Print("Retracted", pickup);
-            live.Confirmed += pickup => Print("Confirmed", pickup);
+            live.Events<Collected>().Emitted += pickup => Print("Predicted", pickup);
+            live.Events<Collected>().Retracted += pickup => Print("Retracted", pickup);
+            live.Events<Collected>().Confirmed += pickup => Print("Confirmed", pickup);
         }
 
         void Print(string action, TickEvent<Collected> pickup) {

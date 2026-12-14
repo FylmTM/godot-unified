@@ -96,7 +96,7 @@ public partial class Main {
             if (level.Colliders[0] is not { Vertices.Length: 4, Indices.Length: 6, Category: 2, Mask: 7 }) {
                 throw new InvalidOperationException("The level failed to weld the triangle surface or preserve filters.");
             }
-            using var match = new Match<int, int, int>(
+            using var match = new Match<int, int>(
                 1,
                 game => {
                     var physics = game.Frame.EnablePhysics(System.Numerics.Vector3.Zero);
@@ -225,8 +225,8 @@ public partial class Main {
         using var clean = Simulation.Create(scene, level: _level);
         var expected = new List<TickEvent<Hit>>();
         var confirmed = new List<TickEvent<Hit>>();
-        clean.Session.Confirmed += expected.Add;
-        _game.Confirmed += confirmed.Add;
+        clean.Session.Events<Hit>().Confirmed += expected.Add;
+        _game.Events<Hit>().Confirmed += confirmed.Add;
 
         for (int tick = 1; tick <= 140; tick++) {
             _launch = tick is 15 or 80;

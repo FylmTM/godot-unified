@@ -22,7 +22,7 @@ internal static partial class NetworkChecks {
 
     private readonly record struct Loot(PlayerRef Owner, int Value, Fix2 Position);
 
-    private static Match<Inventory, Tap, int> Shop(Func<int, bool>? fault = null) =>
+    private static Match<Inventory, Tap> Shop(Func<int, bool>? fault = null) =>
         new([First, Second], frame => {
             ref var bag = ref frame.State;
             bag.Active = true;
@@ -75,7 +75,7 @@ internal static partial class NetworkChecks {
         Snapshot.Save(save, session, Rules);
         using var loaded = Shop();
         int effects = 0;
-        loaded.Session.Confirmed += _ => effects++;
+        loaded.Session.Events<int>().Confirmed += _ => effects++;
         var bytes = save.ToArray();
         Throws<EndOfStreamException>(() => Snapshot.Load(new MemoryStream(bytes[..^1]), loaded.Session, Rules));
         foreach (int index in new[] { 0, 29, 38, 70, bytes.Length - 1 }) {
@@ -115,7 +115,7 @@ internal static partial class NetworkChecks {
             Check(game.Advance());
         }
         int withdrawn = 0;
-        game.Retracted += _ => withdrawn++;
+        game.Events<int>().Retracted += _ => withdrawn++;
         for (int tick = 1; tick <= 8; tick++) {
             referee.Submit(tick, 0, First, default);
             referee.Submit(tick, 1, Second, new Tap((byte)(tick % 2)));
@@ -130,9 +130,9 @@ internal static partial class NetworkChecks {
         using var host = Shop();
         using var alpha = Shop();
         using var beta = Shop();
-        using var server = new LocalServer<Tap, int>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
-        using var a = new LocalClient<Tap, int>(alpha.Session, Rules);
-        using var b = new LocalClient<Tap, int>(beta.Session, Rules);
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
+        using var a = new LocalClient<Tap>(alpha.Session, Rules);
+        using var b = new LocalClient<Tap>(beta.Session, Rules);
         a.Connect("localhost", server.Port);
         void Drive() {
             server.Pump();
@@ -145,7 +145,7 @@ internal static partial class NetworkChecks {
             Until(() => alpha.Session.Verified.Tick == i, Drive);
         }
         int historical = 0, restored = 0;
-        beta.Session.Confirmed += _ => historical++;
+        beta.Session.Events<int>().Confirmed += _ => historical++;
         b.Resynchronized += tick => restored = tick;
         b.Connect(server.Port);
         Until(() => b.Connected, () => { Drive(); b.Pump(); });
@@ -158,7 +158,7 @@ internal static partial class NetworkChecks {
         b.Disconnect();
         Until(() => server.Connected == 1, server.Pump);
         using var restarted = Shop();
-        using var returning = new LocalClient<Tap, int>(restarted.Session, Rules, b.Ticket);
+        using var returning = new LocalClient<Tap>(restarted.Session, Rules, b.Ticket);
         returning.Connect(server.Port);
         Until(() => returning.Connected, () => { Drive(); returning.Pump(); });
         Check(returning.Player == Second && Digest(restarted.Session.Verified) == Digest(host.Session.Verified));
@@ -167,7 +167,7 @@ internal static partial class NetworkChecks {
         Until(() => alpha.Session.Verified.Tick == 22, Drive);
         Check(alpha.Session.Verified.PlayerAt(1) == default);
         using var fresh = Shop();
-        using var c = new LocalClient<Tap, int>(fresh.Session, Rules);
+        using var c = new LocalClient<Tap>(fresh.Session, Rules);
         c.Connect(server.Port);
         Until(() => c.Connected, () => { Drive(); c.Pump(); });
         Check(c.Player.Id > Second.Id && c.Advance(new Tap(3)) && a.Advance(default));
@@ -177,16 +177,16 @@ internal static partial class NetworkChecks {
 
     private static void Admission(RoomTransport transport) {
         using var host = Shop();
-        using var server = new LocalServer<Tap, int>(host.Session, Rules, options: new() { Transport = transport });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { Transport = transport });
         using var game = Shop();
-        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
         player.Connect(server.Port);
         Until(() => player.Connected, () => { server.Pump(); player.Pump(); });
         Check(server.IsConnected(First) && server.CanJoin && server.CanWatch);
         server.Open = false;
         Check(!server.CanJoin && !server.CanWatch);
         using var visitor = Shop();
-        using var attempt = new LocalClient<Tap, int>(visitor.Session, Rules, transport: transport);
+        using var attempt = new LocalClient<Tap>(visitor.Session, Rules, transport: transport);
         attempt.Connect(server.Port);
         try {
             Until(() => attempt.Connected, () => { server.Pump(); attempt.Pump(); });
@@ -203,9 +203,9 @@ internal static partial class NetworkChecks {
     private static void Retired(RoomTransport transport) {
         using var host = Shop();
         var options = new RoomOptions { MinimumPlayers = 1, SpectatorLimit = 1, Transport = transport };
-        using var room = new LocalServer<Tap, int>(host.Session, Rules, options: options);
+        using var room = new LocalServer<Tap>(host.Session, Rules, options: options);
         using var game = Shop();
-        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
         player.Connect(room.Port);
         void Drive() {
             room.Pump();
@@ -218,14 +218,14 @@ internal static partial class NetworkChecks {
         Throws<RoomRejectedException>(() => Until(() => player.Connected, Drive));
         Check(room.Connected == 0 && room.CanJoin);
         using var view = Shop();
-        using var watch = new LocalClient<Tap, int>(view.Session, Rules, transport: transport);
+        using var watch = new LocalClient<Tap>(view.Session, Rules, transport: transport);
         watch.Watch("127.0.0.1", room.Port);
         Until(() => watch.Connected, () => { room.Pump(); watch.Pump(); });
         Check(!room.CanWatch);
         watch.Disconnect();
         Until(() => room.CanWatch, room.Pump);
         using var fresh = Shop();
-        using var guest = new LocalClient<Tap, int>(fresh.Session, Rules, transport: transport);
+        using var guest = new LocalClient<Tap>(fresh.Session, Rules, transport: transport);
         guest.Connect(room.Port);
         Until(() => guest.Connected, () => { room.Pump(); guest.Pump(); });
         Check(guest.Player != First && room.CanJoin);
@@ -238,8 +238,8 @@ internal static partial class NetworkChecks {
         using var client = Start();
         var slow = new Protocol<Tap>(42, 8, 2, Digest);
         var options = new RoomOptions { MinimumPlayers = 1, Transport = transport, HistoryBytes = 0 };
-        using var room = new LocalServer<Tap, int>(host, slow, options: options);
-        using var player = new LocalClient<Tap, int>(client, slow, transport: transport, inputBuffer: 8);
+        using var room = new LocalServer<Tap>(host, slow, options: options);
+        using var player = new LocalClient<Tap>(client, slow, transport: transport, inputBuffer: 8);
         player.Connect(room.Port);
         void Pump() {
             room.Pump();
@@ -247,7 +247,7 @@ internal static partial class NetworkChecks {
         }
         Until(() => player.Connected, Pump);
         int awards = 0;
-        client.Confirmed += _ => awards++;
+        client.Events<int>().Confirmed += _ => awards++;
         int window = client.PredictionWindow;
         for (int tick = 1; tick <= window; tick++) {
             Check(player.Advance(new Tap(1)));
@@ -279,8 +279,8 @@ internal static partial class NetworkChecks {
     private static void Journal() {
         using var host = Start();
         using var game = Start();
-        using var server = new LocalServer<Tap, int>(host, Rules, options: new() { MinimumPlayers = 1 });
-        using var player = new LocalClient<Tap, int>(game, Rules);
+        using var server = new LocalServer<Tap>(host, Rules, options: new() { MinimumPlayers = 1 });
+        using var player = new LocalClient<Tap>(game, Rules);
         player.Connect(server.Port);
         void Drive() {
             player.Pump();
@@ -293,9 +293,9 @@ internal static partial class NetworkChecks {
             Until(() => game.Verified.Tick == i, Drive);
         }
         using var spectator = Start();
-        using var watch = new LocalClient<Tap, int>(spectator, Rules);
+        using var watch = new LocalClient<Tap>(spectator, Rules);
         int rewards = 0;
-        spectator.Confirmed += _ => rewards++;
+        spectator.Events<int>().Confirmed += _ => rewards++;
         watch.Watch("127.0.0.1", server.Port);
         Until(() => watch.Connected, () => { Drive(); watch.Pump(); });
         Check(!watch.Advance(default) && rewards == 0 && Digest(spectator.Verified) == Digest(host.Verified));
@@ -305,7 +305,7 @@ internal static partial class NetworkChecks {
     }
 
     private static void Diagnostics() {
-        static Match<Inventory, Tap, int> Inspect(int price, short card) => new(2, frame => {
+        static Match<Inventory, Tap> Inspect(int price, short card) => new(2, frame => {
             ref var bag = ref frame.State;
             bag.Hand[3] = card;
             bag.Items = frame.CreateTable<Loot>(2);
@@ -325,10 +325,10 @@ internal static partial class NetworkChecks {
     private static void Rebase(RoomTransport transport) {
         using var host = Shop();
         using var game = Shop(tick => tick is 1 or 3);
-        using var room = new LocalServer<Tap, int>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
-        using var player = new LocalClient<Tap, int>(game.Session, Rules, transport: transport);
+        using var room = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
+        using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
         int awards = 0, resets = 0;
-        game.Session.Confirmed += _ => awards++;
+        game.Session.Events<int>().Confirmed += _ => awards++;
         player.Resynchronized += _ => resets++;
         player.Connect(room.Port);
         void Drive() {
@@ -357,14 +357,14 @@ internal static partial class NetworkChecks {
         using var host = Shop();
         bool fault = true;
         using var game = Shop(tick => tick == 1 && fault);
-        using var server = new LocalServer<Tap, int>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
-        using var player = new LocalClient<Tap, int>(game.Session, Rules);
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
+        using var player = new LocalClient<Tap>(game.Session, Rules);
         int retracted = 0, awarded = 0;
-        game.Session.Retracted += e => {
+        game.Session.Events<int>().Retracted += e => {
             Check(e.Value == -1);
             retracted++;
         };
-        game.Session.Confirmed += e => {
+        game.Session.Events<int>().Confirmed += e => {
             Check(e.Value == 0);
             awarded++;
         };

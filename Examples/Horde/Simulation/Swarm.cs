@@ -1,5 +1,5 @@
 using Unified;
-using Tick = Unified.GameFrame<Horde.SwarmState, Horde.Move, Horde.Volley>;
+using Tick = Unified.GameFrame<Horde.SwarmState, Horde.Move>;
 
 namespace Horde;
 
@@ -27,7 +27,7 @@ internal static class Swarm {
     private const int StraightStep = 6;
     private const int DiagonalStep = 4;
 
-    public static Match<SwarmState, Move, Volley> Start(Rules rules) {
+    public static Match<SwarmState, Move> Start(Rules rules) {
         var routes = rules.Maze == null ? null : new GridRoutes(rules.Maze.Grid);
         return new(2, frame => Initialize(frame, rules), frame => Update(frame, rules, routes));
     }

@@ -14,7 +14,7 @@ internal static class OwnershipChecks {
         Frame saved = null!;
         Entity player = default;
         Query savedQuery = default;
-        using var session = new Session<int, int>(
+        using var session = new Session<int>(
             1,
             frame => {
                 player = frame.Create();
@@ -44,7 +44,7 @@ internal static class OwnershipChecks {
         Throws<InvalidOperationException>(() => saved.Destroy(player));
         Throws<InvalidOperationException>(() => savedQuery.GetEnumerator());
 
-        session.Confirmed += _ => Throws<InvalidOperationException>(() => saved.Edit<Score>(player));
+        session.Events<int>().Confirmed += _ => Throws<InvalidOperationException>(() => saved.Edit<Score>(player));
         session.Submit(1, 0, 0);
         Check(session.Advance());
         Check(session.Verified.Singleton<Score>().Points == 1);
@@ -54,7 +54,7 @@ internal static class OwnershipChecks {
 
     private static void BorrowedViews() {
         Throws<InvalidOperationException>(() => _ = default(ReadOnlyFrame).Tick);
-        using var game = new Session<int, int>(
+        using var game = new Session<int>(
             1,
             frame => frame.Add<Score>(frame.Create()),
             frame => {
@@ -130,7 +130,7 @@ internal static class OwnershipChecks {
         Check(target.Singleton<Score>().Points == 2);
 
         foreach (bool late in new[] { false, true }) {
-            using var game = new Session<int, int>(
+            using var game = new Session<int>(
                 1,
                 frame => frame.Add<Score>(frame.Create()),
                 frame => {
@@ -143,7 +143,7 @@ internal static class OwnershipChecks {
                 }
             );
             var confirmed = new List<int>();
-            game.Confirmed += notice => confirmed.Add(notice.Value);
+            game.Events<int>().Confirmed += notice => confirmed.Add(notice.Value);
             if (late) {
                 Check(game.Advance());
             }

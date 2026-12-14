@@ -2,7 +2,7 @@ using Unified.Net;
 
 namespace Unified;
 
-/// <summary>Up to four ordered requests from one player on one tick. Clear them when predicting the next input.</summary>
+/// <summary>Up to four ordered requests from one player on one tick. Prediction never repeats them.</summary>
 public record struct CommandBatch<T> : IGameInput<CommandBatch<T>> where T : unmanaged, IEquatable<T>, IGameInput<T> {
     public const int Capacity = 4;
     private T _first, _second, _third, _fourth;
@@ -35,6 +35,10 @@ public record struct CommandBatch<T> : IGameInput<CommandBatch<T>> where T : unm
             throw new InvalidOperationException($"A tick can carry at most {Capacity} {typeof(T).Name} commands per slot.");
         }
     }
+
+    public static CommandBatch<T> Predict(CommandBatch<T> last) => default;
+
+    public static string Layout => $"CommandBatch{Capacity}<{InputCodec.Layout<T>()}>";
 
     public static int Size => T.Size is >= 1 and <= 63 ? 1 + Capacity * T.Size
         : throw new InvalidOperationException("Each command must encode to 1–63 bytes.");

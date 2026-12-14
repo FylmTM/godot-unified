@@ -19,7 +19,7 @@ internal static partial class NetworkChecks {
 
     private readonly record struct Paid(PlayerRef Player, byte Cost);
 
-    private static Match<int, Controls, Paid> StartShop() => new(
+    private static Match<int, Controls> StartShop() => new(
         2,
         _ => { },
         frame => {
@@ -64,9 +64,9 @@ internal static partial class NetworkChecks {
         using var host = StartShop();
         using var left = StartShop();
         using var right = StartShop();
-        using var room = new LocalServer<Controls, Paid>(host.Session, rules);
-        using var a = new LocalClient<Controls, Paid>(left.Session, rules);
-        using var b = new LocalClient<Controls, Paid>(right.Session, rules);
+        using var room = new LocalServer<Controls>(host.Session, rules);
+        using var a = new LocalClient<Controls>(left.Session, rules);
+        using var b = new LocalClient<Controls>(right.Session, rules);
         a.Connect(room.Port);
         Until(() => a.Connected, () => { room.Pump(); a.Pump(); });
         b.Connect(room.Port);
@@ -74,8 +74,8 @@ internal static partial class NetworkChecks {
 
         var confirmed = new List<Paid>();
         var cancelled = new List<Paid>();
-        right.Session.Confirmed += notice => confirmed.Add(notice.Value);
-        right.Session.Retracted += notice => cancelled.Add(notice.Value);
+        right.Session.Events<Paid>().Confirmed += notice => confirmed.Add(notice.Value);
+        right.Session.Events<Paid>().Retracted += notice => cancelled.Add(notice.Value);
         CommandBatch<Tap> competing = default;
         competing.Add(new Tap(3));
         Check(b.Advance(new Controls(0, competing)));

@@ -70,7 +70,7 @@ public sealed class Playback<TInput> where TInput : unmanaged, IEquatable<TInput
     }
 
     /// <summary>Rebuild through the requested tick in isolation. Skips historical callbacks. Cost is linear in the target tick.</summary>
-    public void Seek<TEvent>(Session<TInput, TEvent> session, int tick) where TEvent : unmanaged, IEquatable<TEvent> {
+    public void Seek(Session<TInput> session, int tick) {
         ArgumentOutOfRangeException.ThrowIfNegative(tick);
         if (_start < 0) {
             throw new NotSupportedException("Playback requires a seekable recording to change position.");
@@ -98,7 +98,7 @@ public sealed class Playback<TInput> where TInput : unmanaged, IEquatable<TInput
         }
     }
 
-    public bool Step<TEvent>(Session<TInput, TEvent> session) where TEvent : unmanaged, IEquatable<TEvent> {
+    public bool Step(Session<TInput> session) {
         if (_ended) {
             return false;
         }

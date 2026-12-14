@@ -21,14 +21,14 @@ internal static class Verification {
         var hashes = new ulong[rules.Duration + 1];
         var pending = new Dictionary<(int, int), Effect>();
         int cancellations = 0;
-        clean.Session.Confirmed += expected.Add;
+        clean.Session.Events<Effect>().Confirmed += expected.Add;
         clean.Session.Finalized += (frame, _) => hashes[frame.Tick] = StateHash.Match(frame);
-        delayed.Session.Emitted += e => pending.Add((e.Tick, e.Index), e.Value);
-        delayed.Session.Retracted += e => {
+        delayed.Session.Events<Effect>().Emitted += e => pending.Add((e.Tick, e.Index), e.Value);
+        delayed.Session.Events<Effect>().Retracted += e => {
             Require(pending.Remove((e.Tick, e.Index), out var old) && old == e.Value);
             cancellations++;
         };
-        delayed.Session.Confirmed += e => {
+        delayed.Session.Events<Effect>().Confirmed += e => {
             Require(pending.Remove((e.Tick, e.Index), out var old) && old == e.Value);
             actual.Add(e);
         };
@@ -53,7 +53,7 @@ internal static class Verification {
         var replay = new Playback<Controls>(stream, protocol);
         using var played = Battle.Start(rules);
         var events = new List<TickEvent<Effect>>();
-        played.Session.Confirmed += events.Add;
+        played.Session.Events<Effect>().Confirmed += events.Add;
         while (replay.Step(played.Session)) { }
         Require(events.SequenceEqual(expected) && played.Session.Verified.Tick == rules.Duration);
         ulong trace = 0;
@@ -69,7 +69,7 @@ internal static class Verification {
         var rules = Rules.Standard;
         using var game = Battle.Start(rules);
         int defeats = 0;
-        game.Session.Confirmed += notice => {
+        game.Session.Events<Effect>().Confirmed += notice => {
             if (notice.Value.Kind == EffectKind.Defeat) {
                 defeats++;
             }
@@ -82,7 +82,7 @@ internal static class Verification {
         Require(defeats == 1 && game.Verified.Integrity == 0 && game.Verified.FinishedAt < rules.Duration);
     }
 
-    private static void Drive(Session<Controls, Effect> session, int tick, int delay, int limit) {
+    private static void Drive(Session<Controls> session, int tick, int delay, int limit) {
         if (tick <= limit) {
             session.Submit(tick, 0, Controls.Companion(tick, Left));
         }

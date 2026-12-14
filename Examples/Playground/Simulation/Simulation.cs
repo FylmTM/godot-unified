@@ -1,28 +1,14 @@
 using System.Numerics;
 using Unified;
 using Unified.Net;
-using Tick = Unified.GameFrame<Playground.PlaygroundState, Playground.Shot, Playground.Hit>;
+using Tick = Unified.GameFrame<Playground.PlaygroundState, Playground.Shot>;
 
 namespace Playground;
 
 public enum Scene { Stack, Gates, Course }
 public enum Shape { Floor, Wall, Crate, Gate, Ball, Runner, Partner, Shuttle, Landing, Door, Finish }
-public readonly record struct Shot(bool Launch, int X = 0, int Z = 0) : IGameInput<Shot> {
-    public static int Size => 1;
-    public void Encode(Span<byte> destination) {
-        static int Axis(int value) => value switch { -1 => 2, 0 => 0, 1 => 1, _ => throw new InvalidDataException("Invalid axis.") };
-        destination[0] = (byte)((Launch ? 1 : 0) + 2 * Axis(X) + 6 * Axis(Z));
-    }
-
-    public static Shot Decode(ReadOnlySpan<byte> source) {
-        static int Axis(int value) => value == 2 ? -1 : value;
-        int value = source[0];
-        if (value >= 18) {
-            throw new InvalidDataException("Unknown playground controls.");
-        }
-        return new Shot((value & 1) != 0, Axis(value / 2 % 3), Axis(value / 6));
-    }
-}
+[GameInput]
+public readonly partial record struct Shot([OneShot] bool Launch, [InputRange(-1, 1)] sbyte X = 0, [InputRange(-1, 1)] sbyte Z = 0);
 public readonly record struct Hit(Entity Target);
 public record struct Piece(Shape Shape, bool SideWall = false, int LastHit = -Simulation.Hz) {
     public readonly Vector3 Size => Shape switch {
@@ -75,11 +61,11 @@ public static class Simulation {
         return new Protocol<Shot>(rules, Hz, players, StateHash.Match);
     }
 
-    public static Match<PlaygroundState, Shot, Hit> Create(Scene scene, int players = 1, StaticLevel? level = null) {
+    public static Match<PlaygroundState, Shot> Create(Scene scene, int players = 1, StaticLevel? level = null) {
         var launcher = level?.Marker("Launcher");
         var start = launcher?.Position ?? Start;
         var impulse = launcher?.Get<Vector3>("impulse") ?? LaunchImpulse;
-        return new Match<PlaygroundState, Shot, Hit>(
+        return new Match<PlaygroundState, Shot>(
             players,
             frame => Initialize(frame, scene, level, start),
             frame => {

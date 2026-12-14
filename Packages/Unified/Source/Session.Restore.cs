@@ -10,12 +10,12 @@ public readonly partial struct ReadOnlyFrame {
     internal IGameStorage? ImageStorage => Source.ImageStorage;
 }
 
-public sealed partial class Session<TInput, TEvent> {
+public sealed partial class Session<TInput> {
     internal ReadOnlySpan<TInput> LastInputs => At(_verified).Inputs;
     internal IGameStorage? ImageStorage => _live.ImageStorage;
     internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);
 
-    internal Session<TInput, TEvent> Replica() =>
+    internal Session<TInput> Replica() =>
         new((PlayerRef[])_initial.Clone(), !TracksMembers, _initialize, _update, PredictionWindow, _predict);
 
     internal void CopyCheckpoint(int tick, OwnedFrame destination) => At(tick).State.CopyTo(destination);
@@ -29,25 +29,29 @@ public sealed partial class Session<TInput, TEvent> {
         }
         for (int tick = _verified + 1; tick <= _live.Tick && _changes.Count != 0; tick++) {
             var events = At(tick).Events;
-            var previous = new SortedDictionary<int, TEvent>();
+            var previous = new SortedDictionary<int, (EventLog Source, int Index)>();
             for (int i = 0; i < events.Count; i++) {
-                previous.Add(i, events[i]);
+                previous.Add(i, (events, i));
             }
             for (int i = _changes.Count - 1; i >= 0; i--) {
-                var (retract, notice) = _changes[i];
-                if (notice.Tick != tick) {
+                var (retract, changed, index) = _changes[i];
+                if (changed != tick) {
                     continue;
                 }
                 if (retract) {
-                    previous[notice.Index] = notice.Value;
+                    previous[index] = (_changed, i);
                 } else {
-                    previous.Remove(notice.Index);
+                    previous.Remove(index);
                 }
             }
-            events.Clear();
-            events.AddRange(previous.Values);
+            var rebuilt = new EventLog();
+            foreach (var (source, index) in previous.Values) {
+                source.CopyTo(index, rebuilt);
+            }
+            At(tick).Events = rebuilt;
         }
         _changes.Clear();
+        _changed.Clear();
         _dirty = _verified + 1;
         _faulted = false;
         Run(false, validate);
@@ -67,10 +71,8 @@ public sealed partial class Session<TInput, TEvent> {
             _dirty = 0;
             for (int tick = _verified; tick < last;) {
                 var slot = At(++tick);
-                if (Retracted != null) {
-                    for (int i = 0; i < slot.Events.Count; i++) {
-                        Retracted(new TickEvent<TEvent>(tick, i, slot.Events[i]));
-                    }
+                for (int i = 0; i < slot.Events.Count; i++) {
+                    slot.Events.Dispatch(i, EventPhase.Retracted, tick, i, _listeners);
                 }
                 slot.Retire();
             }
@@ -89,7 +91,7 @@ public sealed partial class Session<TInput, TEvent> {
         inputs.CopyTo(At(tick).Inputs);
     }
 
-    internal void Restore(Session<TInput, TEvent> other, bool recoverMismatch = false) {
+    internal void Restore(Session<TInput> other, bool recoverMismatch = false) {
         if (recoverMismatch && _faulted && !_executing) {
             ObjectDisposedException.ThrowIf(_disposed, this);
         } else {
@@ -103,6 +105,7 @@ public sealed partial class Session<TInput, TEvent> {
             slot.Retire();
         }
         _changes.Clear();
+        _changed.Clear();
         _previous.Clear();
         _dirty = 0;
         _live.InvalidateBorrows();

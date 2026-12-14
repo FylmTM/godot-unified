@@ -119,9 +119,9 @@ internal static class SpatialChecks {
             world.Add(entity, new Terrain(points, [0, 1, 2]) { Position = new Vector3(x, 0, 0) });
         }
 
-        static Session<int, float> Start() {
+        static Session<int> Start() {
             Entity left = default;
-            return new Session<int, float>(
+            return new Session<int>(
                 1,
                 frame => {
                     var physics = frame.EnablePhysics(Vector3.Zero);
@@ -152,8 +152,8 @@ internal static class SpatialChecks {
         Check(StateHash.Match(clean.Verified) == StateHash.Match(late.Verified));
         var expected = new List<TickEvent<float>>();
         var actual = new List<TickEvent<float>>();
-        clean.Confirmed += expected.Add;
-        late.Confirmed += actual.Add;
+        clean.Events<float>().Confirmed += expected.Add;
+        late.Events<float>().Confirmed += actual.Add;
         for (int tick = 1; tick <= 3; tick++) {
             clean.Submit(tick, 0, tick == 1 ? -1 : 0);
             Check(clean.Advance() && late.Advance());

@@ -13,8 +13,8 @@ public partial class Main {
         int awarded = 0;
         var first = _game.Frames(0).Verified.PlayerAt(0);
         var second = _game.Frames(0).Verified.PlayerAt(1);
-        _game.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
-        _game.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
+        _game.Events<Pickup>().Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
+        _game.Events<Pickup>().Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
 
         // P2 stops just short of the shard. Prediction keeps moving and gives it to P2 on tick 42.
         for (int tick = 1; tick <= 50; tick++) {
@@ -48,7 +48,7 @@ public partial class Main {
     private void CheckFinish(int slot) {
         var owner = _game.Frames(0).Verified.PlayerAt(slot);
         int pickups = 0;
-        _game.Confirmed += notice => {
+        _game.Events<Pickup>().Confirmed += notice => {
             if (notice.Value.Winner != owner) {
                 throw new InvalidOperationException("The stationary runner won a shard.");
             }

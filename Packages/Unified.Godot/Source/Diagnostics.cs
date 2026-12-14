@@ -9,13 +9,12 @@ public static class Diagnostics {
     private const ulong RefreshMs = 125;
 
     /// <summary>Attach once per host after the parent enters the tree. F1 toggles the panel. Disposing the host removes it.</summary>
-    public static CanvasLayer AttachDiagnostics<TState, TInput, TEvent>(
-        this GameHost<TState, TInput, TEvent> game,
+    public static CanvasLayer AttachDiagnostics<TState, TInput>(
+        this GameHost<TState, TInput> game,
         Node parent,
         Func<TState, string> summary
     ) where TState : unmanaged
-        where TInput : unmanaged, IEquatable<TInput>
-        where TEvent : unmanaged, IEquatable<TEvent> {
+        where TInput : unmanaged, IEquatable<TInput> {
         ArgumentNullException.ThrowIfNull(summary);
         if (!parent.IsInsideTree()) {
             throw new InvalidOperationException("Attach diagnostics in _Ready or later.");
@@ -24,7 +23,7 @@ public static class Diagnostics {
         var tree = parent.GetTree();
         var layer = new CanvasLayer { Name = "Diagnostics", Layer = 100, Visible = false };
         var body = BuildPanel(layer);
-        var events = new Queue<(string Phase, TickEvent<TEvent> Notice)>(History);
+        var events = new Queue<EventNotice>(History);
         var lines = new StringBuilder();
         ulong nextRefresh = 0;
         parent.AddChild(layer);
@@ -49,9 +48,7 @@ public static class Diagnostics {
 
         void VisibilityChanged() {
             if (layer.Visible) {
-                game.Emitted += Emit;
-                game.Retracted += Retract;
-                game.Confirmed += Confirm;
+                game.Observed += Record;
                 tree.ProcessFrame += Refresh;
                 nextRefresh = 0;
                 Refresh();
@@ -60,15 +57,11 @@ public static class Diagnostics {
             }
         }
 
-        void Emit(TickEvent<TEvent> value) => Record("Emitted", value);
-        void Retract(TickEvent<TEvent> value) => Record("Retracted", value);
-        void Confirm(TickEvent<TEvent> value) => Record("Confirmed", value);
-
-        void Record(string phase, TickEvent<TEvent> value) {
+        void Record(EventNotice notice) {
             if (events.Count == History) {
                 events.Dequeue();
             }
-            events.Enqueue((phase, value));
+            events.Enqueue(notice);
         }
 
         void Refresh() {
@@ -95,17 +88,15 @@ public static class Diagnostics {
             lines.Append(SingleLine(summary(game.Predicted))).Append('\n');
             lines.Append('\n');
             lines.Append(events.Count == 0 ? "Waiting for events" : "Recent events");
-            foreach (var (phase, notice) in events) {
+            foreach (var notice in events) {
                 lines.Append('\n');
-                lines.Append($"{notice.Tick}.{notice.Index}   {phase}   {SingleLine(notice.Value.ToString())}");
+                lines.Append($"{notice.Tick}.{notice.Index}   {notice.Phase}   {SingleLine(notice.Value.ToString() ?? "")}");
             }
             body.Text = lines.ToString();
         }
 
         void Unsubscribe() {
-            game.Emitted -= Emit;
-            game.Retracted -= Retract;
-            game.Confirmed -= Confirm;
+            game.Observed -= Record;
             tree.ProcessFrame -= Refresh;
         }
 

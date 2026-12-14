@@ -80,7 +80,7 @@ internal static class ComponentChecks {
 
     private static void CorrectedInitialization() {
         // A late input restores saved health before the first healing tick.
-        static Session<int, int> Start() => new(
+        static Session<int> Start() => new(
             1,
             _ => { },
             frame => {
@@ -100,8 +100,8 @@ internal static class ComponentChecks {
         using var late = Start();
         var retracted = new List<int>();
         var confirmed = new List<int>();
-        late.Retracted += notice => retracted.Add(notice.Value);
-        late.Confirmed += notice => confirmed.Add(notice.Value);
+        late.Events<int>().Retracted += notice => retracted.Add(notice.Value);
+        late.Events<int>().Confirmed += notice => confirmed.Add(notice.Value);
 
         clean.Submit(1, 0, 7);
         Check(clean.Advance() && late.Advance());
@@ -116,7 +116,7 @@ internal static class ComponentChecks {
 
     private static void CorrectedReplacement() {
         // Each application replaces the previous poison, including a corrected prediction.
-        using var session = new Session<int, Poison>(
+        using var session = new Session<int>(
             1,
             frame => frame.Add<Score>(frame.Create()),
             frame => {
@@ -128,8 +128,8 @@ internal static class ComponentChecks {
         );
         var retracted = new List<Poison>();
         var confirmed = new List<Poison>();
-        session.Retracted += notice => retracted.Add(notice.Value);
-        session.Confirmed += notice => confirmed.Add(notice.Value);
+        session.Events<Poison>().Retracted += notice => retracted.Add(notice.Value);
+        session.Events<Poison>().Confirmed += notice => confirmed.Add(notice.Value);
 
         session.Submit(1, 0, 3);
         Check(session.Advance() && session.Advance());

@@ -4,9 +4,8 @@ namespace Unified;
 public delegate void VerifiedTick<TInput>(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) where TInput : unmanaged;
 
 /// <summary>The host supplies authoritative inputs and drives a fixed number of input slots.</summary>
-public sealed partial class Session<TInput, TEvent> : IDisposable
-    where TInput : unmanaged, IEquatable<TInput>
-    where TEvent : unmanaged, IEquatable<TEvent> {
+public sealed partial class Session<TInput> : IDisposable
+    where TInput : unmanaged, IEquatable<TInput> {
 
     private sealed class Checkpoint(PlayerRef[] roster, bool fixedPlayers) {
         internal readonly OwnedFrame State = new() { Roster = fixedPlayers ? roster : new PlayerRef[roster.Length] };
@@ -14,7 +13,7 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         internal readonly bool[] Received = new bool[roster.Length];
         // A late submission must not change a published frame until replay.
         internal readonly PlayerRef[]? Owners = fixedPlayers ? null : new PlayerRef[roster.Length];
-        internal List<TEvent> Events = [];
+        internal EventLog Events = new();
         internal int Known;
 
         internal void Retire() {
@@ -29,14 +28,17 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    private readonly Frame<TInput, TEvent> _live;
-    private readonly Action<Frame<TInput, TEvent>> _initialize;
+    private readonly Frame<TInput> _live;
+    private readonly Action<Frame<TInput>> _initialize;
     private readonly PlayerRef[] _initial;
-    private readonly Action<Frame<TInput, TEvent>> _update;
+    private readonly Action<Frame<TInput>> _update;
     private readonly Func<TInput, TInput>? _predict;
     private readonly Checkpoint[] _history;
-    private List<TEvent> _previous = [];
-    private readonly List<(bool Retract, TickEvent<TEvent> Notice)> _changes = [];
+    private EventLog _previous = new();
+    // Pending presentation changes. Values live in _changed, in the same order.
+    private readonly List<(bool Retract, int Tick, int Index)> _changes = [];
+    private readonly EventLog _changed = new();
+    private readonly EventListeners _listeners = new();
     private int _verified;
     private int _dirty;
     private bool _executing;
@@ -45,8 +47,8 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
 
     public Session(
         int playerCount,
-        Action<Frame<TInput, TEvent>> initialize,
-        Action<Frame<TInput, TEvent>> update,
+        Action<Frame<TInput>> initialize,
+        Action<Frame<TInput>> update,
         int predictionWindow = 8,
         Func<TInput, TInput>? predict = null
     ) : this(PlayerRef.FixedRoster(playerCount), true, initialize, update, predictionWindow, predict) { }
@@ -54,8 +56,8 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     /// <summary>Use host-assigned members for a changing roster. Each entry represents one input slot.</summary>
     public Session(
         ReadOnlySpan<PlayerRef> initialPlayers,
-        Action<Frame<TInput, TEvent>> initialize,
-        Action<Frame<TInput, TEvent>> update,
+        Action<Frame<TInput>> initialize,
+        Action<Frame<TInput>> update,
         int predictionWindow = 8,
         Func<TInput, TInput>? predict = null
     ) : this(PlayerRef.CopyRoster(initialPlayers), false, initialize, update, predictionWindow, predict) { }
@@ -63,8 +65,8 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     private Session(
         PlayerRef[] players,
         bool fixedPlayers,
-        Action<Frame<TInput, TEvent>> initialize,
-        Action<Frame<TInput, TEvent>> update,
+        Action<Frame<TInput>> initialize,
+        Action<Frame<TInput>> update,
         int predictionWindow,
         Func<TInput, TInput>? predict
     ) {
@@ -72,12 +74,11 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         ArgumentNullException.ThrowIfNull(initialize);
         ArgumentNullException.ThrowIfNull(update);
         ValidateEquality<TInput>();
-        ValidateEquality<TEvent>();
         _initial = fixedPlayers ? players : (PlayerRef[])players.Clone();
         _initialize = initialize;
-        _live = new Frame<TInput, TEvent>(players);
+        _live = new Frame<TInput>(players);
         _update = update;
-        _predict = predict;
+        _predict = predict ?? InputPrediction<TInput>.Default;
         // The last verified state must survive even when the prediction window is full.
         _history = new Checkpoint[checked(predictionWindow + 1)];
         for (int i = 0; i < _history.Length; i++) {
@@ -96,14 +97,14 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     public int SlotCount => _live.SlotCount;
     public int PredictionWindow => _history.Length - 1;
     public int ReplayedTicks { get; private set; }
-    private List<TEvent>? _verification;
+    private EventLog? _verification;
 
     /// <summary>Test mode. Restore and repeat every update, comparing stored state and events before publishing.</summary>
     public bool VerifyRollback {
         get => _verification != null;
         set {
             EnsureIdle();
-            _verification = value ? _verification ?? [] : null;
+            _verification = value ? _verification ?? new() : null;
         }
     }
     public ReadOnlyFrame Predicted => View(_live);
@@ -114,9 +115,15 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         return new ReadOnlyFrame(frame);
     }
 
-    public event Action<TickEvent<TEvent>>? Emitted;
-    public event Action<TickEvent<TEvent>>? Retracted;
-    public event Action<TickEvent<TEvent>>? Confirmed;
+    /// <summary>Subscribe presentation to one event type.</summary>
+    public EventChannel<T> Events<T>() where T : unmanaged, IEquatable<T> => _listeners.Channel<T>();
+
+    /// <summary>Every event of every type, boxed. Use for diagnostics, not gameplay presentation.</summary>
+    public event Action<EventNotice>? Observed {
+        add => _listeners.Observer += value;
+        remove => _listeners.Observer -= value;
+    }
+
     public event VerifiedTick<TInput>? Finalized;
 
     public bool TracksMembers => _history[0].Owners != null;
@@ -259,6 +266,8 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         }
     }
 
+    private ReadOnlySpan<PlayerRef> RosterAt(int tick) => tick == 0 ? [] : At(tick).State.Roster;
+
     private void Step() {
         var next = At(checked(_live.Tick + 1));
         next.State.InvalidateBorrows();
@@ -266,41 +275,54 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
 
         (_previous, next.Events) = (next.Events, _previous);
         next.Events.Clear();
-        _live.Step(_update, next.Inputs, next.Events);
+        _live.Step(_update, next.Inputs, next.Events, RosterAt(_live.Tick));
         _live.CopyTo(next.State);
         if (_verification != null) {
             VerifyStep(next, _verification);
         }
 
         // Confirmations read the checkpoint directly. Only speculative listeners need a diff.
-        if (Emitted == null && Retracted == null) {
+        if (!_listeners.Speculative) {
             return;
         }
 
         // A replay can change the payload at a given ordinal, remove an event or add a new one.
         for (int i = 0; i < _previous.Count; i++) {
-            if (i >= next.Events.Count || !_previous[i].Equals(next.Events[i])) {
-                _changes.Add((true, new TickEvent<TEvent>(_live.Tick, i, _previous[i])));
+            if (i >= next.Events.Count || !_previous.Same(i, next.Events, i)) {
+                _changes.Add((true, _live.Tick, i));
+                _previous.CopyTo(i, _changed);
             }
         }
         for (int i = 0; i < next.Events.Count; i++) {
-            if (i >= _previous.Count || !next.Events[i].Equals(_previous[i])) {
-                _changes.Add((false, new TickEvent<TEvent>(_live.Tick, i, next.Events[i])));
+            if (i >= _previous.Count || !next.Events.Same(i, _previous, i)) {
+                _changes.Add((false, _live.Tick, i));
+                next.Events.CopyTo(i, _changed);
             }
         }
     }
 
-    private void VerifyStep(Checkpoint next, List<TEvent> events) {
+    private void VerifyStep(Checkpoint next, EventLog events) {
         At(_live.Tick - 1).State.CopyTo(_live);
         next.State.Roster.AsSpan().CopyTo(_live.Roster);
         events.Clear();
-        _live.Step(_update, next.Inputs, events);
+        _live.Step(_update, next.Inputs, events, RosterAt(_live.Tick));
         if (next.State.Compare(_live) is { } difference) {
             throw new InvalidDataException($"Rollback changed tick {_live.Tick}. {difference}");
         }
         if (!events.SequenceEqual(next.Events)) {
-            throw new InvalidDataException($"Rollback changed events on tick {_live.Tick}.");
+            throw new InvalidDataException($"Rollback changed events on tick {_live.Tick}. {DescribeEvents(next.Events, events)}");
         }
+    }
+
+    private static string DescribeEvents(EventLog first, EventLog second) {
+        for (int i = 0; i < Math.Max(first.Count, second.Count); i++) {
+            if (i >= first.Count || i >= second.Count || !first.Same(i, second, i)) {
+                string a = i < first.Count ? first.Describe(i) : "nothing";
+                string b = i < second.Count ? second.Describe(i) : "nothing";
+                return $"Event {i}: {a} vs {b}.";
+            }
+        }
+        return "";
     }
 
     private void Publish(VerifiedTick<TInput>? validate) {
@@ -314,25 +336,20 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
                 validate(new ReadOnlyFrame(next.State), next.Inputs);
             }
         }
-        foreach (var (retract, notice) in _changes) {
-            if (retract) {
-                Retracted?.Invoke(notice);
-            } else {
-                Emitted?.Invoke(notice);
-            }
+        for (int i = 0; i < _changes.Count; i++) {
+            var (retract, tick, index) = _changes[i];
+            _changed.Dispatch(i, retract ? EventPhase.Retracted : EventPhase.Emitted, tick, index, _listeners);
         }
         _changes.Clear();
+        _changed.Clear();
 
         while (_verified < _live.Tick && At(_verified + 1).Known == SlotCount) {
             var slot = At(_verified + 1);
             At(_verified).Retire();
             _verified++;
             Finalized?.Invoke(new ReadOnlyFrame(slot.State), slot.Inputs);
-            if (Confirmed == null) {
-                continue;
-            }
             for (int i = 0; i < slot.Events.Count; i++) {
-                Confirmed?.Invoke(new TickEvent<TEvent>(_verified, i, slot.Events[i]));
+                slot.Events.Dispatch(i, EventPhase.Confirmed, _verified, i, _listeners);
             }
         }
     }

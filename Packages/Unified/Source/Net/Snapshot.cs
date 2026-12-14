@@ -7,11 +7,11 @@ namespace Unified.Net;
 public static class Snapshot {
     private const uint Magic = 0x32534E55; // UNS2
 
-    public static void Save<TInput, TEvent>(
+    public static void Save<TInput>(
         Stream stream,
-        Session<TInput, TEvent> session,
+        Session<TInput> session,
         Protocol<TInput> protocol
-    ) where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> where TEvent : unmanaged, IEquatable<TEvent> {
+    ) where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
         var frame = session.Verified;
         var storage = frame.ImageStorage ?? throw new InvalidOperationException("Use an input recording for a world with objects or physics.");
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
@@ -28,11 +28,11 @@ public static class Snapshot {
     }
 
     /// <summary>Validate in isolation, then install into a fresh matching game. Loading does not publish past effects.</summary>
-    public static void Load<TInput, TEvent>(
+    public static void Load<TInput>(
         Stream stream,
-        Session<TInput, TEvent> session,
+        Session<TInput> session,
         Protocol<TInput> protocol
-    ) where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> where TEvent : unmanaged, IEquatable<TEvent> {
+    ) where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
         if (!session.IsFresh) {
             throw new InvalidOperationException("Load a snapshot into a fresh session.");
         }

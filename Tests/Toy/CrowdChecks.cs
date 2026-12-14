@@ -74,7 +74,7 @@ internal static class CrowdChecks {
         const int count = 3;
         Fix reach = 1;
         Fix push = Fix.FromRatio(1, 4);
-        Match<Table<MeshLocation>, bool, MeshLocation> Start() {
+        Match<Table<MeshLocation>, bool> Start() {
             var grid = new SpatialGrid<Handle<MeshLocation>>(default, reach, 6, 6, count);
             return new(1, frame => {
                 frame.State = frame.CreateTable<MeshLocation>(count);
@@ -113,8 +113,8 @@ internal static class CrowdChecks {
         using var delayed = Start();
         var expected = new List<TickEvent<MeshLocation>>();
         var actual = new List<TickEvent<MeshLocation>>();
-        clean.Session.Confirmed += expected.Add;
-        delayed.Session.Confirmed += actual.Add;
+        clean.Session.Events<MeshLocation>().Confirmed += expected.Add;
+        delayed.Session.Events<MeshLocation>().Confirmed += actual.Add;
         for (int tick = 1; tick <= 4; tick++) {
             clean.Session.Submit(tick, 0, tick == 1);
             Check(clean.Session.Advance() && delayed.Session.Advance());

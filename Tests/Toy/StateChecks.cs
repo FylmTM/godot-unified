@@ -59,7 +59,7 @@ internal static class StateChecks {
         Check(Hash(hand) == expected.Value);
 
         static ulong Initial(int owner, int health, int score) {
-            using var match = new Match<int, int, int>(
+            using var match = new Match<int, int>(
                 [new PlayerRef(owner)],
                 frame => {
                     frame.State = score;
@@ -78,12 +78,12 @@ internal static class StateChecks {
         Check(original != Initial(7, 10, 1));
         Check(EcsDigest(2, false) == EcsDigest(2, true));
         Check(EcsDigest(2, false) != EcsDigest(3, false));
-        using var unsupported = new Session<int, int>(1, frame => frame.Add<float>(frame.Create()), _ => { });
+        using var unsupported = new Session<int>(1, frame => frame.Add<float>(frame.Create()), _ => { });
         Throws<InvalidOperationException>(() => StateHash.Match(unsupported.Verified));
     }
 
     private static ulong EcsDigest(int health, bool corrected) {
-        using var match = new Match<int, int, int>(1, _ => { }, frame => {
+        using var match = new Match<int, int>(1, _ => { }, frame => {
             var entity = frame.Frame.Create();
             if (frame.Input(frame.PlayerAt(0)) == 0) {
                 frame.Frame.Add(entity, new Hand());
@@ -107,7 +107,7 @@ internal static class StateChecks {
 
     private static void AllocationOrder() {
         static ulong EmptyLayout(bool reverse, bool extraSpawn) {
-            using var match = new Match<Table<Unit>, int, int>(
+            using var match = new Match<Table<Unit>, int>(
                 1,
                 frame => {
                     frame.State = frame.CreateTable<Unit>(2);
@@ -134,7 +134,7 @@ internal static class StateChecks {
     }
 
     private static void MutationDuringIteration() {
-        using var match = new Match<Arena, int, int>(
+        using var match = new Match<Arena, int>(
             1,
             frame => {
                 ref var state = ref frame.State;
@@ -186,7 +186,7 @@ internal static class StateChecks {
     private static void CorrectionAndReuse() {
         var first = new PlayerRef(101);
         var replacement = new PlayerRef(202);
-        Match<Arena, int, Spawned> Start() => new(
+        Match<Arena, int> Start() => new(
             [first],
             frame => {
                 ref var state = ref frame.State;
@@ -223,9 +223,9 @@ internal static class StateChecks {
         var expected = new List<TickEvent<Spawned>>();
         var confirmed = new List<TickEvent<Spawned>>();
         var retracted = new List<TickEvent<Spawned>>();
-        clean.Session.Confirmed += expected.Add;
-        delayed.Session.Confirmed += confirmed.Add;
-        delayed.Session.Retracted += retracted.Add;
+        clean.Session.Events<Spawned>().Confirmed += expected.Add;
+        delayed.Session.Events<Spawned>().Confirmed += confirmed.Add;
+        delayed.Session.Events<Spawned>().Retracted += retracted.Add;
         for (int tick = 1; tick <= 15; tick++) {
             var owner = tick % 2 == 1 ? replacement : first;
             clean.Session.Submit(tick, 0, owner, tick);
@@ -246,7 +246,7 @@ internal static class StateChecks {
     }
 
     private static void WrongTimelineTail() {
-        using var match = new Match<Arena, int, int>(
+        using var match = new Match<Arena, int>(
             1,
             frame => frame.State.Units = frame.CreateTable<Unit>(64),
             frame => {
@@ -284,7 +284,7 @@ internal static class StateChecks {
     }
 
     private static void Lifetime() {
-        var match = new Match<Arena, int, int>(1, frame => frame.State.Units = frame.CreateTable<Unit>(1), _ => { });
+        var match = new Match<Arena, int>(1, frame => frame.State.Units = frame.CreateTable<Unit>(1), _ => { });
         var frame = match.Session.Predicted;
         var rows = frame.Read(match.Predicted.Units);
         var iterator = rows.GetEnumerator();
@@ -304,21 +304,20 @@ internal static class StateChecks {
     private readonly record struct UnsafeData(float Duration);
 
     private static void InvalidData() {
-        Throws<InvalidOperationException>(() => new Match<UnsafeData, int, int>(1, _ => { }, _ => { }));
-        Throws<InvalidOperationException>(() => new Match<int, int, int>(1, frame => {
+        Throws<InvalidOperationException>(() => new Match<UnsafeData, int>(1, _ => { }, _ => { }));
+        Throws<InvalidOperationException>(() => new Match<int, int>(1, frame => {
             var entity = frame.Frame.Create();
             frame.Frame.Add(entity, new UnsafeData());
         }, _ => { }));
-        Throws<InvalidOperationException>(() => new Match<int, double, int>(1, _ => { }, _ => { }));
-        Throws<InvalidOperationException>(() => new Match<int, int, nint>(1, _ => { }, _ => { }));
-        Throws<InvalidOperationException>(() => new Match<int, int, int>(1, frame => frame.CreateTable<UnsafeData>(1), _ => { }));
-        Throws<ArgumentOutOfRangeException>(() => new Match<int, int, int>(1, frame => frame.CreateTable<Unit>(0), _ => { }));
-        Throws<InvalidOperationException>(() => new Match<int, int, int>(1, frame => {
+        Throws<InvalidOperationException>(() => new Match<int, double>(1, _ => { }, _ => { }));
+        Throws<InvalidOperationException>(() => new Match<int, int>(1, frame => frame.CreateTable<UnsafeData>(1), _ => { }));
+        Throws<ArgumentOutOfRangeException>(() => new Match<int, int>(1, frame => frame.CreateTable<Unit>(0), _ => { }));
+        Throws<InvalidOperationException>(() => new Match<int, int>(1, frame => {
             var units = frame.Edit(frame.CreateTable<Unit>(1));
             units.Add(default);
             units.Add(default);
         }, _ => { }));
-        using var match = new Match<int, int, int>(1, _ => { }, frame => frame.CreateTable<Unit>(1));
+        using var match = new Match<int, int>(1, _ => { }, frame => frame.CreateTable<Unit>(1));
         Throws<InvalidOperationException>(() => match.Session.Advance());
     }
 }

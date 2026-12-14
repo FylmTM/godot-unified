@@ -31,6 +31,7 @@ Push-Location "$PSScriptRoot/.."
 try {
     Invoke-UnifiedDotnet build -c Release -warnaserror --verbosity quiet
     Invoke-UnifiedDotnet build Examples/Beacon/Server -c Release -warnaserror --verbosity quiet
+    Invoke-UnifiedDotnet run --project Tests/Analyzers -c Release --no-build
     Test-UnifiedTrace Tests/Toy
     Test-UnifiedTrace Examples/Beacon/Server
     $games = [ordered]@{

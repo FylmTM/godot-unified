@@ -9,7 +9,7 @@ namespace Playground;
 public partial class Main {
     private bool _bot;
 
-    private GameHost<PlaygroundState, Shot, Hit> Open(Scene scene) {
+    private GameHost<PlaygroundState, Shot> Open(Scene scene) {
         var args = OS.GetCmdlineUserArgs();
         _bot = args.Contains("--bot");
         var protocol = Simulation.Protocol(scene, level: _level);
@@ -39,7 +39,7 @@ public partial class Main {
             static int Held(Key physical, Key arrow) => Input.IsPhysicalKeyPressed(physical) || Input.IsKeyPressed(arrow) ? 1 : 0;
             int x = Held(Key.D, Key.Right) - Held(Key.A, Key.Left);
             int z = Held(Key.S, Key.Down) - Held(Key.W, Key.Up);
-            return new Shot(_launch, x, z);
+            return new Shot(_launch, (sbyte)x, (sbyte)z);
         }
         const int interval = 2 * Simulation.Hz;
         const int stagger = Simulation.Hz / 2;

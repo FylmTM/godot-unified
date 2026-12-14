@@ -5,9 +5,8 @@ using System.Net.Sockets;
 namespace Unified.Net;
 
 /// <summary>A referee for a trusted group. The caller owns the session and tick clock.</summary>
-public sealed class LocalServer<TInput, TEvent> : IDisposable
-    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput>
-    where TEvent : unmanaged, IEquatable<TEvent> {
+public sealed class LocalServer<TInput> : IDisposable
+    where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     private sealed class Peer(Channel channel, int sent) : IDisposable {
         internal readonly Channel Link = channel;
         internal int Sent = sent;
@@ -38,7 +37,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     private readonly TcpListener? _listener;
     private readonly DatagramSocket? _datagrams;
     private readonly Seat[] _seats;
-    private readonly Session<TInput, TEvent> _session;
+    private readonly Session<TInput> _session;
     private readonly Protocol<TInput> _protocol;
     private readonly RoomOptions _options;
     private readonly byte[][] _rows;
@@ -68,10 +67,10 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
     }
     private bool CanRecover => _session.Verified.ImageStorage != null || _journal.Count == Tick;
 
-    public LocalServer(Session<TInput, TEvent> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
+    public LocalServer(Session<TInput> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
         : this(session, protocol, new IPEndPoint(IPAddress.Loopback, port), options) { }
 
-    public LocalServer(Session<TInput, TEvent> session, Protocol<TInput> protocol, IPEndPoint endpoint, RoomOptions? options = null) {
+    public LocalServer(Session<TInput> session, Protocol<TInput> protocol, IPEndPoint endpoint, RoomOptions? options = null) {
         protocol.ValidateRoom(session);
         _options = options ?? new RoomOptions();
         _options.Validate(protocol.Slots);
@@ -82,7 +81,7 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         _seats = new Seat[protocol.Slots];
         for (int i = 0; i < _seats.Length; i++) {
             var member = session.Verified.PlayerAt(i);
-            _seats[i] = new Seat(session.PredictionWindow + LocalClient<TInput, TEvent>.BufferLimit, member);
+            _seats[i] = new Seat(session.PredictionWindow + LocalClient<TInput>.BufferLimit, member);
             _nextPlayer = Math.Max(member.Id, _nextPlayer);
         }
         _rows = new byte[Math.Max(_seats[0].Inputs.Length + 1, protocol.TickRate + 1)][];

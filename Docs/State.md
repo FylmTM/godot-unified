@@ -21,8 +21,8 @@ public struct BattleState {
 public record struct Wisp(int Health, int Burning);
 ```
 
-`Match<BattleState, Controls, Effect>` takes an initializer and an update
-callback. Both receive a `GameFrame<BattleState, Controls, Effect>`. Reserve
+`Match<BattleState, Controls>` takes an initializer and an update
+callback. Both receive a `GameFrame<BattleState, Controls>`. Reserve
 tables once in the initializer, in the same order with the same capacities
 on all peers.
 
