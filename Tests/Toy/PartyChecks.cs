@@ -5,6 +5,50 @@ using static Unified.Tests.Assertions;
 namespace Toy;
 
 internal static partial class NetworkChecks {
+    // The highest slot sets bit 31 and one combined row spans several datagrams.
+    private readonly record struct Wide(byte Value) : IGameInput<Wide> {
+        public static int Size => 256;
+        public void Encode(Span<byte> destination) => destination.Fill(Value);
+        public static Wide Decode(ReadOnlySpan<byte> source) {
+            if (source.ContainsAnyExcept(source[0])) {
+                throw new InvalidDataException("Partial controller input.");
+            }
+            return new(source[0]);
+        }
+    }
+
+    private static void MaximumParty() {
+        const int seats = 32;
+        var rules = new Protocol<Wide>(42, 64, seats, Digest);
+        static Session<Wide, int> StartGame() => new(seats, frame => frame.Add<Counter>(frame.Create()), frame => {
+            ref var counter = ref frame.Singleton<Counter>();
+            for (int slot = 0; slot < seats; slot++) {
+                counter.Points += frame.Input(slot).Value * (slot + 1);
+            }
+        });
+        using var referee = StartGame();
+        using var couch = StartGame();
+        using var server = new LocalServer<Wide, int>(referee, rules, options: new() { Transport = RoomTransport.Datagram });
+        using var client = new LocalClient<Wide, int>(couch, rules, transport: RoomTransport.Datagram, localPlayers: seats);
+        client.Connect(server.Port);
+        void Pump() {
+            server.Pump();
+            server.Step();
+            client.Pump();
+        }
+        Until(() => client.Connected, Pump);
+        Check(client.LocalPlayers.Length == seats);
+        var samples = new Wide[seats];
+        int expected = 0;
+        for (int i = 0; i < seats; i++) {
+            samples[i] = new Wide((byte)i);
+            expected += i * (i + 1);
+        }
+        Check(client.AdvanceParty(samples));
+        Until(() => couch.Verified.Tick == 1, Pump);
+        Check(couch.Verified.Singleton<Counter>().Points == expected && Digest(couch.Verified) == Digest(referee.Verified));
+    }
+
     private static void SharedRoom(RoomTransport transport) {
         using var referee = Start();
         using var couch = Start();

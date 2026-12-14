@@ -44,6 +44,7 @@ internal static partial class NetworkChecks {
         ImpairedRoom();
         Party(RoomTransport.Tcp);
         Party(RoomTransport.Datagram);
+        MaximumParty();
     }
 
     private static void RecordAndVerify() {
