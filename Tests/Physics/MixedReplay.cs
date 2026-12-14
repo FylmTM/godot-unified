@@ -15,10 +15,20 @@ internal static class MixedReplay {
         using var clean = new Session<int, ulong>(2, f => Initialize(f, 1), Update);
         using var late = new Session<int, ulong>(2, f => Initialize(f, 4), Update);
         var expected = new ulong[ticks + 1];
+        var matches = new ulong[ticks + 1];
+        clean.Finalized += (frame, _) => matches[frame.Tick] = StateHash.Match(frame);
         var inputs = new int[ticks + 1];
         clean.Confirmed += notice => expected[notice.Tick] = notice.Value;
         int verified = 0;
         var trace = new Digest();
+        StateHash solverTrace = default;
+        late.Finalized += (frame, _) => {
+            ulong actual = StateHash.Match(frame);
+            if (actual != matches[frame.Tick]) {
+                throw new InvalidOperationException($"Solver diverged on tick {frame.Tick} after correction.");
+            }
+            solverTrace.Add(actual);
+        };
         late.Confirmed += notice => {
             Check(notice.Tick == ++verified && notice.Index == 0);
             if (notice.Value != expected[notice.Tick]) {
@@ -46,7 +56,8 @@ internal static class MixedReplay {
             }
         }
         Check(verified == ticks && late.ReplayedTicks > ticks);
-        Console.WriteLine($"Mixed physics replay passed. {verified} ticks, {late.ReplayedTicks} replayed, digest {trace.Hash:x16}.");
+        Console.WriteLine($"Mixed physics replay passed. {verified} ticks, {late.ReplayedTicks} replayed, " +
+            $"events {trace.Hash:x16}, match {solverTrace.Value:x16}.");
     }
 
     private static Vector3 Position(int i) => new(i % 8 - 3.5f, 0.45f + i % 2, i / 8 - 1.5f);
@@ -63,7 +74,7 @@ internal static class MixedReplay {
         var world = frame.EnablePhysics(new Vector3(0, -10, 0), workers);
         world.Add(frame.Create(), Body.Box(new Vector3(0, -0.5f, 0), new Vector3(16, 0.5f, 16), Motion.Static));
         world.Add(frame.Create(), Body.Box(Vector3.UnitY, new Vector3(2, 1, 2), Motion.Static) with { IsSensor = true });
-        frame.Add<WeldJoint>(frame.Create());
+        frame.Add<Joint>(frame.Create());
         for (int i = 0; i < Count; i++) {
             Spawn(frame, i);
         }
@@ -79,7 +90,7 @@ internal static class MixedReplay {
         }
         var target = pieces[slot];
         var other = pieces[(slot + 1 + input % (Count - 1)) % Count];
-        ref var grip = ref frame.Singleton<WeldJoint>();
+        ref var grip = ref frame.Singleton<Joint>();
         switch (input % 6) {
             case 0:
                 frame.Destroy(target);

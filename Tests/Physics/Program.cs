@@ -7,9 +7,13 @@ internal static class Program {
     private static int Main(string[] args) => RunChecks(() => {
         SessionCorrection();
         BodyChecks.Run();
+        LevelChecks.Run();
+        CharacterChecks.Run();
         SpatialChecks.Run();
         JointChecks.Run();
+        ConstraintChecks.Run();
         MixedReplay.Run();
+        NetworkReplay.Run();
         bool benchmark = args.Contains("--bench");
         StackReplay.Run(benchmark);
         StackReplay.Workers(benchmark);

@@ -39,9 +39,11 @@ internal static class StackReplay {
 
         saved.CopyTo(live);
         Check(prediction.Events.IsEmpty);
+        Check(saved.MatchDigest() == live.MatchDigest());
         for (int tick = 0; tick < Ticks; tick++) {
             Advance(clean, bodies[0], tick);
             Advance(live, bodies[0], tick);
+            Check(clean.MatchDigest() == live.MatchDigest());
             Check(world.Events.SequenceEqual(prediction.Events));
             foreach (var e in bodies) {
                 Check(world.Read(e) == prediction.Read(e));

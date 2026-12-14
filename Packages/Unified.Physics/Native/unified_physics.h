@@ -52,6 +52,7 @@ UP_API up_world* up_create(up_vec3 gravity, int worker_count);
 UP_API void up_destroy(up_world* world);
 UP_API uint64_t up_add(up_world* world, const up_body_def* def);
 // Static solid terrain. Vertices and counterclockwise triangle indices are copied on creation.
+UP_API uint64_t up_add_hull(up_world* world, const up_body_def* def, const up_vec3* vertices, int vertex_count);
 UP_API uint64_t up_add_mesh(up_world* world, const up_body_def* def, const up_vec3* vertices, int vertex_count,
                             const int32_t* indices, int index_count);
 UP_API int up_remove(up_world* world, uint64_t body);
@@ -60,23 +61,40 @@ UP_API int up_pose(up_world* world, uint64_t body, up_vec3 position, up_quat rot
 UP_API int up_velocity(up_world* world, uint64_t body, up_vec3 linear, up_vec3 angular);
 UP_API int up_enabled(up_world* world, uint64_t body, int enabled);
 UP_API int up_awake(up_world* world, uint64_t body, int awake);
+UP_API int up_filter(up_world* world, uint64_t body, uint64_t category, uint64_t mask);
+UP_API int up_gravity_scale(up_world* world, uint64_t body, float scale);
+UP_API int up_mass(up_world* world, uint64_t body, float* mass);
+// 0 local to world, 1 world to local, 2 velocity at world point.
+UP_API int up_point(up_world* world, uint64_t body, up_vec3 point, int operation, up_vec3* result);
 UP_API int up_force(up_world* world, uint64_t body, up_vec3 force, int impulse);
-// Preserve the current relative pose. Destroying either body releases the weld.
-UP_API uint64_t up_weld(up_world* world, uint64_t body_a, uint64_t body_b);
+UP_API int up_force_at(up_world* world, uint64_t body, up_vec3 force, up_vec3 point, int impulse);
+typedef struct {
+    int32_t kind, limited;
+    up_vec3 pivot, axis; // distance joints use the two world anchors here
+    float lower, upper, length, swing, hertz, damping;
+} up_joint_def;
+UP_API uint64_t up_joint(up_world* world, uint64_t body_a, uint64_t body_b, const up_joint_def* def);
 UP_API int up_valid_joint(up_world* world, uint64_t joint, uint64_t body_a, uint64_t body_b);
+UP_API int up_joint_load(up_world* world, uint64_t joint, float* force, float* torque);
+UP_API int up_drive(up_world* world, uint64_t joint, float speed, float maximum);
+UP_API int up_travel(up_world* world, uint64_t joint, float* value);
 UP_API int up_release(up_world* world, uint64_t joint);
 UP_API int up_step(up_world* world, float dt, int substeps);
 // Output is borrowed until step, restore or destruction. Order by phase, sensor, A, B.
 // Two sensors can each observe the other. Exits refer to the original owners.
 UP_API int up_events(up_world* world, const up_event** events);
 // Casts ignore initial overlaps. Equal positive fractions favor the smaller entity ID.
-UP_API int up_ray(up_world* world, up_vec3 origin, up_vec3 translation, uint64_t mask, int sensors, up_hit* hit);
-UP_API int up_sphere_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, uint64_t mask, int sensors, up_hit* hit);
+typedef struct {
+    uint64_t mask, category, ignore;
+    int32_t sensors;
+} up_query_filter;
+UP_API int up_cast(up_world* world, up_vec3 origin, up_vec3 translation, float radius, up_query_filter options, up_hit* hit);
 // Return total matching count. Insufficient capacity leaves output untouched.
-UP_API int up_overlap(up_world* world, up_vec3 center, float radius, uint64_t mask, int sensors, uint64_t* entities, int capacity);
+UP_API int up_overlap(up_world* world, up_vec3 center, float radius, up_query_filter options, uint64_t* entities, int capacity);
 // Caller-owned, reusable snapshots. Restored handles resolve in the destination world.
 UP_API up_snapshot* up_snapshot_create(void);
 UP_API void up_snapshot_destroy(up_snapshot* snapshot);
 UP_API int up_snapshot_copy(const up_snapshot* src, up_snapshot* dst);
 UP_API int up_save(up_world* world, up_snapshot* snapshot);
 UP_API int up_restore(up_world* world, const up_snapshot* snapshot);
+UP_API uint64_t up_digest(up_world* world);

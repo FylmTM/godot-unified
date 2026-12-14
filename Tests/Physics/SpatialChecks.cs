@@ -10,6 +10,22 @@ internal static class SpatialChecks {
         CrowdedOverlap();
         TerrainLifetime();
         CorrectedTerrain();
+        DistinctGeometry();
+    }
+
+    private static void DistinctGeometry() {
+        static ulong Tile(int[] triangles) {
+            using var frame = new OwnedFrame();
+            var world = frame.EnablePhysics(Vector3.Zero);
+            ReadOnlySpan<Vector3> corners = [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, -1), new(1, 0, 1)];
+            world.Add(frame.Create(), new Terrain(corners, triangles));
+            return frame.MatchDigest();
+        }
+
+        // The same square split along opposite diagonals. Bounds, pose, material and area agree.
+        ulong first = Tile([0, 1, 2, 2, 1, 3]);
+        Check(first == Tile([0, 1, 2, 2, 1, 3]));
+        Check(first != Tile([0, 1, 3, 0, 3, 2]));
     }
 
     private static void SpatialQueries() {
@@ -133,6 +149,7 @@ internal static class SpatialChecks {
 
         using var clean = Start();
         using var late = Start();
+        Check(StateHash.Match(clean.Verified) == StateHash.Match(late.Verified));
         var expected = new List<TickEvent<float>>();
         var actual = new List<TickEvent<float>>();
         clean.Confirmed += expected.Add;
@@ -148,6 +165,7 @@ internal static class SpatialChecks {
         late.Submit(3, 0, 0);
         late.Reconcile();
         Check(late.ReplayedTicks == 5 && actual.Count == 9 && actual.SequenceEqual(expected));
+        Check(StateHash.Match(clean.Verified) == StateHash.Match(late.Verified));
         float[] heights = [-1, 1, 2];
         foreach (var hit in actual) {
             Check(MathF.Abs(hit.Value - heights[hit.Index]) < 0.001f);

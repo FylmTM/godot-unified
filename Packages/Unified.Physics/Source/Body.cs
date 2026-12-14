@@ -16,7 +16,9 @@ public enum MotionLocks {
     LinearZ = 4,
     AngularX = 8,
     AngularY = 16,
-    AngularZ = 32
+    AngularZ = 32,
+    PlaneXZ = LinearY | AngularX | AngularZ,
+    PlaneXY = LinearZ | AngularX | AngularY
 }
 
 public readonly record struct Body {
@@ -61,8 +63,11 @@ public readonly record struct Body {
         new(ShapeType.Capsule, position, new Vector3(radius, segmentHalfLength, 0), motion);
 }
 
-/// <summary>Static triangles with counterclockwise front faces. The world copies the geometry when added.</summary>
+/// <summary>Static triangles with counterclockwise front faces, or a solid convex hull. The world copies the geometry.</summary>
 public readonly ref struct Terrain(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices) {
+    /// <summary>A solid hull of 4 to 44 points. Coplanar or degenerate input fails at Add.</summary>
+    public static Terrain Convex(ReadOnlySpan<Vector3> points) => new(points, []) { IsConvex = true };
+    public bool IsConvex { get; private init; }
     public ReadOnlySpan<Vector3> Vertices { get; } = vertices;
     public ReadOnlySpan<int> Indices { get; } = indices;
     public Vector3 Position { get; init; }
@@ -74,6 +79,7 @@ public readonly ref struct Terrain(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<
     public ulong Mask { get; init; } = ulong.MaxValue;
 }
 
+[SolverData]
 public readonly record struct BodyState(
     Vector3 Position,
     Quaternion Rotation,
@@ -94,13 +100,16 @@ public readonly record struct PhysicsEvent(Entity A, Entity B, bool IsSensor, Co
 
 public readonly record struct RayHit(Entity Entity, Vector3 Point, Vector3 Normal, float Fraction);
 
+public readonly record struct JointLimits(float Lower, float Upper);
+public readonly record struct JointSpring(float Hertz, float DampingRatio = 1);
+
 /// <summary>Store the joint in a component. Removing either body invalidates the joint.</summary>
-public readonly record struct WeldJoint {
+public readonly record struct Joint {
     public Entity A { get; }
     public Entity B { get; }
     internal ulong Id { get; }
 
-    internal WeldJoint(Entity a, Entity b, ulong id) {
+    internal Joint(Entity a, Entity b, ulong id) {
         A = a;
         B = b;
         Id = id;

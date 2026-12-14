@@ -20,26 +20,27 @@ FetchContent_Declare(box3d
 )
 FetchContent_MakeAvailable(box3d)
 
-# An offline build may pass -DFETCHCONTENT_SOURCE_DIR_BOX3D=/path/to/a/checkout.
-# Verify the actual input files, allowing Git's line ending conversion.
-if(FETCHCONTENT_SOURCE_DIR_BOX3D)
-    file(GLOB_RECURSE inputs RELATIVE "${box3d_SOURCE_DIR}"
-        "${box3d_SOURCE_DIR}/src/*" "${box3d_SOURCE_DIR}/include/*" "${box3d_SOURCE_DIR}/LICENSE")
-    set(manifest "")
-    foreach(path IN LISTS inputs)
-        file(READ "${box3d_SOURCE_DIR}/${path}" content)
-        string(SHA256 digest "${content}")
-        string(APPEND manifest "${path} ${digest}\n")
-    endforeach()
-    string(SHA256 tree "${manifest}")
-    if(NOT tree STREQUAL "76461a40cd2950b2816f6867b6373f6ed944b5a57e714d1906c1b5e6cae25b46")
-        message(FATAL_ERROR "Expected Box3D ${revision}. Local source fingerprint was ${tree}")
-    endif()
+# Check the actual inputs, including a reused download or an offline checkout.
+# file(READ) normalizes Git's line endings.
+file(GLOB_RECURSE inputs RELATIVE "${box3d_SOURCE_DIR}" CONFIGURE_DEPENDS
+    "${box3d_SOURCE_DIR}/src/*" "${box3d_SOURCE_DIR}/include/*" "${box3d_SOURCE_DIR}/LICENSE")
+set(manifest "")
+foreach(path IN LISTS inputs)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${box3d_SOURCE_DIR}/${path}")
+    file(READ "${box3d_SOURCE_DIR}/${path}" content)
+    string(SHA256 digest "${content}")
+    string(APPEND manifest "${path} ${digest}\n")
+endforeach()
+string(SHA256 tree "${manifest}")
+if(NOT tree STREQUAL "76461a40cd2950b2816f6867b6373f6ed944b5a57e714d1906c1b5e6cae25b46")
+    message(FATAL_ERROR "Expected Box3D ${revision}. Local source fingerprint was ${tree}")
 endif()
 
 # Only the pinned C17 solver. The upstream project also configures a C++ toolchain.
 file(GLOB solver "${box3d_SOURCE_DIR}/src/*.c")
-add_library(unified_physics SHARED unified_physics.c terrain.c ${solver})
+add_library(unified_physics SHARED unified_physics.c terrain.c digest.c ${solver})
+string(SUBSTRING "${tree}" 0 16 tag)
+set_source_files_properties(digest.c PROPERTIES COMPILE_DEFINITIONS "UP_SOLVER_TAG=0x${tag}ULL")
 target_include_directories(unified_physics PRIVATE "${box3d_SOURCE_DIR}/include" "${box3d_SOURCE_DIR}/src")
 target_link_libraries(unified_physics PRIVATE Threads::Threads)
 if(UNIX AND NOT APPLE)

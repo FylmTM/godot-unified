@@ -7,7 +7,9 @@ namespace PhysicsTests;
 internal static class BodyChecks {
     public static void Run() {
         WorldLifetime();
+        SleepAfterRestore();
         FixedMovement();
+        PoseFields();
         PlaneMotion();
         BodyLifecycle();
         foreach (bool sensor in new[] { false, true }) {
@@ -15,6 +17,39 @@ internal static class BodyChecks {
                 PendingExit(sensor, visitor);
             }
         }
+    }
+
+    private static void SleepAfterRestore() {
+        using var source = new OwnedFrame();
+        using var copy = new OwnedFrame();
+        var world = source.EnablePhysics(Vector3.Zero);
+        Entity last = default;
+        for (int i = 0; i < 16; i++) {
+            last = source.Create();
+            world.Add(last, Body.Sphere(new Vector3(i, 0, 0), 0.1f));
+            world.SetVelocity(last, Vector3.UnitZ);
+        }
+        world.Step();
+        source.CopyTo(copy);
+        var restored = copy.Physics();
+        restored.SetAwake(last, false);
+        world.SetAwake(last, false);
+        Check(!restored.Read(last).Awake && source.MatchDigest() == copy.MatchDigest());
+        world.Step();
+        restored.Step();
+        Check(source.MatchDigest() == copy.MatchDigest());
+    }
+
+    private static void PoseFields() {
+        using var frame = new OwnedFrame();
+        var entity = frame.Create();
+        frame.Add<BodyState>(entity);
+        ulong original = frame.MatchDigest();
+        ref var pose = ref frame.Edit<BodyState>(entity);
+        pose = pose with { AngularVelocity = new Vector3(0, 0, -0f) };
+        Check(original != frame.MatchDigest());
+        pose = pose with { AngularVelocity = new Vector3(float.NaN, 0, 0) };
+        Throws<InvalidOperationException>(() => frame.MatchDigest());
     }
 
     // Interpolate the requested displacement in the game. Convert only at the native velocity boundary.
@@ -103,7 +138,7 @@ internal static class BodyChecks {
         var e = frame.Create();
         var sphere = Body.Sphere(Vector3.UnitY, 0.5f);
         Throws<ArgumentOutOfRangeException>(() => world.Add(e, sphere with { Locks = (MotionLocks)64 }));
-        world.Add(e, sphere with { Locks = MotionLocks.LinearY | MotionLocks.AngularX | MotionLocks.AngularZ });
+        world.Add(e, sphere with { Locks = MotionLocks.PlaneXZ });
         frame.CopyTo(saved);
         saved.CopyTo(fresh);
 
@@ -123,6 +158,12 @@ internal static class BodyChecks {
             Check(state.AngularVelocity == new Vector3(0, 2, 0));
         }
         Check(world.Read(e) == fresh.Physics().Read(e));
+        Check(world.Remove(e));
+        world.Add(e, sphere with { Locks = MotionLocks.PlaneXY });
+        world.SetVelocity(e, new Vector3(1, 2, 3), new Vector3(1, 2, 3));
+        world.Step();
+        var planar = world.Read(e);
+        Check(planar.Position is { X: > 0, Y: > 1, Z: 0 } && planar.AngularVelocity == new Vector3(0, 0, 3));
     }
 
     private static void BodyLifecycle() {
@@ -211,6 +252,7 @@ internal static class BodyChecks {
         Replace();
         frame.CopyTo(after);
         after.CopyTo(fresh);
+        Check(frame.MatchDigest() == after.MatchDigest() && frame.MatchDigest() == fresh.MatchDigest());
         var next = visitor
             ? enter with { B = new Entity(b.Index, b.Generation + 1) }
             : enter with { A = new Entity(a.Index, a.Generation + 1) };
@@ -219,9 +261,11 @@ internal static class BodyChecks {
         Check(physics.Events.SequenceEqual(expected));
         physics.Step();
         after.CopyTo(frame);
+        Check(frame.MatchDigest() == after.MatchDigest());
         after.Dispose();
         physics.Step();
         fresh.Physics().Step();
         Check(physics.Events.SequenceEqual(expected) && fresh.Physics().Events.SequenceEqual(expected));
+        Check(frame.MatchDigest() == fresh.MatchDigest());
     }
 }

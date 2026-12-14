@@ -10,6 +10,7 @@ internal sealed class PhysicsState : IFrameExtension {
     private Native.Snapshot? _snapshot;
     private bool _pendingRestore;
     private bool _snapshotCurrent;
+    private ulong _snapshotDigest;
     private bool _disposed;
     private PhysicsEvent[] _events = [];
     private int _eventCount;
@@ -77,7 +78,14 @@ internal sealed class PhysicsState : IFrameExtension {
         if (snapshot.IsInvalid || (_snapshotCurrent ? Native.Copy(_snapshot!, snapshot) : Native.Save(_world!, snapshot)) == 0) {
             throw new InvalidOperationException("Failed to save the physics world.");
         }
+        other._snapshotDigest = _snapshotCurrent ? _snapshotDigest : Native.Digest(_world!);
         other._snapshotCurrent = other._pendingRestore = true;
+    }
+
+    public bool TryAppendDigest(ref StateHash hash) {
+        Validate();
+        hash.Add(_snapshotCurrent ? _snapshotDigest : Native.Digest(_world!));
+        return true;
     }
 
     public void OnDestroy(Frame frame, Entity entity) {

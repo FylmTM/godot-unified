@@ -27,7 +27,7 @@ public static class PhysicsExtensions {
 }
 
 /// <summary>Borrowed for one gameplay callback. Destroying an entity removes its body immediately.</summary>
-public readonly struct PhysicsWorld {
+public readonly partial struct PhysicsWorld {
     private readonly Frame _frame;
     private readonly PhysicsState _state;
     private readonly long _revision;
@@ -54,8 +54,11 @@ public readonly struct PhysicsWorld {
         }
     }
 
-    private static void Validate(Quaternion rotation) {
-        if (!(MathF.Abs(rotation.LengthSquared() - 1) < 2.38e-6f)) {
+    internal static void Validate(Quaternion rotation) {
+        // Match the native scalar reduction. A SIMD dot product can round differently near the tolerance.
+        const float tolerance = 20 * (1f / (1 << 23));
+        float squared = rotation.X * rotation.X + rotation.Y * rotation.Y + rotation.Z * rotation.Z + rotation.W * rotation.W;
+        if (!(1 - tolerance < squared && squared < 1 + tolerance)) {
             throw new ArgumentException("Expected a unit quaternion.", nameof(rotation));
         }
     }
@@ -145,15 +148,14 @@ public readonly struct PhysicsWorld {
             terrain.Enabled ? 1 : 0,
             MotionLocks.None
         );
-        ulong id = Native.AddMesh(
-            State.Edit(),
-            definition,
-            terrain.Vertices,
-            terrain.Vertices.Length,
-            terrain.Indices,
-            terrain.Indices.Length
-        );
+        var world = State.Edit();
+        ulong id = terrain.IsConvex
+            ? Native.AddHull(world, definition, terrain.Vertices, terrain.Vertices.Length)
+            : Native.AddMesh(world, definition, terrain.Vertices, terrain.Vertices.Length, terrain.Indices, terrain.Indices.Length);
         if (id == 0) {
+            if (terrain.IsConvex) {
+                throw new ArgumentException("Expected 4 to 44 finite points forming a solid convex hull.", nameof(terrain));
+            }
             throw new ArgumentException("Expected finite vertices and valid indices forming nondegenerate triangles.", nameof(terrain));
         }
         _frame.Add(entity, new BodyHandle(id));
@@ -190,6 +192,33 @@ public readonly struct PhysicsWorld {
     public void SetAwake(Entity entity, bool awake) =>
         Check(Native.Awake(State.Edit(), Id(entity), awake ? 1 : 0), entity);
 
+    /// <summary>Queries see the new filter immediately. The next step reports contact changes.</summary>
+    public void SetFilter(Entity entity, ulong category, ulong mask) =>
+        Check(Native.Filter(State.Edit(), Id(entity), category, mask), entity);
+
+    /// <summary>Change gravity for a dynamic body and wake it if enabled.</summary>
+    public void SetGravityScale(Entity entity, float scale) {
+        if (!float.IsFinite(scale)) {
+            throw new ArgumentOutOfRangeException(nameof(scale));
+        }
+        Check(Native.GravityScale(State.Edit(), Id(entity), scale), entity);
+    }
+
+    public float Mass(Entity entity) {
+        Check(Native.Mass(State.Read(), Id(entity), out float mass), entity);
+        return mass;
+    }
+
+    private Vector3 Point(Entity entity, Vector3 point, Native.PointOperation operation) {
+        Validate(point);
+        Check(Native.Point(State.Read(), Id(entity), point, operation, out var result), entity);
+        return result;
+    }
+
+    public Vector3 WorldPoint(Entity entity, Vector3 localPoint) => Point(entity, localPoint, Native.PointOperation.World);
+    public Vector3 LocalPoint(Entity entity, Vector3 worldPoint) => Point(entity, worldPoint, Native.PointOperation.Local);
+    public Vector3 VelocityAt(Entity entity, Vector3 worldPoint) => Point(entity, worldPoint, Native.PointOperation.Velocity);
+
     public void ApplyForce(Entity entity, Vector3 force) {
         Validate(force);
         Check(Native.Force(State.Edit(), Id(entity), force, 0), entity);
@@ -200,27 +229,19 @@ public readonly struct PhysicsWorld {
         Check(Native.Force(State.Edit(), Id(entity), impulse, 1), entity);
     }
 
-    /// <summary>Maintain the current relative pose starting at the next step.</summary>
-    public WeldJoint Weld(Entity a, Entity b) {
-        if (a == b) {
-            throw new ArgumentException("Cannot weld a body to itself.", nameof(b));
-        }
-        ulong id = Native.Weld(State.Edit(), Id(a), Id(b));
-        if (id == 0) {
-            throw new InvalidOperationException($"Failed to weld {a} to {b}.");
-        }
-        return new WeldJoint(a, b, id);
+    public void ApplyForce(Entity entity, Vector3 force, Vector3 worldPoint) {
+        Validate(force);
+        Validate(worldPoint);
+        Check(Native.ForceAt(State.Edit(), Id(entity), force, worldPoint, 0), entity);
     }
 
-    public bool IsValid(WeldJoint joint) {
-        var state = State;
-        return _frame.TryRead<BodyHandle>(joint.A, out var a) && _frame.TryRead<BodyHandle>(joint.B, out var b) &&
-            Native.IsValid(state.Read(), joint.Id, a.Id, b.Id) != 0;
+    public void ApplyImpulse(Entity entity, Vector3 impulse, Vector3 worldPoint) {
+        Validate(impulse);
+        Validate(worldPoint);
+        Check(Native.ForceAt(State.Edit(), Id(entity), impulse, worldPoint, 1), entity);
     }
 
-    public bool Release(WeldJoint joint) => IsValid(joint) && Native.Release(State.Edit(), joint.Id) != 0;
-
-    public void Step(float deltaTime = 1f / 60, int substeps = 4) {
+    public void Step(float deltaTime = 1f / 64, int substeps = 4) {
         if (!float.IsFinite(deltaTime) || deltaTime <= 0) {
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
         }
@@ -234,8 +255,15 @@ public readonly struct PhysicsWorld {
     public ReadOnlySpan<PhysicsEvent> Events => State.Events;
 
     /// <summary>Cast from origin to origin + translation. Ignore initial overlaps. Exact ties favor the lower entity index.</summary>
-    public bool Raycast(Vector3 origin, Vector3 translation, out RayHit hit, ulong mask = ulong.MaxValue, bool includeSensors = true) =>
-        Cast(origin, translation, 0, out hit, mask, includeSensors);
+    public bool Raycast(
+        Vector3 origin,
+        Vector3 translation,
+        out RayHit hit,
+        ulong mask = ulong.MaxValue,
+        bool includeSensors = true,
+        Entity ignore = default,
+        ulong category = ulong.MaxValue
+    ) => Cast(origin, translation, 0, out hit, new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0));
 
     /// <summary>Sweep a sphere with the same initial overlap and tie rules as a ray. The hit point lies on the target.</summary>
     public bool SphereCast(
@@ -244,22 +272,22 @@ public readonly struct PhysicsWorld {
         Vector3 translation,
         out RayHit hit,
         ulong mask = ulong.MaxValue,
-        bool includeSensors = true
+        bool includeSensors = true,
+        Entity ignore = default,
+        ulong category = ulong.MaxValue
     ) {
         ValidateRadius(radius);
-        return Cast(origin, translation, radius, out hit, mask, includeSensors);
+        var options = new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0);
+        return Cast(origin, translation, radius, out hit, options);
     }
 
-    private bool Cast(Vector3 origin, Vector3 translation, float radius, out RayHit hit, ulong mask, bool includeSensors) {
+    private bool Cast(Vector3 origin, Vector3 translation, float radius, out RayHit hit, Native.QueryFilter options) {
         Validate(origin);
         Validate(translation);
         if (translation == Vector3.Zero) {
             throw new ArgumentOutOfRangeException(nameof(translation));
         }
-        int sensors = includeSensors ? 1 : 0;
-        int found = radius == 0
-            ? Native.Ray(State.Read(), origin, translation, mask, sensors, out var value)
-            : Native.SphereCast(State.Read(), origin, translation, radius, mask, sensors, out value);
+        int found = Native.Cast(State.Read(), origin, translation, radius, options, out var value);
         if (found == 0) {
             hit = default;
             return false;
@@ -281,14 +309,17 @@ public readonly struct PhysicsWorld {
         Span<Entity> results,
         out int count,
         ulong mask = ulong.MaxValue,
-        bool includeSensors = true
+        bool includeSensors = true,
+        Entity ignore = default,
+        ulong category = ulong.MaxValue
     ) {
         Validate(center);
         ValidateRadius(radius);
 
         var state = State;
         Span<ulong> ids = results.Length <= 128 ? stackalloc ulong[results.Length] : state.OverlapBuffer(results.Length);
-        count = Native.Overlap(state.Read(), center, radius, mask, includeSensors ? 1 : 0, ids, ids.Length);
+        var options = new Native.QueryFilter(mask, category, Native.Pack(ignore), includeSensors ? 1 : 0);
+        count = Native.Overlap(state.Read(), center, radius, options, ids, ids.Length);
         if (count < 0) {
             throw new InvalidOperationException("Physics sphere overlap failed.");
         }

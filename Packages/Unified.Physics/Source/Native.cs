@@ -88,6 +88,9 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_add")]
     internal static partial ulong Add(World world, in Definition definition);
 
+    [LibraryImport(Library, EntryPoint = "up_add_hull")]
+    internal static partial ulong AddHull(World world, in Definition definition, ReadOnlySpan<Vector3> vertices, int vertexCount);
+
     [LibraryImport(Library, EntryPoint = "up_add_mesh")]
     internal static partial ulong AddMesh(
         World world,
@@ -116,14 +119,54 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_awake")]
     internal static partial int Awake(World world, ulong body, int awake);
 
+    [LibraryImport(Library, EntryPoint = "up_filter")]
+    internal static partial int Filter(World world, ulong body, ulong category, ulong mask);
+
+    [LibraryImport(Library, EntryPoint = "up_gravity_scale")]
+    internal static partial int GravityScale(World world, ulong body, float scale);
+
+    [LibraryImport(Library, EntryPoint = "up_mass")]
+    internal static partial int Mass(World world, ulong body, out float mass);
+
+    internal enum PointOperation { World, Local, Velocity }
+
+    [LibraryImport(Library, EntryPoint = "up_point")]
+    internal static partial int Point(World world, ulong body, Vector3 point, PointOperation operation, out Vector3 result);
+
     [LibraryImport(Library, EntryPoint = "up_force")]
     internal static partial int Force(World world, ulong body, Vector3 force, int impulse);
 
-    [LibraryImport(Library, EntryPoint = "up_weld")]
-    internal static partial ulong Weld(World world, ulong a, ulong b);
+    [LibraryImport(Library, EntryPoint = "up_force_at")]
+    internal static partial int ForceAt(World world, ulong body, Vector3 force, Vector3 point, int impulse);
+
+    internal enum Constraint { Weld, Hinge, Slider, Socket, Distance, Filter }
+    internal readonly record struct JointDefinition(
+        Constraint Kind,
+        int Limited,
+        Vector3 Pivot,
+        Vector3 Axis,
+        float Lower,
+        float Upper,
+        float Length,
+        float Swing,
+        float Hertz,
+        float Damping
+    );
+
+    [LibraryImport(Library, EntryPoint = "up_joint")]
+    internal static partial ulong Joint(World world, ulong a, ulong b, in JointDefinition definition);
 
     [LibraryImport(Library, EntryPoint = "up_valid_joint")]
     internal static partial int IsValid(World world, ulong joint, ulong a, ulong b);
+
+    [LibraryImport(Library, EntryPoint = "up_joint_load")]
+    internal static partial int JointLoad(World world, ulong joint, out float force, out float torque);
+
+    [LibraryImport(Library, EntryPoint = "up_drive")]
+    internal static partial int Drive(World world, ulong joint, float speed, float maximum);
+
+    [LibraryImport(Library, EntryPoint = "up_travel")]
+    internal static partial int Travel(World world, ulong joint, out float value);
 
     [LibraryImport(Library, EntryPoint = "up_release")]
     internal static partial int Release(World world, ulong joint);
@@ -134,27 +177,17 @@ internal static partial class Native {
     [LibraryImport(Library, EntryPoint = "up_events")]
     internal static unsafe partial int Events(World world, out Event* events);
 
-    [LibraryImport(Library, EntryPoint = "up_ray")]
-    internal static partial int Ray(World world, Vector3 origin, Vector3 translation, ulong mask, int sensors, out Hit hit);
+    internal readonly record struct QueryFilter(ulong Mask, ulong Category, ulong Ignore, int Sensors);
 
-    [LibraryImport(Library, EntryPoint = "up_sphere_cast")]
-    internal static partial int SphereCast(
-        World world,
-        Vector3 origin,
-        Vector3 translation,
-        float radius,
-        ulong mask,
-        int sensors,
-        out Hit hit
-    );
+    [LibraryImport(Library, EntryPoint = "up_cast")]
+    internal static partial int Cast(World world, Vector3 origin, Vector3 translation, float radius, QueryFilter options, out Hit hit);
 
     [LibraryImport(Library, EntryPoint = "up_overlap")]
     internal static partial int Overlap(
         World world,
         Vector3 center,
         float radius,
-        ulong mask,
-        int sensors,
+        QueryFilter options,
         Span<ulong> entities,
         int capacity
     );
@@ -173,4 +206,7 @@ internal static partial class Native {
 
     [LibraryImport(Library, EntryPoint = "up_restore")]
     internal static partial int Restore(World world, Snapshot source);
+
+    [LibraryImport(Library, EntryPoint = "up_digest")]
+    internal static partial ulong Digest(World world);
 }
