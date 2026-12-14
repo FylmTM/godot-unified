@@ -1,6 +1,9 @@
 # Gameplay
 
-## Agreed model
+For homogeneous collections start with [game-owned tables](State.md).
+This page covers actors with changing combinations of components.
+
+## Component model
 
 An entity has a stable reference and a set of typed components. Mutable
 gameplay state lives in components, including singletons for global state.

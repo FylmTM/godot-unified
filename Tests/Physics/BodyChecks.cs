@@ -7,6 +7,7 @@ namespace PhysicsTests;
 internal static class BodyChecks {
     public static void Run() {
         WorldLifetime();
+        FixedMovement();
         PlaneMotion();
         BodyLifecycle();
         foreach (bool sensor in new[] { false, true }) {
@@ -14,6 +15,51 @@ internal static class BodyChecks {
                 PendingExit(sensor, visitor);
             }
         }
+    }
+
+    // Interpolate the requested displacement in the game. Convert only at the native velocity boundary.
+    private static void FixedMovement() {
+        const int tickRate = 64;
+        const float radius = 0.25f;
+        var player = new PlayerRef(1);
+        var start = Fix.FromRatio(90, 100);
+        var end = Fix.FromRatio(130, 100);
+        var progress = Fix.FromRatio(1, 4);
+        Match<Entity, bool, Entity> Start() => new(
+            1,
+            frame => {
+                var world = frame.Frame.EnablePhysics(Vector3.Zero);
+                frame.State = frame.Frame.Create();
+                world.Add(frame.State, Body.Sphere(Vector3.Zero, radius));
+            },
+            frame => {
+                var world = frame.Frame.Physics();
+                var displacement = frame.Input(player) ? Fix.Lerp(start, end, progress) : start;
+                var speed = displacement * tickRate;
+                world.SetVelocity(frame.State, new Vector3(speed.ToSingle(), 0, 0));
+                world.Step(1f / tickRate, substeps: 1);
+                var body = world.Read(frame.State);
+                Check(body.Position.X == displacement.ToSingle());
+                if (body.Position.X >= 1f) {
+                    frame.Emit(frame.State);
+                }
+            }
+        );
+        using var onTime = Start();
+        using var late = Start();
+        var expected = new List<TickEvent<Entity>>();
+        var emitted = new List<TickEvent<Entity>>();
+        var confirmed = new List<TickEvent<Entity>>();
+        onTime.Session.Confirmed += expected.Add;
+        late.Session.Emitted += emitted.Add;
+        late.Session.Confirmed += confirmed.Add;
+        onTime.Session.Submit(1, 0, true);
+        Check(onTime.Session.Advance() && late.Session.Advance());
+        Check(expected.Count == 1 && emitted.Count == 0 && confirmed.Count == 0);
+        late.Session.Submit(1, 0, true);
+        late.Session.Reconcile();
+        Check(late.Session.ReplayedTicks == 1 && emitted.SequenceEqual(expected) && confirmed.SequenceEqual(expected));
+        Check(confirmed[0].Value == late.Verified);
     }
 
     private static void WorldLifetime() {

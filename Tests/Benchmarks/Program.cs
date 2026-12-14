@@ -23,6 +23,8 @@ internal static partial class Program {
         Events(speculative: true);
         Console.WriteLine("Growing history");
         Measure("4096 ticks, one spawn each", 1, Grow);
+        Arithmetic();
+        StateTables();
     });
 
     private static int Measure(string label, int batch, Action run, Action? prepare = null) {

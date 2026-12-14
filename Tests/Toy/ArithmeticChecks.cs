@@ -1,0 +1,128 @@
+using System.Runtime.CompilerServices;
+using Unified;
+using static Unified.Tests.Assertions;
+
+namespace Toy;
+
+internal static class ArithmeticChecks {
+    public static void Run() {
+        Scalars();
+        Directions();
+        PickupCorrection();
+        Trace();
+    }
+
+    private static void Scalars() {
+        Check(Unsafe.SizeOf<Fix>() == 8 && Unsafe.SizeOf<Fix2>() == 16 && Unsafe.SizeOf<Fix3>() == 24);
+        Check(Fix.One.Raw == 65_536 && Fix.FromRatio(1, 64).Raw == 1024);
+        Check(Fix.FromRatio(3, -2).ToInt32() == -1 && Fix.FromRatio(-3, -2).ToSingle() == 1.5f);
+        Check(Fix.FromRatio(1, 3).Raw == 21_845 && Fix.FromRatio(2, 3).Raw == 43_691);
+        Check(Fix.FromRatio(long.MinValue, long.MinValue) == 1);
+        Fix unit = Fix.FromRaw(1);
+        Fix half = Fix.FromRatio(1, 2);
+        Check(unit * half == unit && -unit * half == -unit && unit / -2 == -unit && -unit / 2 == -unit);
+        Check(Fix.Sqrt(2).Raw == 92_682 && Fix.Sqrt(0) == 0 && Fix.Sqrt(unit).Raw == 256);
+        Check(Fix.Abs(-half) == half && Fix.Clamp(1, -half, half) == half);
+        Fix high = Fix.FromRaw(long.MaxValue);
+        Fix low = Fix.FromRaw(long.MinValue);
+        Check(high * 1 == high && low / 1 == low);
+        foreach (long raw in new long[] { int.MinValue - 1L, int.MinValue, int.MaxValue, int.MaxValue + 1L }) {
+            Check(Fix.FromRaw(raw) * half == Fix.FromRatio(raw, 2 * Fix.Scale));
+        }
+        Check(Fix.Lerp(low, high, half) == -unit && Fix.Lerp(high, low, half) == -unit);
+        Check(Fix.Lerp(low, high, -1) == low && Fix.Lerp(low, high, 2) == high);
+        // A 64 cm path crosses 57 cm on tick 57. Quantizing the endpoint first changes the result.
+        Fix point = Fix.Lerp(0, Fix.FromRatio(64, 100), Fix.FromRatio(57, 64));
+        Check(point.Raw == 37_355 && Fix.FromRatio(57, 100).Raw == 37_356);
+        Throws<DivideByZeroException>(() => _ = half / 0);
+        Throws<ArgumentOutOfRangeException>(() => Fix.Sqrt(-unit));
+        Throws<OverflowException>(() => _ = high + unit);
+        Throws<OverflowException>(() => _ = low - unit);
+        Throws<OverflowException>(() => _ = -low);
+        Throws<OverflowException>(() => _ = high * 2);
+        Throws<OverflowException>(() => _ = low / -1);
+        Throws<OverflowException>(() => high.ToInt32());
+    }
+
+    private static void Directions() {
+        var direction = new Fix2(3, 4);
+        Check(direction.Length() == 5 && direction.LengthSquared() == 25);
+        Check(direction.Normalized() == new Fix2(Fix.FromRatio(3, 5), Fix.FromRatio(4, 5)));
+        Check(Fix2.Dot(direction, new Fix2(-4, 3)) == 0);
+        Check(Fix2.Zero.Normalized() == Fix2.Zero && Fix3.Zero.Normalized() == Fix3.Zero);
+        Check(direction.IsWithin(Fix2.Zero, 5) && !direction.IsWithin(Fix2.Zero, 4));
+        Check(new Fix3(2, 3, 6).Length() == 7);
+        Check(new Fix3(1, -1, 0).Normalized() == -new Fix3(-1, 1, 0).Normalized());
+
+        // A squared distance can round to zero even when the target is outside a tiny circle.
+        Fix unit = Fix.FromRaw(1);
+        var diagonal = new Fix2(unit, unit);
+        Check(diagonal.LengthSquared() == 0 && !diagonal.IsWithin(Fix2.Zero, unit));
+        Check(diagonal.Normalized() == new Fix2(Fix.FromRaw(46_341), Fix.FromRaw(46_341)));
+        var tiny = new Fix3(Fix.FromRaw(-16), Fix.FromRaw(-26), Fix.FromRaw(-92));
+        Check(tiny.Normalized().Y.Raw == -17_578);
+        Check(Fix2.Dot(diagonal, new Fix2(Fix.FromRatio(1, 2), Fix.FromRatio(1, 2))) == unit);
+        Fix high = Fix.FromRaw(long.MaxValue);
+        Fix low = Fix.FromRaw(long.MinValue);
+        var far = new Fix3(high, high, high);
+        Check(!far.IsWithin(new Fix3(low, low, low), high) && !far.IsWithin(Fix3.Zero, high));
+        Check(far.IsWithin(far, 0) && far.Normalized() == new Fix3(1, 1, 1).Normalized());
+        Check(new Fix2(high, 0).Length() == high);
+        Throws<ArgumentOutOfRangeException>(() => far.IsWithin(far, -1));
+        Throws<OverflowException>(() => far.Length());
+        Throws<OverflowException>(() => far.LengthSquared());
+    }
+
+    private static void PickupCorrection() {
+        const int duration = 64;
+        const int collectTick = duration / 4;
+        var start = new Fix3(Fix.FromRatio(90, 100), 0, 0);
+        var end = new Fix3(Fix.FromRatio(130, 100), 0, 0);
+        Fix line = 1;
+        var collector = new PlayerRef(1);
+        using var match = new Match<Fix3, bool, Fix3>(
+            1,
+            frame => frame.State = start,
+            frame => {
+                ref var position = ref frame.State;
+                position = Fix3.Lerp(start, end, Fix.FromRatio(frame.Tick, duration));
+                if (position.X >= line && frame.Input(collector)) {
+                    frame.Emit(position);
+                }
+            }
+        );
+        var session = match.Session;
+        var awards = new List<TickEvent<Fix3>>();
+        session.Confirmed += awards.Add;
+        for (int tick = 1; tick < collectTick; tick++) {
+            session.Submit(tick, 0, false);
+            Check(session.Advance());
+        }
+        Check(match.Verified.X < line && session.Advance());
+        Check(match.Predicted.X == line && awards.Count == 0);
+        session.Submit(collectTick, 0, true);
+        session.Reconcile();
+        Check(session.ReplayedTicks == 1 && awards is [{ Tick: collectTick }]);
+        Check(awards[0].Value == new Fix3(line, 0, 0) && awards[0].Value == match.Verified);
+    }
+
+    private static void Trace() {
+        const int ticks = 1024;
+        Fix step = Fix.FromRatio(1, 64);
+        Fix reach = Fix.FromRatio(3, 2);
+        var position = Fix3.Zero;
+        ulong hash = 14695981039346656037;
+        void Mix(long value) => hash = unchecked((hash ^ (ulong)value) * 1099511628211);
+        for (int tick = 1; tick <= ticks; tick++) {
+            var target = new Fix3(tick % 9 - 4, tick % 5 - 2, tick % 7 - 3);
+            var direction = (target - position).Normalized();
+            position += direction * step;
+            Mix(position.X.Raw);
+            Mix(position.Y.Raw);
+            Mix(position.Z.Raw);
+            Mix(position.IsWithin(target, reach) ? 1 : 0);
+        }
+        Check(hash == 0xb356a6d11fd5b465);
+        Console.WriteLine($"Fixed movement passed. {ticks} ticks, digest {hash:x16}.");
+    }
+}

@@ -55,7 +55,7 @@ public sealed class Frame<TInput, TEvent> : Frame where TInput : unmanaged where
 }
 
 /// <summary>A borrowed view. Reacquire after advancing or reconciling the session.</summary>
-public readonly struct ReadOnlyFrame {
+public readonly partial struct ReadOnlyFrame {
     private readonly Frame _frame;
     private readonly long _revision;
 

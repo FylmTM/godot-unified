@@ -7,8 +7,8 @@ the preceding state, replays the affected ticks and corrects the winner.
 
 ## Ownership
 
-Unified is a deterministic simulation library. Gameplay uses the ECS through
-the current frame. A standalone ECS is outside the public API.
+Gameplay accesses [game-owned tables](State.md) and [components](Gameplay.md)
+through the current frame. Both use the same session and checkpoints.
 
 The session owns the live frame and rollback checkpoints. Test gameplay by
 starting a session, submitting inputs and inspecting the results. Only the
@@ -50,8 +50,10 @@ and reacquire the frame when reading simulation state again.
    not reenter it from callbacks. A failed update or event handler stops
    the session because some effects may already have run.
 
-The session takes input values, independent of how they arrived. It does
-not provide a network connection, clock synchronization or peer authority.
+The session takes input values independently of how they arrived.
+`Finalized` gives observers the frame and input span for each verified tick
+before its confirmed events. The [local server and recorder](Networking.md)
+use this hook. The host chooses how to pace ticks.
 
 ## Player identity
 
@@ -173,6 +175,7 @@ long scaledPosition = (long)startCm * (duration - tick) + (long)endCm * tick;
 bool reached = scaledPosition >= (long)lineCm * duration;
 ```
 
+For fractional movement use [fixed-point arithmetic](Arithmetic.md).
 Keep interpolation for display separate. Bound the integer ranges and
 compare gameplay state and ordered events across target builds. The
 [physics replay](Physics.md#what-survives-rollback) checks a specific

@@ -1,0 +1,154 @@
+using System.Runtime.CompilerServices;
+
+namespace Unified;
+
+internal interface IGameStorage : IFrameExtension {
+    TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged;
+}
+
+internal sealed class GameStorage<TState> : IGameStorage where TState : unmanaged {
+    private readonly List<ITableRows> _tables = [];
+    internal TState Value;
+
+    internal static GameStorage<TState> From(Frame frame) =>
+        frame.TryGetExtension<IGameStorage>(out var storage) && storage is GameStorage<TState> game
+            ? game
+            : throw new InvalidOperationException($"This frame has no {typeof(TState).Name} game state.");
+
+    internal Table<T> Add<T>(int capacity) where T : unmanaged {
+        int id = _tables.Count + 1;
+        _tables.Add(new TableRows<T>(id, capacity));
+        return new Table<T>(id);
+    }
+
+    public TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged {
+        if (table.Id <= 0 || table.Id > _tables.Count || _tables[table.Id - 1] is not TableRows<T> rows) {
+            throw Missing(table);
+        }
+        return rows;
+    }
+
+    private static InvalidOperationException Missing<T>(Table<T> table) where T : unmanaged =>
+        new($"No {typeof(T).Name} table #{table.Id}. Create the table during initialization.");
+
+    public IFrameExtension CreateCopy() {
+        var copy = new GameStorage<TState> { Value = Value };
+        foreach (var rows in _tables) {
+            copy._tables.Add(rows.CreateCopy());
+        }
+        return copy;
+    }
+
+    public void CopyTo(IFrameExtension destination) {
+        var target = (GameStorage<TState>)destination;
+        target.Value = Value;
+        for (int i = 0; i < _tables.Count; i++) {
+            _tables[i].CopyTo(target._tables[i]);
+        }
+    }
+
+    public void Dispose() { }
+}
+
+internal interface ITableRows {
+    ITableRows CreateCopy();
+    void CopyTo(ITableRows destination);
+}
+
+internal sealed class TableRows<T> : ITableRows where T : unmanaged {
+    internal readonly int Id;
+    internal readonly int Capacity;
+    internal ulong[] Births;
+    private T[] _items;
+    private int[] _free;
+    private int _freeCount;
+    internal int Length { get; private set; }
+    internal ulong Generation { get; private set; }
+    internal int Count => Length - _freeCount;
+
+    internal void AppendLayout(ref StateHash hash) {
+        hash.Add(Id);
+        hash.Add(Capacity);
+        hash.Add(Generation);
+        hash.Add(Length);
+        hash.Add(_freeCount);
+        for (int i = 0; i < _freeCount; i++) {
+            hash.Add(_free[i]);
+        }
+    }
+
+    internal TableRows(int id, int capacity) : this(id, capacity, capacity) { }
+
+    private TableRows(int id, int capacity, int reserve) {
+        Id = id;
+        Capacity = capacity;
+        Births = new ulong[reserve];
+        _items = new T[reserve];
+        _free = new int[reserve];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool Contains(Handle<T> handle) =>
+        handle.TableId == Id && (uint)handle.Index < (uint)Length &&
+        handle.Generation != 0 && Births[handle.Index] == handle.Generation;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ref T Resolve(Handle<T> handle) {
+        if (!Contains(handle)) {
+            throw Missing(handle);
+        }
+        return ref _items[handle.Index];
+    }
+
+    private InvalidOperationException Missing(Handle<T> handle) => new($"Missing {typeof(T).Name} {handle} in table #{Id}.");
+
+    internal bool TryAdd(T value, out Handle<T> handle) {
+        if (Count == Capacity) {
+            handle = default;
+            return false;
+        }
+        // A table-wide birth order also gives overlapping loops a constant-size membership snapshot.
+        Generation = checked(Generation + 1);
+        int index = _freeCount == 0 ? Length++ : _free[--_freeCount];
+        Births[index] = Generation;
+        _items[index] = value;
+        handle = new Handle<T>(index, Id, Generation);
+        return true;
+    }
+
+    internal bool Remove(Handle<T> handle) {
+        if (!Contains(handle)) {
+            return false;
+        }
+        int index = handle.Index;
+        _items[index] = default;
+        Births[index] = 0;
+        _free[_freeCount++] = index;
+        return true;
+    }
+
+    public ITableRows CreateCopy() {
+        var copy = new TableRows<T>(Id, Capacity, Length);
+        CopyTo(copy);
+        return copy;
+    }
+
+    public void CopyTo(ITableRows destination) {
+        var copy = (TableRows<T>)destination;
+        // The live table reserves every slot. History grows geometrically only as slots are first reached.
+        if (copy._items.Length < Length) {
+            int reserve = (int)Math.Min(Capacity, Math.Max(Length, 2L * copy._items.Length));
+            copy._items = new T[reserve];
+            copy.Births = new ulong[reserve];
+            copy._free = new int[reserve];
+        }
+
+        // A restored shorter prefix cannot expose stale rows. TryAdd always writes both value and birth.
+        _items.AsSpan(0, Length).CopyTo(copy._items);
+        Births.AsSpan(0, Length).CopyTo(copy.Births);
+        _free.AsSpan(0, _freeCount).CopyTo(copy._free);
+        copy.Length = Length;
+        copy.Generation = Generation;
+        copy._freeCount = _freeCount;
+    }
+}

@@ -1,5 +1,8 @@
 namespace Unified;
 
+/// <summary>Read the final input batch before this tick's rewards are delivered. The span is valid only during the call.</summary>
+public delegate void VerifiedTick<TInput>(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) where TInput : unmanaged;
+
 /// <summary>The host supplies authoritative inputs and drives a fixed number of input slots.</summary>
 public sealed class Session<TInput, TEvent> : IDisposable
     where TInput : unmanaged, IEquatable<TInput>
@@ -100,6 +103,9 @@ public sealed class Session<TInput, TEvent> : IDisposable
     public event Action<TickEvent<TEvent>>? Emitted;
     public event Action<TickEvent<TEvent>>? Retracted;
     public event Action<TickEvent<TEvent>>? Confirmed;
+    public event VerifiedTick<TInput>? Finalized;
+
+    internal bool TracksMembers => _history[0].Owners != null;
 
     // A fully local game can run without ever comparing two predictions.
     private static void ValidateEquality<T>() where T : unmanaged, IEquatable<T> {
@@ -177,7 +183,7 @@ public sealed class Session<TInput, TEvent> : IDisposable
     /// <summary>Reconcile and step once. Returns false when waiting for input at the prediction limit.</summary>
     public bool Advance() => Run(true);
 
-    private bool Run(bool advance) {
+    internal bool Run(bool advance, VerifiedTick<TInput>? validate = null) {
         EnsureIdle();
         _live.EnsureNoQueries();
         At(_verified).State.EnsureNoQueries();
@@ -194,12 +200,12 @@ public sealed class Session<TInput, TEvent> : IDisposable
                 }
             }
 
-            Publish();
+            Publish(validate);
             if (!advance || _live.Tick - _verified == PredictionWindow) {
                 return false;
             }
             Step();
-            Publish();
+            Publish(validate);
             return true;
         } catch {
             // Game or view callbacks can have partially completed. Never continue from a partial tick.
@@ -267,7 +273,17 @@ public sealed class Session<TInput, TEvent> : IDisposable
         }
     }
 
-    private void Publish() {
+    private void Publish(VerifiedTick<TInput>? validate) {
+        // Check the final rows before any presentation callback.
+        if (validate != null) {
+            for (int tick = _verified; tick < _live.Tick;) {
+                var next = At(++tick);
+                if (next.Known != SlotCount) {
+                    break;
+                }
+                validate(new ReadOnlyFrame(next.State), next.Inputs);
+            }
+        }
         foreach (var (retract, notice) in _changes) {
             if (retract) {
                 Retracted?.Invoke(notice);
@@ -278,8 +294,10 @@ public sealed class Session<TInput, TEvent> : IDisposable
         _changes.Clear();
 
         while (_verified < _live.Tick && At(_verified + 1).Known == SlotCount) {
+            var slot = At(_verified + 1);
             At(_verified).Retire();
-            var slot = At(++_verified);
+            _verified++;
+            Finalized?.Invoke(new ReadOnlyFrame(slot.State), slot.Inputs);
             if (Confirmed == null) {
                 continue;
             }

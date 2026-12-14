@@ -18,11 +18,14 @@ public partial class Frame {
     // Tick alone cannot distinguish a prediction from its replay.
     internal void InvalidateBorrows() => Revision++;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void ValidateRevision(long revision) {
         if (Revision != revision) {
-            throw new InvalidOperationException("The frame has changed. Reacquire the view, query or physics world.");
+            throw StaleBorrow();
         }
     }
+
+    private static InvalidOperationException StaleBorrow() => new("The frame has changed. Reacquire the view, query or physics world.");
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void RequireWrite() {

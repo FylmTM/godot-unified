@@ -11,6 +11,9 @@ internal static class Program {
         OwnershipChecks.Run();
         PlayerChecks.Run();
         SessionChecks.Run();
+        NetworkChecks.Run();
+        ArithmeticChecks.Run();
+        StateChecks.Run();
         Console.WriteLine("Toy passed. Corrected pickups, ordered events, queries, storage and frame copies agree.");
     });
 

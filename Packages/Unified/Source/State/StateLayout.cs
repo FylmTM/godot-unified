@@ -1,0 +1,33 @@
+using System.Reflection;
+
+namespace Unified;
+
+// Inspect field types once per closed type, including inline array elements and private backing fields.
+internal static class StateLayout<T> where T : unmanaged {
+    private static readonly string? Problem = Inspect(typeof(T), typeof(T).Name);
+
+    internal static void Validate() {
+        if (Problem != null) {
+            throw new InvalidOperationException(Problem);
+        }
+    }
+
+    private static string? Inspect(Type type, string path) {
+        if (type.IsEnum) {
+            return null;
+        }
+        if (type == typeof(float) || type == typeof(double) || type == typeof(Half) || type == typeof(decimal) ||
+            type == typeof(nint) || type == typeof(nuint) || !type.IsValueType || type.IsAutoLayout) {
+            return $"{path} uses {type.Name}. Store integer-backed values and handles in match data.";
+        }
+        if (!type.IsPrimitive) {
+            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)) {
+                var problem = Inspect(field.FieldType, $"{path}.{field.Name}");
+                if (problem != null) {
+                    return problem;
+                }
+            }
+        }
+        return null;
+    }
+}
