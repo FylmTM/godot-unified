@@ -90,7 +90,7 @@ snapshot_keep :: proc(simulation: ^Sim($G), tick: u32, index: int) -> bool {
 	kept := &simulation.kept[index]
 	kept.tick = tick
 	kept.kept = true
-	kept.state = slot.state
+	copy_checkpoint(&kept.state, &slot.state, simulation.items[:])
 	builtin.clear(&kept.image)
 	if extra := &simulation.extra; extra.image != nil {
 		if extra.keep != nil && extra.image_kept != nil {

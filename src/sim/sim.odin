@@ -383,6 +383,7 @@ Sim :: struct($G: typeid) where intrinsics.type_is_specialization_of(G, Game) {
 	// compat_of's Library.public, to run a public build's filter in a dev build (no second compile).
 	dev_commands: bool,
 	layout:       u64, // layout_hash(State): recorded in snapshots (a constant of the type, derived once)
+	_tick_pad:    u32, // Keep tick and state contiguous even for an 8-byte aligned block.
 	tick:         u32,
 	state:        part(G, GAME_STATE),
 	world:        ^part(G, GAME_WORLD),
@@ -395,6 +396,7 @@ Sim :: struct($G: typeid) where intrinsics.type_is_specialization_of(G, Game) {
 	// Checksum input: tick, block bytes, then each Extra's bytes. Hashed one-shot, because
 	// core:hash/xxhash's streaming XXH3 (dev-2026-11) returns wrong digests for some lengths.
 	hash_buf:     [dynamic]u8,
+	items:        [dynamic]Item_Run,
 	kept:         []Kept_Tick(part(G, GAME_STATE)), // KEEP_SLOTS, allocated by the first snapshot_keep
 	dev:          ^Dev, // draws and zones (dev_attach; nil: none)
 	// Game.save's answer for each stepped tick, by ring slot (nil without a Game.save): save_changed reads a verified
@@ -781,6 +783,7 @@ create_checked :: proc(
 		slot.events.list = make([dynamic]Raw_Event, 0, 8)
 	}
 	simulation.hash_buf = make([dynamic]u8)
+	simulation.items = item_runs(State)
 	if game.save != nil do simulation.saves = make([]Saved_Tick(part(G, GAME_SETUP)), len(simulation.ring))
 	simulation.world =
 		game.world_create(seed, game.levels, setup) if game.world_create != nil else new(part(G, GAME_WORLD))
@@ -813,6 +816,7 @@ destroy :: proc(simulation: ^Sim($G)) {
 	delete(simulation.saves)
 	dev_destroy(simulation.dev)
 	delete(simulation.hash_buf)
+	delete(simulation.items)
 	wire_check_destroy(&simulation.input_check)
 	for &kept in simulation.kept {
 		delete(kept.image)
@@ -918,7 +922,7 @@ save :: proc(simulation: ^Sim($G)) {
 save_tick :: proc(simulation: ^Sim($G)) {
 	index := ring_slot(simulation, simulation.tick)
 	slot := &simulation.ring[index]
-	slot.state = simulation.state
+	copy_checkpoint(&slot.state, &simulation.state, simulation.items[:])
 	if extra := &simulation.extra; extra.save != nil {
 		extra.save(extra.data, index)
 	}
@@ -940,7 +944,7 @@ restore :: proc(simulation: ^Sim($G), tick: u32) -> bool {
 	if extra := &simulation.extra; extra.restore != nil && !extra.restore(extra.data, index) {
 		return false
 	}
-	simulation.state = slot.state
+	copy_checkpoint(&simulation.state, &slot.state, simulation.items[:])
 	simulation.tick = tick
 	for &later in simulation.ring {
 		if later.tick > tick {
@@ -967,6 +971,11 @@ events_at :: proc(simulation: ^Sim($G), tick: u32) -> []Raw_Event {
 // XXH3-64 (seed 0) over the tick (u32 LE), the block's bytes (its canonical serialization, in
 // field order) and then the Extra's canonical bytes.
 checksum :: proc(simulation: ^Sim($G)) -> u64 {
+	when ODIN_ENDIAN == .Little && offset_of(Sim(G), state) == offset_of(Sim(G), tick) + size_of(u32) {
+		if simulation.extra.hash == nil {
+			return hash_bytes(([^]u8)(&simulation.tick)[:size_of(u32) + size_of(simulation.state)])
+		}
+	}
 	builtin.clear(&simulation.hash_buf)
 	tick := transmute([4]u8)u32le(simulation.tick)
 	builtin.append(&simulation.hash_buf, ..tick[:])
@@ -981,7 +990,7 @@ checksum :: proc(simulation: ^Sim($G)) -> u64 {
 // between peers.
 DEEP_CHECKSUM_EVERY :: 16
 
-// Bytes each tick's save copies, measured on the current tick: the block and the extra's save of its slot (an extra
+// Bytes stored by each tick's save, measured on the current tick: the block and the extra's save of its slot (an extra
 // without `size` counts 0). What a tick costs in the ring, against snapshot_size's portable image.
 save_size :: proc(simulation: ^Sim($G)) -> int {
 	size := size_of(simulation.state)

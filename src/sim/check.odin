@@ -92,7 +92,7 @@ Block_Node :: struct {
 // Where a sim.Table's bookkeeping is, as offsets in the Table.
 @(private)
 Table_Fields :: struct {
-	slots, free_head, high_water, count, capacity: int,
+	slots, free_head, high_water, count, capacity, item_size: int,
 }
 
 // Where a sim.Players' slots and members are, as offsets in the Players, and how many of each.
@@ -184,6 +184,8 @@ table_fields_of :: proc(type: ^runtime.Type_Info) -> (fields: Table_Fields, ok: 
 	for i in 0 ..< int(info.field_count) {
 		at := int(info.offsets[i])
 		switch info.names[i] {
+		case "items":
+			fields.item_size = runtime.type_info_base(info.types[i]).variant.(runtime.Type_Info_Array).elem_size
 		case "slots":
 			fields.slots = at
 			fields.capacity = runtime.type_info_base(info.types[i]).variant.(runtime.Type_Info_Array).count
@@ -282,6 +284,11 @@ table_violation :: proc(fields: Table_Fields, at: uintptr) -> string {
 	}
 	if free_head < 0 || free_head > high_water {
 		return fmt.tprintf("a Table's free_head %d is past its high_water %d", free_head, high_water)
+	}
+	// spawn returns a zeroed item. A nonzero suffix could change a future tick after a load.
+	items := ([^]u8)(rawptr(at))
+	for byte in items[int(high_water) * fields.item_size:fields.capacity * fields.item_size] {
+		if byte != 0 do return "a Table has item data past its high water"
 	}
 	alive: i32
 	for slot, index in slots {

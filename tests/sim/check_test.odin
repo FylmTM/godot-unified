@@ -61,6 +61,7 @@ a_crafted_block_is_refused :: proc(t: ^testing.T) {
 			proc(state: ^toy.State) {state.things.high_water = 1_000_000},
 			.Block_Rejected,
 		},
+		{"a dirty unused item", proc(state: ^toy.State) {state.things.items[31].life = 1}, .Block_Rejected},
 		{"a negative high water", proc(state: ^toy.State) {state.things.high_water = -5}, .Block_Rejected},
 		{"a count past the live slots", proc(state: ^toy.State) {state.things.count += 1}, .Block_Rejected},
 		{
