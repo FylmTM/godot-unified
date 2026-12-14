@@ -1,0 +1,226 @@
+using Godot;
+using Unified;
+using Unified.Godot;
+using Unified.Net;
+
+namespace Beacon.View;
+
+public partial class Main {
+    private const int CheckDelay = 6;
+    private bool _drop;
+    private int _resumeIn;
+
+    private void SimulateDisconnect() {
+        if (_game.PredictedTick < Battle.Hz * 2) {
+            return;
+        }
+        if (_resumeIn == 0) {
+            _game.Disconnect();
+            _resumeIn = Battle.Hz / 4;
+        } else if (--_resumeIn == 0) {
+            _drop = false;
+            _game.Reconnect();
+        }
+    }
+
+    private void Check() {
+        CheckRooms();
+        CheckViews();
+        CheckStalledInput();
+        CheckListen(RoomTransport.Tcp);
+        CheckListen(RoomTransport.Datagram);
+        const int ticks = 256;
+        var frozen = Encounter.Freeze();
+        var copy = (Encounter)Encounter.Duplicate();
+        using (copy) {
+            copy.Integrity = frozen.Integrity == 1 ? 2 : 1;
+            if (copy.Freeze() == frozen || Encounter.Freeze() != frozen) {
+                throw new InvalidOperationException("Editing a duplicate changed the active rules.");
+            }
+        }
+
+        int accepted = 0;
+        int advanced = 0;
+        _game.Accepted += () => accepted++;
+        for (int tick = 0; tick < ticks && !_game.Finished; tick++) {
+            if (_game.Tick()) {
+                advanced++;
+            }
+            Present(1d / Battle.Hz);
+        }
+        int expected = _game.Finished ? _game.Verified.FinishedAt : advanced - CheckDelay;
+        int predicted = _game.Finished ? expected : advanced;
+        if (accepted != advanced || _game.VerifiedTick != expected || _game.PredictedTick != predicted) {
+            throw new InvalidOperationException("A stalled tick consumed controls or verification missed a delayed input.");
+        }
+        if (_rules == Rules.Standard && (_game.ReplayedTicks == 0 || _effects == 0)) {
+            throw new InvalidOperationException("Missing correction or event.");
+        }
+        _court.Reset(_game.VerifiedTick);
+        Present(0);
+        CheckSave();
+        ProcessMode = ProcessModeEnum.Disabled;
+        Report();
+    }
+
+    private void CheckViews() {
+        CheckInspector();
+        if (Encounter.Freeze() == _rules) {
+            Encounter.CheckRules.Call();
+        }
+        var root = new Node3D();
+        AddChild(root);
+        try {
+            int binds = 0;
+            int releases = 0;
+            var views = new TableViews<Wisp, MeshInstance3D>(
+                root,
+                () => Wisp.Instantiate<MeshInstance3D>(),
+                (MeshInstance3D node, Handle<Wisp> id, in Wisp row, bool spawned) => {
+                    if (spawned) {
+                        binds++;
+                    }
+                }
+            );
+            views.Released += (_, _) => releases++;
+            using var game = Battle.Start(Rules.Standard).Local(Battle.Hz, Controls.Companion, delayTicks: 1);
+            game.Tick();
+            var frames = game.Frames(0);
+            var predicted = frames.Predicted.Read(game.Predicted.Wisps);
+            views.Present(predicted);
+            views.Present(predicted);
+            var node = root.GetChild<MeshInstance3D>(0);
+            views.Present(frames.Verified.Read(game.Verified.Wisps));
+            if (node.Visible || node.ProcessMode != ProcessModeEnum.Disabled || views.Count != 0) {
+                throw new InvalidOperationException("The view outlived the predicted wisp.");
+            }
+            views.Present(predicted);
+            if (!node.Visible || root.GetChildCount() != 1 || binds != 2 || releases != 1) {
+                throw new InvalidOperationException("Reappearing wisp should reuse one node with a fresh binding.");
+            }
+        } finally {
+            root.Free();
+        }
+    }
+
+    private void CheckInspector() {
+        using var packed = new PackedScene();
+        var saved = (Mode, Transport, Port);
+        Mode = PlayMode.Watch;
+        Transport = RoomTransport.Datagram;
+        Port = 34345;
+        if (packed.Pack(this) != Error.Ok) {
+            throw new InvalidOperationException("Failed to pack Beacon's scene.");
+        }
+        var copy = packed.Instantiate<Main>();
+        try {
+            if (copy.Mode != Mode || copy.Transport != Transport || copy.Port != Port ||
+                copy.Encounter.Freeze() != Encounter.Freeze() || copy.Wisp == null) {
+                throw new InvalidOperationException("The saved scene lost play settings or references.");
+            }
+        } finally {
+            copy.Free();
+            (Mode, Transport, Port) = saved;
+        }
+    }
+
+    private void CheckSave() {
+        using var buffer = new MemoryStream();
+        var protocol = Network.Protocol(_rules);
+        _game.Save(buffer, protocol);
+        buffer.Position = 0;
+        using var loaded = Battle.Start(_rules);
+        Snapshot.Load(buffer, loaded.Session, protocol);
+        using var resumed = loaded.Local(Battle.Hz, Controls.Companion, finished: state => state.FinishedAt > 0);
+        if (StateHash.Match(resumed.Frames(0).Verified) != StateHash.Match(_game.Frames(0).Verified) ||
+            resumed.VerifiedTick != _game.VerifiedTick || resumed.Tick() == _game.Finished) {
+            throw new InvalidOperationException("The saved game did not resume at the last verified tick.");
+        }
+    }
+
+    private static void CheckListen(RoomTransport transport) {
+        var rules = Rules.Standard with { Duration = Battle.Hz };
+        var protocol = Network.Protocol(rules);
+        static bool Finished(BattleState state) => state.FinishedAt > 0;
+        using var host = Battle.Start(rules).Listen(
+            protocol,
+            Controls.Companion,
+            new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0),
+            Finished,
+            new RoomOptions { Transport = transport }
+        );
+        using var guest = Battle.Start(rules).Join(
+            protocol,
+            Controls.Companion,
+            "127.0.0.1",
+            host.ListeningPort,
+            finished: Finished,
+            transport: transport
+        );
+        long deadline = System.Environment.TickCount64 + 5000;
+        while ((!host.Finished || !guest.Finished) && System.Environment.TickCount64 < deadline) {
+            host.Tick();
+            guest.Tick();
+            guest.Tick();
+        }
+        if (!host.Finished || !guest.Finished || host.VerifiedTick != rules.Duration || host.LocalPlayer == guest.LocalPlayer ||
+            guest.PredictedTick != guest.VerifiedTick || guest.PendingInputs != 0 ||
+            host.Frames(0).Verified.Difference(guest.Frames(0).Verified) != null) {
+            throw new InvalidOperationException($"In-game hosting failed with {transport}.");
+        }
+        // Keep the result screen alive. The same port must already be available for the next game.
+        using var rematch = Battle.Start(rules).Listen(
+            protocol,
+            Controls.Companion,
+            new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, host.ListeningPort),
+            Finished,
+            new RoomOptions { Transport = transport }
+        );
+    }
+
+    private static void CheckStalledInput() {
+        var protocol = Network.Protocol(Rules.Standard);
+        using var server = Battle.Start(Rules.Standard);
+        using var room = new LocalServer<Controls, Effect>(server.Session, protocol);
+        var pending = Buttons.None;
+        using var first = Battle.Start(Rules.Standard).Join(protocol, (_, _) => new Controls(0, 0, pending), "127.0.0.1", room.Port);
+        first.Accepted += () => pending = Buttons.None;
+        long deadline = System.Environment.TickCount64 + 5000;
+        int window = server.Session.PredictionWindow;
+        int accepted = 0;
+        first.Accepted += () => accepted++;
+        while (System.Environment.TickCount64 < deadline) {
+            room.Pump();
+            int before = accepted;
+            first.Tick();
+            if (first.PredictedTick == window && accepted == before) {
+                break;
+            }
+        }
+        pending = Buttons.Pulse;
+        if (first.PredictedTick != window || first.PendingInputs != 0 || accepted != window || first.Tick() || pending != Buttons.Pulse) {
+            throw new InvalidOperationException("A stalled tick consumed a button press.");
+        }
+        int target = accepted + 2;
+        using var second = Battle.Start(Rules.Standard).Join(protocol, (_, _) => default, "127.0.0.1", room.Port);
+        int pulses = 0;
+        first.Confirmed += notice => pulses += notice.Value.Kind == EffectKind.Pulse ? 1 : 0;
+        while (first.VerifiedTick < target && System.Environment.TickCount64 < deadline) {
+            room.Pump();
+            room.Step();
+            first.Tick();
+            second.Tick();
+        }
+        if (first.VerifiedTick < target || pending != Buttons.None || pulses != 1) {
+            throw new InvalidOperationException("Resuming should consume the held pulse once.");
+        }
+        using var third = Battle.Start(Rules.Standard).Join(protocol, Controls.Companion, "127.0.0.1", room.Port);
+        while (!third.Disconnected && System.Environment.TickCount64 < deadline) {
+            room.Pump();
+            third.Tick();
+        }
+        if (third.DisconnectReason != "No seat available." || third.PredictedTick != 0) {
+            throw new InvalidOperationException($"Expected a full room refusal, got '{third.DisconnectReason}'.");
+        }
+    }
+}

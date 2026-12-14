@@ -4,8 +4,8 @@ using Tick = Unified.GameFrame<Playground.PlaygroundState, Playground.Shot, Play
 
 namespace Playground;
 
-public struct Runner(int slot, CharacterState motion) {
-    public int Slot = slot;
+public struct Runner(PlayerRef player, CharacterState motion) {
+    public PlayerRef Player = player;
     public CharacterState Motion = motion;
     public bool Finished;
 }
@@ -47,7 +47,7 @@ public readonly record struct Course(Entity Shuttle, Entity Finish) {
             var entity = frame.Create();
             float z = game.SlotCount == 1 ? 0 : slot == 0 ? -0.55f : 0.55f;
             var character = Motor.Spawn(physics, entity, new Vector3(-6.5f, 0, z));
-            frame.Add(entity, new Runner(slot, character));
+            frame.Add(entity, new Runner(game.PlayerAt(slot), character));
             frame.Add(entity, new Piece(slot == 0 ? Shape.Runner : Shape.Partner));
             frame.Add(entity, physics.Read(entity));
         }
@@ -61,7 +61,7 @@ public readonly record struct Course(Entity Shuttle, Entity Finish) {
         physics.SetVelocity(course.Shuttle, new Vector3(0, 0, direction));
         foreach (var player in frame.Query().With<Runner>()) {
             ref var runner = ref frame.Edit<Runner>(player);
-            var input = game.Input(runner.Slot);
+            var input = game.Input(runner.Player);
             Motor.Move(physics, ref runner.Motion, new Fix2(input.X, input.Z), input.Launch, StepTime);
         }
 

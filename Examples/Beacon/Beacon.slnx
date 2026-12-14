@@ -1,0 +1,12 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="ExportDebug" />
+    <BuildType Name="ExportRelease" />
+  </Configurations>
+  <Project Path="Beacon.csproj" />
+  <Project Path="Simulation/Beacon.Simulation.csproj" />
+  <Project Path="../../Packages/Unified/Unified.csproj" />
+  <Project Path="../../Packages/Unified.Analyzers/Unified.Analyzers.csproj" />
+  <Project Path="../../Packages/Unified.Godot/Unified.Godot.csproj" />
+</Solution>

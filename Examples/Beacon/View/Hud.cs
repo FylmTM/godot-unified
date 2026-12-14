@@ -1,5 +1,6 @@
 using Godot;
 using Unified;
+using Unified.Godot;
 
 namespace Beacon.View;
 
@@ -33,30 +34,45 @@ internal partial class Hud : CanvasLayer {
         return label;
     }
 
-    private (int Integrity, int Seconds, int Defeated, bool Waiting, bool Finished, bool Disconnected)? _last;
+    private (int Integrity, int Seconds, int Defeated, bool Finished, string? Status)? _last;
     private (PlayerRef Player, int Dash, int Pulse)? _cooldowns;
 
-    public void Present(in ViewFrames views, PlayerRef local, Rules rules, bool online, bool replay, bool disconnected) {
+    public void Reset() {
+        _last = null;
+        _cooldowns = null;
+        _action.Text = "";
+    }
+
+    public void Present(in ViewFrames views, PlayerRef local, Rules rules, PlayMode mode, string? status) {
+        bool online = mode is PlayMode.Listen or PlayMode.Online or PlayMode.Watch;
+        bool replay = mode == PlayMode.Replay;
         ref readonly var state = ref views.Verified.State<BattleState>();
         var players = views.Predicted.Read(views.Predicted.State<BattleState>().Heroes);
         if (_last == null) {
-            _title.Text = "B E A C O N     /     " + (replay ? "REPLAY" : online ? "CO-OP" : "SOLO");
+            string title = mode switch {
+                PlayMode.Listen => "HOST",
+                PlayMode.Online => "CO-OP",
+                PlayMode.Watch => "SPECTATING",
+                PlayMode.Replay => "REPLAY",
+                _ => "SOLO"
+            };
+            _title.Text = "B E A C O N     /     " + title;
             _help.Text = replay ? "R   Replay" : "WASD   Move      SPACE   Dash      E   Pulse      Auto-fire in range";
             if (!online && !replay) {
                 _help.Text += "      R   Restart";
+            } else if (mode == PlayMode.Watch) {
+                _help.Text = "Watching the verified game";
             }
         }
         int seconds = (rules.Duration - views.Verified.Tick + Battle.Hz - 1) / Battle.Hz;
-        bool waiting = online && views.Verified.Tick == 0;
-        var score = (state.Integrity, seconds, state.Defeated, waiting, state.FinishedAt > 0, disconnected);
+        var score = (state.Integrity, seconds, state.Defeated, state.FinishedAt > 0, status);
         if (_last != score) {
             _last = score;
             _beacon.Text = $"Integrity    {state.Integrity} / {rules.Integrity}";
             _time.Text = $"Hold for   {seconds} s";
             _count.Text = $"Wisps shattered    {state.Defeated}";
-            _banner.Text = disconnected ? "Disconnected    R to resume"
-                : state.FinishedAt > 0 ? state.Integrity > 0 ? "Beacon defended" : "Beacon lost"
-                : waiting ? "Waiting for both players" : "";
+            _banner.AddThemeFontSizeOverride("font_size", status == null ? 34 : 21);
+            _banner.Text = status ?? (state.FinishedAt > 0 ? state.Integrity > 0 ? "Beacon defended" : "Beacon lost" : "");
         }
         foreach (var id in players) {
             ref readonly var hero = ref players.Read(id);

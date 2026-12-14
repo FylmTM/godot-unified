@@ -1,72 +1,149 @@
 # Play, correct and replay a match
 
-[Beacon](../Examples/Beacon) uses one simulation project in a Godot game
-and a .NET console server. Run from the repository root with .NET 11.
-Use the Godot 4.8 .NET console executable for `godot`.
+[Beacon](../Examples/Beacon) runs the same 64 Hz rules in a Godot game and a
+.NET console server. Run from the repository root with .NET 11. Use the
+Godot 4.8 .NET console executable for `godot`.
 
-## Try it
+## Play with a friend
+
+Build once with `dotnet build Examples/Beacon`. Run the game to start
+solo, then press **F2** or click **Room**. On one PC, keep
+`127.0.0.1` and the default port. Select **Host** in one instance and
+**Join** in another. A third player can choose **Watch**. On a trusted
+LAN enter the host's private IPv4 address in both games. Match the port
+and UDP setting. The menu leaves gameplay running with neutral local
+controls. Press Escape to return.
+
+After a disconnect, choose **Reconnect** or press R in the same game
+to reclaim your seat. If verified progress stops, the game shows a
+waiting message. After the match the host can choose **Host again**
+and the other player can join the new game. **Start solo** leaves
+the current match and starts a fresh game with a companion. During live
+play, Join and Watch cannot replace a player. Leaving deliberately drops
+your ticket. For a fresh two-player match, restart the host too.
+
+For a scripted game, start two terminals.
 
 ```powershell
-dotnet run --project Examples/Beacon/Server -c Release -- check
-dotnet build Examples/Beacon
-godot --path Examples/Beacon
+godot --path Examples/Beacon -- --listen 32717
+godot --path Examples/Beacon -- --join 32717 --bot
 ```
 
 Defend the crystal for 45 seconds. Walk with WASD, dash with Space and
-press E to burn nearby wisps. Both heroes shoot automatically. Press R to
-restart. In solo play the second hero patrols automatically. The 3D models
-and animations come from [KayKit Adventurers](../Examples/Beacon/Assets/License.txt).
+press E to burn nearby wisps. Both heroes shoot automatically. Omit
+`--bot` to play the second hero. Use `--watch 32717` in a third process to
+spectate. With no arguments the second player is a local companion.
 
-To play a network match, start the following in three terminals. Choose a
-new recording name each run. Create `.out` first if needed. Omit `--bot` to
-control the second player too.
+Use matching builds throughout a room. TCP is the default. Add `--udp` to **every** process to try reliable
+ordered datagrams. To use a trusted LAN, pass `--host` and the host's LAN
+IP to each game, including the listener. The default binds to loopback.
+Anyone who can reach the room can request a vacant seat or spectate.
+Traffic and bearer tickets are unencrypted. Keep rooms on a trusted network.
+There is no matchmaking, account authentication, NAT traversal or host migration.
+
+A listening game runs a second simulation for the referee. Add
+`--record <new-file>` to the listener to capture its verified rows. Closing that
+game ends the room. To keep it running independently and record a match,
+use a dedicated server instead of the listener. Use a new recording path.
 
 ```powershell
-dotnet run --project Examples/Beacon/Server -c Release -- serve .out/battle.uni
+New-Item -ItemType Directory -Force .out
+dotnet run --project Examples/Beacon/Server -c Release -- serve .out/battle.uni 32717 127.0.0.1
 godot --path Examples/Beacon -- --join 32717
 godot --path Examples/Beacon -- --join 32717 --bot --drop
 ```
 
-The room pauses when a player disconnects. The bot disconnects two seconds
-in, then rejoins. After a lost connection press R in the same client to
-retry. Keep both game instances processing when unfocused. The server
-stops when the verified battle ends.
+The last command disconnects and reconnects once. R retries a lost
+connection in a human-controlled game. To resume after a process restart,
+pass the original private `--ticket <guid>` to both launches. Two attempts
+on one machine use a monotonic timestamp to reject a delayed older hello.
+A ticket is a credential, keep it out of scenes, logs and recordings.
+
+After the match compare the last tick, integrity, defeats and digest with
+the server report. The Godot replay also draws the game.
 
 ```powershell
 dotnet run --project Examples/Beacon/Server -c Release -- replay .out/battle.uni
 godot --path Examples/Beacon -- --replay (Resolve-Path .out/battle.uni).Path
 ```
 
-The server and replay print the last tick and state digest. The game prints
-the same information to the console. The server uses `Rules.Standard`.
-Changing the [Inspector resource](../Examples/Beacon/View/Encounter.cs)
-is useful for solo iteration. The server and all clients must agree on those
-rules to play together.
+The server uses `Rules.Standard` by default. To share Inspector edits,
+run the game once with `--save-rules <new-json-path>`. Pass the same
+`--rules <json-path>` to the server, clients and replays. Use absolute paths.
 
-## What the game supplies
+## What happens to a dash?
 
-1. [Controls](../Examples/Beacon/Simulation/Controls.cs) implements
-   `IGameInput<Controls>`. Encode fields explicitly and throw
-   `InvalidDataException` on invalid values. A dash is a button press.
-   The [predictor](../Examples/Beacon/Simulation/Battle.cs) repeats the
-   last heading and clears presses.
-2. [Network](../Examples/Beacon/Simulation/Network.cs) identifies the rules,
-   tick rate, number of players and input format. Increment the game version
-   when a rule, schema or encoding changes. Use [StateHash.Match](State.md#finding-disagreements)
-   for games using integer-backed state and components. Games using physics
-   need a custom digest. A missing field can hide a disagreement.
-3. [The host](../Examples/Beacon/View/Main.cs) owns the clock. Call
-   `client.Pump()` to receive and reconcile. Call `client.Advance(input)`
-   once per requested tick. Keep pending buttons if it returns false.
-   A full prediction window stops advancement until final input arrives.
-   Draw the [views](Views.md) separately.
-4. [The server](../Examples/Beacon/Server/Program.cs) pumps connections and
-   calls `server.Step()` at 64 Hz. Each step needs one input per player.
-   The server runs the rules, then sends the inputs, player IDs and state
-   digest for the tick. A mismatch stops the client before that tick's
-   effects are published. Earlier speculative effects can already be visible.
+1. [Controls](../Examples/Beacon/Simulation/Controls.cs) encodes direction
+   and presses. `Decode` rejects illegal actions. A game's inputs must have
+   a canonical encoding of 1–256 bytes. The predictor repeats heading and
+   clears presses. [Network](../Examples/Beacon/Simulation/Network.cs)
+   fingerprints the rules and version. Change the version for incompatible
+   schema, code or input changes.
+2. The host samples only when `client.CanAdvance`. It submits the press for
+   `client.InputTick + 1`. Clear it only after `Advance` accepts it. The
+   Godot host exposes this as `Accepted`. The client retains that sample
+   through retransmission. An action can still fail a gameplay cooldown.
+3. The server pumps connections and calls `Step` on its clock. A step
+   requires every connected player's input. This preserves commands during
+   a stall. A slow or unreachable player can slow or pause the group.
+   `RoomOptions.IdleTimeout` bounds a wait for a missing player's input.
+   When finishing, call `Drain` or pump until `Drained` with a deadline.
+   TCP confirms a local write. UDP waits for peer acknowledgements.
+4. The server runs the rules. It sends a final row containing member IDs,
+   controls and a state digest. The client batches available rows, rolls
+   back once to the first changed tick and checks every digest before
+   publishing rewards. Spectators only step verified rows.
+5. The client first retries a bad prediction from its last verified
+   checkpoint. On persistent disagreement it requests one fresh base
+   from the referee. A second persistent disagreement ends the connection.
+   Inspect `LastMismatch` even after recovery. Clear speculative effects on
+   `Resynchronized`. A restored snapshot skips historical rewards.
 
-## Record any session
+The default raw client stops sampling at the prediction limit. Godot
+also holds up to 16 accepted future inputs when a round trip exceeds
+that limit. This costs local input latency while keeping the checkpoint
+ring small. The server reports queue depth to help the client reduce lag
+after a stall. A stalled start accepts at most one prediction window.
+The Debug panel shows how many accepted samples still await prediction.
+
+## Seats and recovery
+
+A room has 2–32 slots. By default all must connect. For a changing roster,
+initialize the match with empty `PlayerRef` entries and configure the server.
+
+```csharp
+var options = new RoomOptions {
+    MinimumPlayers = 1,
+    ContinueOnDisconnect = true,
+    Transport = RoomTransport.Datagram
+};
+using var room = new LocalServer<Controls, Effect>(match.Session, protocol, port: 32717, options: options);
+```
+
+Unclaimed slots get neutral controls. A disconnected member keeps their
+identity and seat. Continuing requires the minimum number of connections.
+`room.Release(member)` retires the identity permanently, so the next
+occupant gets a new one. Close admission with `room.Open = false` while
+allowing existing players to return. `RoomRejectedException.Reason` explains
+a failed handshake. The Godot host surfaces it as `DisconnectReason`.
+
+A warm reconnect resends unsent controls and receives missing rows.
+A cold join loads a [verified table snapshot](State.md) in a scratch game
+or replays a bounded journal of final inputs for worlds with entities or
+native physics. Native pointers never cross processes. Transfers are
+checked before replacement. Snapshot transfers are capped at 32 MiB.
+The journal defaults to 64 MiB per room. It stores whole rows from the
+beginning and stops growing when full. Play continues. A world requiring
+journal recovery can no longer admit cold joins once that history expires.
+Check `CanJoin` and `CanWatch` before offering the actions.
+
+## Recording and diagnosis
+
+A dedicated server can use `using var capture = room.Record(stream)` to
+reuse the exact rows already encoded for its players. If all rows are
+still in memory, recording can start mid-match and include earlier ticks.
+
+For an offline session, subscribe before tick one. The callback borrows the frame and input span for its call.
 
 ```csharp
 using (var recording = new Recording<Controls>(stream, protocol)) {
@@ -79,10 +156,10 @@ using (var recording = new Recording<Controls>(stream, protocol)) {
 }
 ```
 
-Start at tick zero. Each verified tick contributes one row even if a single
-reconciliation finalizes several ticks. The callback borrows the frame and
-input span for that call only. Disposal writes the end marker and leaves
-the stream open. Play from the beginning with a new session.
+Disposal writes an end marker and leaves the stream open. Seek to zero
+before playback. Compare two runs at the same verified tick. A difference
+can name a table row and field, for example `Loot#1[0].Value 17 vs 18`.
+Hidden native solver differences are reported at the extension level.
 
 ```csharp
 var playback = new Playback<Controls>(stream, protocol);
@@ -91,22 +168,8 @@ while (playback.Step(session)) {
 }
 ```
 
-Seek a reused stream to zero first. Playback checks the header, tick order,
-roster, input encoding, game digest and end marker. The digest checks state.
-It cannot detect every possible input edit or authenticate the sender.
-
-## Limits
-
-This is a trusted TCP loopback room. Two to 32 seats start occupied,
-assigned in connection order. Reconnection needs the existing client,
-session and in-memory ticket. It replays missed rows and resends pending
-inputs inside the prediction window. A lost process can leave the room
-waiting indefinitely. Recording supports changing membership, while the
-room keeps its original roster. Internet transport, matchmaking, admission
-control, new players joining mid-game and portable snapshots remain open.
-
-[Network checks](../Tests/Toy/NetworkChecks.cs) cover reconnecting with both
-missing and outstanding inputs, rejecting replacement clients, changing
-members in a recording, truncated streams and invalid digests. The
-[game checks](../Examples/Beacon/Server/Verification.cs) compare every
-finalized frame and ordered event against an uninterrupted run.
+[Recovery checks](../Tests/Toy/NetworkRecovery.cs) exercise a wrong digest,
+expired identity, closed admission, cold recovery and buffered rejoin.
+[The UDP test](../Tests/Toy/ImpairedRoom.cs) drops, duplicates and reorders
+packets through a real loopback socket. It also transfers a snapshot larger
+than the packet window. These tests complement cross-machine playtests.

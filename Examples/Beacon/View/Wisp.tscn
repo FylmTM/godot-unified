@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Amethyst"]
+albedo_color = Color(0.792, 0.482, 0.98, 1)
+roughness = 0.85
+emission_enabled = true
+emission = Color(0.792, 0.482, 0.98, 1)
+emission_energy_multiplier = 0.8
+
+[sub_resource type="SphereMesh" id="Gem"]
+material = SubResource("Amethyst")
+radius = 0.29
+height = 0.58
+radial_segments = 6
+rings = 2
+
+[node name="Wisp" type="MeshInstance3D"]
+mesh = SubResource("Gem")

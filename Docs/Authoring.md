@@ -1,96 +1,115 @@
-# Authoring and views
+# Author a game in Godot
 
-## Working direction
+Start with [Minimal](../Examples/Minimal). Its [rules](../Examples/Minimal/Simulation/Game.cs)
+are ordinary C#. The [scene](../Examples/Minimal/View/Main.tscn) holds two pilot
+nodes, a camera and lights. Each pilot's [script](../Examples/Minimal/View/PilotView.cs)
+exports a timeline and smoothing time. In the Inspector, drag each pilot onto
+the root node's matching property. A missing reference fails at startup with
+the names of the properties to fix.
 
-Use C# across gameplay, presentation and tests. Keep simulation independent
-of the host so a gameplay test can run without opening Godot. Integrate the
-authoring and presentation layers closely with Godot's scenes, resources,
-inspector and ordinary nodes. Keep library source separate from game source.
+Use [Beacon](../Examples/Beacon) when a game needs a separate executable.
+Its [simulation project](../Examples/Beacon/Simulation/Beacon.Simulation.csproj)
+references Unified. A [console server](../Examples/Beacon/Server/Program.cs)
+and [Godot game](../Examples/Beacon/View/Main.cs) share those rules. The
+server runs without Godot. Both clients read the same typed game state as
+headless tests.
 
-Declare gameplay types in ordinary C#. Use automatic source generation for
-infrastructure when it eliminates meaningful boilerplate. Generated files
-stay out of version control. Avoid a separate declaration language, manual
-generation commands and a collection of required configuration files.
-Use compiler diagnostics or analyzers for mistakes that can be detected early.
+## Start a new game
 
-Evaluate integration through a small game that depends on the library.
-Try binding a scene node to a typed view, editing an asset in the inspector
-and starting a headless test of the same feature. Check what the author
-must configure, how a renamed node fails and how long a small edit takes
-to compile. Compare any proposed generator with ordinary Godot C# code.
+With the .NET 11 SDK and Godot 4.8 .NET installed, run the following
+from the Unified checkout. Use the Godot console executable for `godot`.
 
-Keep inspector exports in handwritten C# for now.
-In a build test, a property generated from a game type compiled but was
-missing from Godot's property and serialization metadata. Check that the
-editor can save and reload an exported value before relying on it.
+```sh
+dotnet new install ./Examples/Minimal
+dotnet new unified-game -n OpalRun -o ../OpalRun
+dotnet build ../OpalRun -warnaserror
+godot --headless --audio-driver Dummy --path ../OpalRun -- --check
+```
+
+Open the new `project.godot` in Godot to play. The template copies the
+tested race, scene and checks. It renames the C# namespace, project,
+solution and Godot assembly. Choose a valid C# name. Change the route
+in `Simulation/Game.cs`, rebuild, and rerun the same headless check.
+
+The default checkout path is `../godot-unified` from the generated game.
+Pass `--checkout ../another-name` for another layout. For a standalone
+game use `--packageVersion 0.1.0-local.1` after
+[configuring the feed](#switching-without-editing-the-game).
 
 ## Developing a game alongside Unified
 
-During development, import [Unified.props](../Unified.props) in each
-project that declares filters. For a simulation project one directory
-below a game checkout next to this repository, put this inside `Project`.
+Use the pinned .NET 11 SDK and Godot 4.8 .NET. In a separate simulation
+project one directory below a game checkout next to this repository, put
+this inside `Project`.
 
 ```xml
 <Import Project="../../godot-unified/Unified.props" />
 ```
 
-The import supplies a runtime project reference and a compiler analyzer
-reference. Build the game normally to pick up changes to either. A project
-reference to the runtime alone does not run generators in the game.
-For a different checkout layout, use an MSBuild property for the directory
-and set it locally. Keep machine-specific paths out of the game.
-
-To try a pinned build, run `dotnet pack Packages/Unified -c Release -o .out/feed`
-and use that local feed with a single `Unified` package reference in
-place of the import. Give each new package a distinct version to avoid
-the NuGet cache. The package carries the generator under `analyzers/dotnet/cs`.
-
-For optional [physics](Physics.md), set the property before the import.
+For a Godot game in the game checkout root, add the host to the Godot
+project. Omit the `ItemGroup` for a single project like Minimal.
 
 ```xml
 <PropertyGroup>
-  <UnifiedPhysics>true</UnifiedPhysics>
+  <UnifiedGodot>true</UnifiedGodot>
 </PropertyGroup>
-<Import Project="../../godot-unified/Unified.props" />
+<Import Project="../godot-unified/Unified.props" />
+<ItemGroup>
+  <Compile Remove="Simulation/**/*.cs;Server/**/*.cs" />
+  <ProjectReference Include="Simulation/MyGame.Simulation.csproj" />
+</ItemGroup>
 ```
 
-For a packaged game, pack both projects with the same version and reference
-only `Unified.Physics`. It brings in the runtime and filter generator.
+Keep a `.gdignore` in each nested .NET project so the editor skips that
+project's build products. See [Beacon.csproj](../Examples/Beacon/Beacon.csproj).
+For an optional solver, set `<UnifiedPhysics>true</UnifiedPhysics>` in
+the simulation project before the import. To bake a 3D level, enable both
+`UnifiedGodot` and `UnifiedPhysics` on the host. This adds the Godot level
+adapter, while a dedicated server keeps its ordinary simulation reference.
 
-```sh
-dotnet pack Packages/Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
-dotnet pack Packages/Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
+The import supplies the runtime and a compiler analyzer. Enable the
+[arithmetic checks](Arithmetic.md) in the simulation's `.editorconfig`.
+Keep the section scoped to gameplay so ordinary Godot rendering math can
+use floats. Adjust the glob to fit the location of your file.
+
+```ini
+[Simulation/**.cs]
+dotnet_diagnostic.UNI002.severity = error
+dotnet_diagnostic.UNI003.severity = error
 ```
 
 ### Switching without editing the game
 
-When both modes are useful, configure the package feed once. Use a conditional
-import in the simulation project in place of the unconditional import above.
-Pin the package version available in that feed.
+Pack the projects you use with a shared version. Change the version for
+each new build to avoid a stale NuGet cache. Add the output directory to
+your NuGet sources.
+
+```sh
+dotnet pack Packages/Unified -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Packages/Unified.Godot -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Packages/Unified.Physics -c Release -o .out/feed -p:Version=0.1.0-local.1
+dotnet pack Packages/Unified.Physics.Godot -c Release -o .out/feed -p:Version=0.1.0-local.1
+```
+
+Replace the unconditional import with a conditional import in each project.
+Use `Unified.Godot` in the host (or `Unified.Physics.Godot` with level baking), `Unified` in a standalone simulation or
+`Unified.Physics` in a simulation with the solver. Each package brings
+in the runtime. Keep the corresponding local properties above the import.
 
 ```xml
-<PropertyGroup>
-  <UnifiedPhysics>true</UnifiedPhysics>
-</PropertyGroup>
 <Import Project="$(UnifiedCheckout)/Unified.props" Condition="'$(UnifiedCheckout)' != ''" />
 <ItemGroup Condition="'$(UnifiedCheckout)' == ''">
-  <PackageReference Include="Unified.Physics" Version="[0.1.0-local.1]" />
+  <PackageReference Include="Unified.Godot" Version="[0.1.0-local.1]" />
 </ItemGroup>
 ```
 
 Set `UnifiedCheckout` to an absolute checkout directory in the environment
 used by the game and IDE. Clear it to return to the package. For one build,
 pass `-p:UnifiedCheckout=/path/to/godot-unified` to `dotnet build`.
-Allow restore when switching. A Godot host referencing that simulation
-project needs no additional import unless it declares filters of its own.
-
-### Build dependencies
-
-The runtime targets .NET 11 with no package dependencies. The generator
-targets .NET Standard 2.0 and uses Microsoft's MIT-licensed Roslyn C#
-package privately. Pinning the compiler API keeps the generator compatible
-with compiler hosts without depending on the SDK installation layout. Its compiler
-and support packages are build inputs and stay out of the game's output.
+Allow restore when switching. The runtime has no package dependencies.
+The analyzer uses Roslyn privately. The host uses GodotSharp 4.8, the
+same managed API as the games. No editor plugin or generation command is
+required.
 
 ### Export checks
 
@@ -111,43 +130,43 @@ Check the export log for errors, then run the exported game with
 For a physics game, also verify the native library and license in the
 exported files.
 
-## Assets and levels
+## Edit and share a match
 
-Typed assets hold configuration shared across frames. Gameplay refers to an
-asset by identity. Its contents must remain stable during play and agree
-across participants. Mutable per-instance values belong in the frame.
+Open [Beacon's scene](../Examples/Beacon/View/Main.tscn). Expand the
+[Encounter resource](../Examples/Beacon/View/Standard.tres), edit the
+spawn interval and use **Check match rules**. The output shows the
+rules fingerprint to compare with the server. Save the resource. The
+[script](../Examples/Beacon/View/Encounter.cs) freezes these properties
+into [Rules](../Examples/Beacon/Simulation/Rules.cs) once at startup.
+Editing the resource later leaves the running simulation unchanged.
 
-For a single configuration asset, start with the
-[crowd settings](../Examples/Horde/View/SwarmSettings.cs). Godot edits a
-Resource. At startup, `Freeze()` validates it and returns a small immutable
-record struct. Gameplay captures that value, so a later edit to the
-Resource cannot change replay. A shared asset registry remains open.
+On the scene root, **Play** selects local, listen, online, watch or replay.
+The host can also take [command-line overrides](Networking.md). Set
+**Wisp** to a [PackedScene](../Examples/Beacon/View/Wisp.tscn) with a
+`MeshInstance3D` root to change how enemies look. Editing this scene has
+no effect on simulation state.
 
-An author should be able to place a pressure plate and a door in a scene,
-edit the required player count, link the door, then run a headless test of
-the same interaction. If converting the scene to simulation data requires
-baking, make that step automatic and ensure stale data is detectable.
+To use Inspector values in a separate process, write the validated rules
+to a new file. Use the Godot .NET console executable for `godot`.
+Use a fresh filename for each export.
 
-Open questions include how to identify assets, express polymorphic behavior,
-turn scene references into simulation references and validate content.
+```powershell
+dotnet build Examples/Beacon
+$rules = Join-Path (Get-Location) 'encounter.json'
+godot --headless --audio-driver Dummy --path Examples/Beacon -- --save-rules $rules
+godot --headless --audio-driver Dummy --path Examples/Beacon -- --check --rules $rules
+dotnet run --project Examples/Beacon/Server -c Release -- serve battle.uni --rules $rules
+```
 
-## Presentation
+Pass `--rules $rules` to the players, spectators and replay readers too.
+The file holds duration in ticks, spawn interval, integrity and seed.
+The reader rejects malformed settings. A mismatched fingerprint prevents
+a client or recording from silently running different rules.
 
-Use ordinary Godot nodes for entity views and UI. A view reads the frame
-appropriate to the effect. The intended boundary prevents presentation code
-from mutating gameplay state. UI actions enter the simulation through inputs
-or commands.
-
-[Drawing a corrected game](Views.md) follows both pilots in Minimal through
-the same late stop. A typed Godot node chooses its timeline and smoothing
-independently. The host passes borrowed frames to the node each render.
-Exponential smoothing needs only the displayed pose and current target.
-Partial prediction and snapshot interpolation remain open.
-
-Use individual nodes for a few animated actors. For a crowd of identical
-objects, the [2D example](../Examples/Horde/View/Display.cs) builds transforms
-in a reusable array and submits them to a MultiMesh once per update.
-
-Distinguish persistent state from one-shot effects. A door's pose follows
-its current state. Its sound can wait for confirmation or play immediately
-if the view handles a [retraction](Frames.md#events).
+Keep Inspector exports in handwritten C#. The
+[presentation checks](../Examples/Minimal/Checks/CheckPresentation.cs)
+save and reload a packed scene to catch properties that compile but
+disappear from Godot serialization. For more examples, follow the
+[crowd resource](../Examples/Horde/View/SwarmSettings.cs) and
+[view lifecycle](Views.md). For colliders and shared level data, see
+[physics](Physics.md).

@@ -4,7 +4,9 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UnifiedGodot>true</UnifiedGodot>
   </PropertyGroup>
+  <Import Project="../../Unified.props" />
   <ItemGroup>
     <Compile Remove="Simulation/**/*.cs;Server/**/*.cs" />
     <ProjectReference Include="Simulation/Beacon.Simulation.csproj" />

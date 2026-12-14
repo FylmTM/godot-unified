@@ -1,5 +1,6 @@
 using Godot;
 using Unified;
+using Unified.Godot;
 
 namespace Beacon.View;
 
@@ -7,16 +8,18 @@ internal sealed class Court {
     private readonly Adventurer[] _party;
     private readonly Node3D _root;
     private readonly MeshInstance3D _crystal;
-    private readonly List<MeshInstance3D> _wisps = [];
-    private readonly List<MeshInstance3D> _shots = [];
-    private readonly StandardMaterial3D _violet = Material(new Color("CA7BFA"), true);
+    private readonly TableViews<Wisp, MeshInstance3D> _wisps;
+    private readonly TableViews<Bolt, MeshInstance3D> _shots;
+    private float _time;
     private readonly StandardMaterial3D _fire = Material(new Color("FF8140"), true);
     private readonly StandardMaterial3D _bolt = Material(new Color("A6F8ED"), true);
     private readonly Dictionary<(int Tick, int Index), MeshInstance3D> _rings = [];
     private static readonly Color Mint = new("6DF5CE");
     private static readonly Color Gold = new("FFC471");
 
-    public Court(Node3D root) {
+    public Court(Node3D root, PackedScene wisp) {
+        _wisps = new(root, () => wisp.Instantiate<MeshInstance3D>(), ShowWisp);
+        _shots = new(root, () => Gem(0.12f, _bolt), ShowBolt);
         _root = root;
         var camera = new Camera3D {
             Projection = Camera3D.ProjectionType.Orthogonal,
@@ -42,7 +45,8 @@ internal sealed class Court {
             }
         });
         BuildFloor(root);
-        _crystal = Gem(root, 0.38f, _bolt);
+        _crystal = Gem(0.38f, _bolt);
+        root.AddChild(_crystal);
         _crystal.Scale = new Vector3(1, 1.8f, 1);
         Ring(root, 0.84f, Mint);
         root.AddChild(new OmniLight3D { LightColor = Mint, LightEnergy = 2, Position = Vector3.Up, OmniRange = 4 });
@@ -67,21 +71,9 @@ internal sealed class Court {
         float time = (float)views.Predicted.Tick / Battle.Hz;
         _crystal.Position = Vector3.Up * (1.1f + 0.12f * Mathf.Sin(time * 3));
         _crystal.Rotation = new Vector3(0, time, 0);
-        var enemies = views.Predicted.Read(state.Wisps);
-        int count = 0;
-        foreach (var id in enemies) {
-            ref readonly var enemy = ref enemies.Read(id);
-            var view = Rent(_wisps, count++, 0.29f, enemy.Burning > 0 ? _fire : _violet);
-            view.Position = Position(enemy.Position) + Vector3.Up * (0.53f + 0.1f * Mathf.Sin(time * 5 + id.Index));
-        }
-        HideTail(_wisps, count);
-        count = 0;
-        var bolts = views.Predicted.Read(state.Bolts);
-        foreach (var id in bolts) {
-            var view = Rent(_shots, count++, 0.12f, _bolt);
-            view.Position = Position(bolts.Read(id).Position) + Vector3.Up;
-        }
-        HideTail(_shots, count);
+        _time = time;
+        _wisps.Present(views.Predicted.Read(state.Wisps));
+        _shots.Present(views.Predicted.Read(state.Bolts));
         foreach (var (key, ring) in _rings) {
             float age = (views.Predicted.Tick - key.Tick) / 18f;
             ring.Visible = age < 1;
@@ -114,20 +106,25 @@ internal sealed class Court {
         }
     }
 
-    private MeshInstance3D Rent(List<MeshInstance3D> pool, int index, float radius, Material material) {
-        if (pool.Count == index) {
-            pool.Add(Gem(_root, radius, material));
-        }
-        var view = pool[index];
-        view.MaterialOverride = material;
-        view.Visible = true;
-        return view;
+    private void ShowWisp(MeshInstance3D node, Handle<Wisp> id, in Wisp enemy, bool spawned) {
+        node.MaterialOverride = enemy.Burning > 0 ? _fire : null;
+        node.Position = Position(enemy.Position) + Vector3.Up * (0.53f + 0.1f * Mathf.Sin(_time * 5 + id.Index));
     }
 
-    private static void HideTail(List<MeshInstance3D> pool, int count) {
-        for (int i = count; i < pool.Count; i++) {
-            pool[i].Visible = false;
+    private static void ShowBolt(MeshInstance3D node, Handle<Bolt> id, in Bolt bolt, bool spawned) =>
+        node.Position = Position(bolt.Position) + Vector3.Up;
+
+    internal void Reset(int tick) {
+        _wisps.Reset();
+        _shots.Reset();
+        foreach (var hero in _party) {
+            hero.Reset();
         }
+        foreach (var ring in _rings.Values) {
+            ring.Hide();
+            ring.QueueFree();
+        }
+        _rings.Clear();
     }
 
     private static StandardMaterial3D Material(Color color, bool glow) => new() {
@@ -138,13 +135,11 @@ internal sealed class Court {
         Roughness = 0.85f
     };
 
-    private static MeshInstance3D Gem(Node3D root, float radius, Material material) {
-        var node = new MeshInstance3D {
+    private static MeshInstance3D Gem(float radius, Material material) {
+        return new MeshInstance3D {
             Mesh = new SphereMesh { Radius = radius, Height = radius * 2, RadialSegments = 6, Rings = 2 },
             MaterialOverride = material
         };
-        root.AddChild(node);
-        return node;
     }
 
     public static MeshInstance3D Ring(Node3D root, float radius, Color color) {
@@ -178,7 +173,8 @@ internal sealed class Court {
         }
         foreach (int side in new[] { -1, 1 }) {
             for (int i = -8; i <= 8; i += 4) {
-                var lamp = Gem(root, 0.14f, Material(Gold, true));
+                var lamp = Gem(0.14f, Material(Gold, true));
+                root.AddChild(lamp);
                 lamp.Position = new Vector3(i, 0.2f, side * 5.85f);
             }
         }

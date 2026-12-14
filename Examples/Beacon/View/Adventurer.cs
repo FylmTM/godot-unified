@@ -27,6 +27,8 @@ internal sealed class Adventurer {
         Court.Ring(_pivot, 0.66f, color);
     }
 
+    internal void Reset() => _track.Reset();
+
     internal void Present(in ViewFrames views, in Hero actor) {
         float weight = _track.BlendWeight(views, actor.Player);
         var target = Court.Position(actor.Position);

@@ -3,16 +3,6 @@ using Tick = Unified.GameFrame<Beacon.BattleState, Beacon.Controls, Beacon.Effec
 
 namespace Beacon;
 
-public readonly record struct Rules(int Duration, int SpawnInterval, int Integrity, uint Seed) {
-    public static Rules Standard => new(45 * Battle.Hz, 18, 12, 731);
-
-    public void Validate() {
-        if (Duration is < Battle.Hz or > 36000 || SpawnInterval is < 4 or > 128 || Integrity is < 1 or > 1000) {
-            throw new ArgumentOutOfRangeException(nameof(Rules), "Expected 64–36000 ticks, 4–128 ticks between spawns and 1–1000 integrity.");
-        }
-    }
-}
-
 public enum EffectKind : byte { Pulse, Shatter, Breach, Victory, Defeat }
 public readonly record struct Effect(EffectKind Kind, Fix2 Position, PlayerRef Player = default);
 

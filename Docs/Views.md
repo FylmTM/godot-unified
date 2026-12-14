@@ -19,20 +19,88 @@ Check the timing of interactions when actors use different timelines.
 
 ## One host, one render pass
 
-Minimal drives the session in `_PhysicsProcess` and draws in `_Process`.
-The host constructs [ViewFrames](../Packages/Unified/Source/Presentation/ViewFrames.cs)
-once per render, even when no new simulation tick arrived.
+Use [Unified.Godot](Authoring.md#developing-a-game-alongside-unified) in
+the Godot project. Keep the match constructor in gameplay code so the
+same game still runs without a scene tree.
 
 ```csharp
-var frames = new ViewFrames(session.Predicted, session.Verified, delta, Game.TickRate);
+private GameHost<Race, Controls, Pickup> _game = null!;
+
+public override void _Ready() {
+    _game = Game.Start().Local(Game.TickRate, Sample, delayTicks: 6, delayedSlot: 1, finished: race => race.Winner != default);
+    _game.Confirmed += notice => Celebrate(notice.Value);
+}
+
+public override void _PhysicsProcess(double delta) => _game.Tick();
+
+public override void _Process(double delta) {
+    var frames = _game.Frames(delta);
+    var players = frames.Verified.Read(_game.Verified.Players);
+    foreach (var id in players) {
+        ref readonly var player = ref players.Read(id);
+        int slot = frames.Verified.SlotOf(player.Owner);
+        _pilots[slot].Present(frames, id);
+        _hud.Score(slot, player.Score);
+    }
+}
+
+public override void _ExitTree() => _game?.Dispose();
 ```
 
-Pass these frames to the views. Finish reading before the host submits inputs,
-reconciles, advances or disposes the session. A view can use either frame's
-components or game-owned state. [Beacon](../Examples/Beacon/View/Court.cs)
-selects a hero from a typed table on the local or remote timeline. Its
-[character view](../Examples/Beacon/View/Adventurer.cs) reads movement from
-the hero and blends the displayed position.
+Set **Physics Ticks per Second** to the game's tick rate. The
+[host](../Packages/Unified.Godot/Source/GameHost.cs) takes ownership of
+the match and checks the clock at startup. Dispose the old host before
+restarting. Only the host advances its session. Finish reading
+[ViewFrames](../Packages/Unified/Source/Presentation/ViewFrames.cs) and
+table rows before the next tick, correction, drain or disposal. Render
+even between ticks so motion can settle.
+
+## Collecting controls
+
+`Sample(int tick, PlayerRef player)` returns one player's controls. Local
+play polls each occupied slot. Online play polls the assigned player.
+Watching and replay need no controls. Store one-shot actions until
+`Accepted` fires. A full prediction window can leave an accepted input
+waiting in the client's buffer. `PendingInputs` counts those controls.
+When the buffer fills, the host stops polling. The client can retain and
+resend an accepted tick after a lost connection. Clearing a button in
+the sampling callback risks losing it.
+
+```csharp
+_game = Battle.Start(rules).Join(protocol, Sample, address, port, finished: state => state.FinishedAt > 0);
+_game.Accepted += () => _pressed = Buttons.None;
+_game.Resynchronized += _court.Reset;
+_game.Emitted += _court.Emit;
+_game.Retracted += _court.Retract;
+_game.Confirmed += _court.Confirm;
+```
+
+[Beacon](../Examples/Beacon/View/Launch.cs) also selects `Local`, `Listen`,
+`Watch` or `Replay`. Keep ticking to receive corrections. The finish
+predicate must use only its state argument. A listening host runs it on
+both the referee and player timelines. Finishing restores the last verified
+pose and cancels speculative effects from later ticks. Respond to
+`Disconnected` by showing `DisconnectReason` and offering a retry that
+calls `Reconnect()`. A fresh
+snapshot can replace the whole world. On `Resynchronized`, clear
+speculative effects and reset actor bindings. On an ordinary correction
+only the changed events are revoked. Beacon keys a pulse ring by tick
+and event index, removes it on retraction and lets it finish on confirmation.
+Minimal waits until confirmation before making a ring.
+
+Local play can delay one slot by up to the prediction window. To test
+a fixed duration, stop predicting at the time limit and call `Drain()`
+to reconcile one queued input per step. [Horde](../Examples/Horde/View/Main.cs)
+does this at the end of its run. [Playground](../Examples/Playground/View/Main.cs)
+delays only launch presses and uses `Flush()` to deliver the whole queue
+in one correction when the developer toggles delay off.
+
+## Following actors
+
+[Beacon](../Examples/Beacon/View/Court.cs) selects a hero from a typed
+table on the local or remote timeline. Its
+[character view](../Examples/Beacon/View/Adventurer.cs) reads movement
+from the hero and blends the displayed position.
 
 For actors with shorter lives, check for existence on the selected timeline
 before reading. For example, a guard can spawn or vanish during prediction.
@@ -58,6 +126,26 @@ with `new()`. Resolve each actor on its own timeline. A predicted spawn
 can be absent from the verified frame. Minimal's two pilots exist from
 tick zero until the end of the session, so both lookups always succeed.
 
+For a whole table use [TableViews](../Packages/Unified.Godot/Source/TableViews.cs).
+The scene owns the nodes. A factory returns a new, unparented `Node3D` or
+`CanvasItem`. A draw callback receives the node, handle, read-only row and
+a flag indicating a new binding.
+
+```csharp
+_wisps = new TableViews<Wisp, MeshInstance3D>(root, () => wisp.Instantiate<MeshInstance3D>(), ShowWisp);
+
+// In the render pass
+_wisps.Present(views.Predicted.Read(state.Wisps));
+```
+
+Nodes keep their binding while the same handle exists. When a row
+disappears, `Released` runs before the node is hidden and processing
+is disabled. Stop any independent tweens there. The next spawn can
+reuse that node. Initialize its pose and visual state when `spawned`
+is true. Call `Reset()` after changing matches or receiving a replacement
+world. For a large crowd sharing one mesh, use a
+[MultiMesh](../Examples/Horde/View/Display.cs) instead.
+
 ## Smoothing and resets
 
 Keep the displayed pose on the node. Call `BlendWeight` once per render
@@ -79,4 +167,27 @@ The [presentation checks](../Examples/Minimal/Checks/CheckPresentation.cs)
 exercise two renders between ticks, timeline changes, teleport reversal
 and saving Inspector overrides. The [race check](../Examples/Minimal/Checks/CheckRace.cs)
 covers a late stop that changes the winner and restarting after a win.
-For effects shown before confirmation, see [event retraction](Frames.md#events).
+[Beacon's checks](../Examples/Beacon/Checks/Check.cs) exercise node reuse,
+a stalled button press and resuming a saved match. See also
+[event retraction](Frames.md#events).
+
+## Inspecting a correction
+
+Press F1 in a Debug build of Beacon, Playground or Horde to open the
+[diagnostics panel](../Packages/Unified.Godot/Source/Diagnostics.cs).
+Compare the predicted and verified ticks, recent events and correction
+sizes. Compare digests only at matching verified ticks. In your own game,
+attach the panel once after the scene has entered the tree.
+
+```csharp
+#if DEBUG
+_game.AttachDiagnostics(this, state => $"Integrity {state.Integrity}");
+#endif
+```
+
+To save a table game at its last verified tick, call
+`_game.Save(stream, protocol)`. Load with
+`Snapshot.Load(stream, match.Session, protocol)` into a fresh matching
+game before calling `match.Local(...)`. The caller owns the stream.
+Pending inputs and unconfirmed effects stay behind. For a world with
+solver state, use an [input recording](Networking.md) instead.

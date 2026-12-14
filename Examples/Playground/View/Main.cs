@@ -189,7 +189,7 @@ public partial class Main : Node3D {
 
     private void Present() {
         var frames = _game.Frames(0);
-        var frame = _game.Finished ? frames.Verified : frames.Predicted;
+        var frame = frames.Predicted;
         foreach (var (entity, view) in _views) {
             var pose = frame.Read<BodyState>(entity);
             var p = pose.Position;
@@ -221,7 +221,7 @@ public partial class Main : Node3D {
             foreach (var entity in frame.Query().With<Runner>()) {
                 var runner = frame.Read<Runner>(entity);
                 string state = runner.Motion.Grounded ? "grounded" : "airborne";
-                result += $"     P{runner.Slot + 1} {state}";
+                result += $"     P{runner.Player.Id} {state}";
             }
         }
         _stats.Text = $"Predicted {frames.Predicted.Tick}     Verified {_game.VerifiedTick}     Replayed {_game.ReplayedTicks}     {result}";

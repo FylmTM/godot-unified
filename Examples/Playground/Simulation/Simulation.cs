@@ -64,7 +64,7 @@ public static class Simulation {
     }
 
     public static Protocol<Shot> Protocol(Scene scene, int players = 2, StaticLevel? level = null) {
-        const ulong version = 0x504C415900020000;
+        const ulong version = 0x504C415900030000;
         ulong rules = version + (ulong)scene;
         if (level != null) {
             StateHash key = default;
