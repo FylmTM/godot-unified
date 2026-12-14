@@ -72,7 +72,7 @@ _game.Accepted += () => _pressed = Buttons.None;
 _game.Resynchronized += _court.Reset;
 _game.Emitted += _court.Emit;
 _game.Retracted += _court.Retract;
-_game.Confirmed += _court.Confirm;
+_game.Confirmed += _ => _effects++;
 ```
 
 [Beacon](../Examples/Beacon/View/Launch.cs) also selects `Local`, `Listen`,
@@ -85,7 +85,8 @@ calls `Reconnect()`. A fresh
 snapshot can replace the whole world. On `Resynchronized`, clear
 speculative effects and reset actor bindings. On an ordinary correction
 only the changed events are revoked. Beacon keys a pulse ring by tick
-and event index, removes it on retraction and lets it finish on confirmation.
+and event index. Retraction removes it immediately. Otherwise the effect
+ages with the simulation so it pauses and rewinds with playback.
 Minimal waits until confirmation before making a ring.
 
 Local play can delay one slot by up to the prediction window. To test

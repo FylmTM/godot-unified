@@ -7,6 +7,7 @@ namespace Toy;
 internal static class SessionChecks {
     public static void Run() {
         CompoundInput();
+        VerifyRollback();
         WindowAndDuplicates();
         EventChanges();
         LateEventSubscriptions();
@@ -15,6 +16,22 @@ internal static class SessionChecks {
         foreach (int window in new[] { 1, 2, 8, 24 }) {
             DelayedInputs(window);
         }
+    }
+
+    private static void VerifyRollback() {
+        int outside = 0;
+        int published = 0;
+        using var effects = new Session<int, int>(1, _ => { }, frame => frame.Emit(++outside)) { VerifyRollback = true };
+        effects.Emitted += _ => published++;
+        Throws<InvalidDataException>(() => effects.Advance());
+        Check(published == 0);
+        using var state = new Session<int, int>(1, frame => frame.Add<int>(frame.Create()), frame => {
+            ref var counter = ref frame.Singleton<int>();
+            counter = ++outside;
+        }) { VerifyRollback = true };
+        state.Submit(1, 0, 0);
+        Throws<InvalidDataException>(() => state.Advance());
+        Check(state.Verified.Tick == 0);
     }
 
     [InlineArray(2)]

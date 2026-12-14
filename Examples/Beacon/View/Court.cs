@@ -75,9 +75,15 @@ internal sealed class Court {
         _wisps.Present(views.Predicted.Read(state.Wisps));
         _shots.Present(views.Predicted.Read(state.Bolts));
         foreach (var (key, ring) in _rings) {
-            float age = (views.Predicted.Tick - key.Tick) / 18f;
-            ring.Visible = age < 1;
-            ring.Scale = Vector3.One * Mathf.Clamp(age, 0.05f, 1);
+            const float pulseTicks = 18;
+            float age = (views.Predicted.Tick - key.Tick) / pulseTicks;
+            if (age >= 1 || state.FinishedAt > 0) {
+                _rings.Remove(key);
+                ring.Hide();
+                ring.QueueFree();
+            } else {
+                ring.Scale = Vector3.One * Math.Max(age, 0.05f);
+            }
         }
     }
 
@@ -95,14 +101,6 @@ internal sealed class Court {
         if (_rings.Remove((notice.Tick, notice.Index), out var ring)) {
             ring.Visible = false;
             ring.QueueFree();
-        }
-    }
-
-    public void Confirm(TickEvent<Effect> notice) {
-        if (_rings.Remove((notice.Tick, notice.Index), out var ring)) {
-            var tween = ring.CreateTween();
-            tween.TweenProperty(ring, "scale", Vector3.One, 0.18);
-            tween.TweenCallback(Callable.From(ring.QueueFree));
         }
     }
 

@@ -84,6 +84,9 @@ public partial class Main {
     }
 
     private string? ConnectionStatus() {
+        if (_paused) {
+            return $"Paused at tick {_game.VerifiedTick}";
+        }
         if (_game.Disconnected) {
             return $"{_game.DisconnectReason}   ·   R to retry";
         }
@@ -102,12 +105,10 @@ public partial class Main {
 #endif
         _game.Accepted += () => _pressed = Buttons.None;
         _game.Resynchronized += _court.Reset;
+        _paused = false;
         _game.Emitted += _court.Emit;
         _game.Retracted += _court.Retract;
-        _game.Confirmed += notice => {
-            _court.Confirm(notice);
-            _effects++;
-        };
+        _game.Confirmed += _ => _effects++;
         _pressed = Buttons.None;
         _waiting = 0;
         _effects = 0;

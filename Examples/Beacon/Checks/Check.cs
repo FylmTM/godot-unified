@@ -25,6 +25,7 @@ public partial class Main {
 
     private void Check() {
         CheckRooms();
+        CheckReplayControls();
         CheckViews();
         CheckStalledInput();
         CheckListen(RoomTransport.Tcp);
@@ -121,6 +122,65 @@ public partial class Main {
         } finally {
             copy.Free();
             (Mode, Transport, Port) = saved;
+        }
+    }
+
+    private void CheckReplayControls() {
+        string path = Path.Combine(Path.GetTempPath(), $"beacon-{Guid.NewGuid():N}.uni");
+        var original = _game;
+        var rules = Rules.Standard with { Duration = Battle.Hz * 2 };
+        var protocol = Network.Protocol(rules);
+        using var source = Battle.Start(rules);
+        try {
+            using (var stream = File.Open(path, FileMode.CreateNew, System.IO.FileAccess.Write))
+            using (var recording = new Recording<Controls>(stream, protocol)) {
+                source.Session.Finalized += recording.Append;
+                for (int tick = 1; tick <= rules.Duration; tick++) {
+                    for (int slot = 0; slot < source.Session.SlotCount; slot++) {
+                        var player = source.Session.Verified.PlayerAt(slot);
+                        source.Session.Submit(tick, slot, Controls.Companion(tick, player));
+                    }
+                    source.Session.Advance();
+                }
+                source.Session.Finalized -= recording.Append;
+            }
+            using var playback = Battle.Start(rules).Replay(protocol, path);
+            _game = playback;
+            int reset = -1;
+            playback.Resynchronized += tick => reset = tick;
+            void Press(Key key) {
+                using var input = new InputEventKey { PhysicalKeycode = key, Pressed = true };
+                _UnhandledKeyInput(input);
+            }
+            while (playback.Tick()) { }
+            Press(Key.Left);
+            _PhysicsProcess(1d / Battle.Hz);
+            if (!_paused || reset != Battle.Hz || playback.VerifiedTick != Battle.Hz || playback.Finished) {
+                throw new InvalidOperationException("Rewind did not pause at the previous second.");
+            }
+            Press(Key.Period);
+            if (playback.VerifiedTick != Battle.Hz + 1) {
+                throw new InvalidOperationException("Replay did not advance one tick.");
+            }
+            Press(Key.P);
+            while (playback.VerifiedTick < rules.Duration) {
+                playback.Tick();
+            }
+            Press(Key.P);
+            bool bot = _bot;
+            _bot = false;
+            Press(Key.Period);
+            _bot = bot;
+            if (!playback.Finished || _paused || source.Session.Verified.Difference(playback.Frames(0).Verified) != null) {
+                throw new InvalidOperationException("Rewound replay diverged.");
+            }
+            Press(Key.R);
+            if (reset != 0 || !playback.Tick() || playback.VerifiedTick != 1) {
+                throw new InvalidOperationException("Replay did not restart.");
+            }
+        } finally {
+            _game = original;
+            File.Delete(path);
         }
     }
 

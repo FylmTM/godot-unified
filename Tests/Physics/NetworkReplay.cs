@@ -135,11 +135,16 @@ internal static class NetworkReplay {
 
         stream.Position = 0;
         using var playback = Start(1);
+        playback.VerifyRollback = true;
         var replay = new Playback<Push>(stream, Rules);
         var observed = new List<TickEvent<PhysicsEvent>>();
         playback.Confirmed += observed.Add;
         while (replay.Step(playback)) { }
         Check(observed.SequenceEqual(expected));
+        replay.Seek(playback, join);
+        observed.Clear();
+        while (replay.Step(playback)) { }
+        Check(observed.SequenceEqual(watched));
         ulong digest = StateHash.Match(referee.Verified);
         foreach (var session in new[] { restarted, right, playback, audience }) {
             Check(digest == StateHash.Match(session.Verified) && digest == StateHash.Match(session.Predicted));

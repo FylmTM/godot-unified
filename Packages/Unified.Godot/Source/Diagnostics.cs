@@ -32,7 +32,13 @@ public static class Diagnostics {
         layer.VisibilityChanged += VisibilityChanged;
         layer.TreeExiting += Detach;
         game.Closed += Close;
+        game.Resynchronized += Reset;
         return layer;
+
+        void Reset(int tick) {
+            events.Clear();
+            nextRefresh = 0;
+        }
 
         void Toggle(InputEvent input) {
             if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F1 }) {
@@ -105,6 +111,7 @@ public static class Diagnostics {
 
         void Detach() {
             game.Closed -= Close;
+            game.Resynchronized -= Reset;
             window.WindowInput -= Toggle;
             layer.VisibilityChanged -= VisibilityChanged;
             layer.TreeExiting -= Detach;

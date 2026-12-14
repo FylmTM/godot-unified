@@ -30,6 +30,12 @@ internal sealed class ReplayHost<TState, TInput, TEvent> : GameHost<TState, TInp
         return !Finished;
     }
 
+    public override void Seek(int tick) {
+        _playback.Seek(Session, tick);
+        Finished = false;
+        ResetViews(tick);
+    }
+
     private protected override void Close() => _stream.Dispose();
 }
 

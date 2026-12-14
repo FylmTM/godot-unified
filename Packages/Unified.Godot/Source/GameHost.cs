@@ -98,6 +98,8 @@ public abstract class GameHost<TState, TInput, TEvent> : IDisposable
     public virtual bool Drain() => false;
     /// <summary>Deliver all pending local inputs in one correction.</summary>
     public virtual void Flush() { }
+    /// <summary>Jump to a recorded tick without delivering the skipped events. Resets presentation via Resynchronized.</summary>
+    public virtual void Seek(int tick) => throw new InvalidOperationException("Only a replay can seek.");
     public virtual void Disconnect() => throw new InvalidOperationException("Only a network game can disconnect.");
     public virtual void Reconnect() => throw new InvalidOperationException("Only a network game can reconnect.");
     private protected virtual void Close() { }

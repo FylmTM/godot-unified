@@ -41,6 +41,7 @@ internal static partial class NetworkChecks {
 
     private static void RecordAndVerify() {
         using var live = Start();
+        live.VerifyRollback = true;
         using var stream = new MemoryStream();
         using (var record = new Recording<Tap>(stream, Rules)) {
             live.Finalized += record.Append;
@@ -66,6 +67,15 @@ internal static partial class NetworkChecks {
         Check(scores.SequenceEqual([7, 21, 54]));
         Check(replayed.Verified.PlayerAt(1) == First && Digest(replayed.Verified) == Digest(live.Verified));
         Check(!replay.Step(replayed));
+        scores.Clear();
+        replay.Seek(replayed, 1);
+        Check(replayed.Verified.Singleton<Counter>().Points == 7 && scores.Count == 0);
+        Throws<ArgumentOutOfRangeException>(() => replay.Seek(replayed, 4));
+        Check(replay.Step(replayed) && scores.SequenceEqual([21]));
+        replay.Seek(replayed, 0);
+        Check(replayed.Verified.Tick == 0 && replayed.Verified.PlayerAt(0) == First);
+        replay.Seek(replayed, 3);
+        Check(!replay.Step(replayed) && scores.SequenceEqual([21]) && Digest(replayed.Verified) == Digest(live.Verified));
         Throws<InvalidDataException>(() => new Playback<Tap>(new MemoryStream(data), new(43, 64, 2, Digest)));
         Throws<EndOfStreamException>(() => Replay(data[..^1]));
         Throws<InvalidDataException>(() => Replay([.. data, 0]));

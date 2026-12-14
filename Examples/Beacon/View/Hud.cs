@@ -57,7 +57,8 @@ internal partial class Hud : CanvasLayer {
                 _ => "SOLO"
             };
             _title.Text = "B E A C O N     /     " + title;
-            _help.Text = replay ? "R   Replay" : "WASD   Move      SPACE   Dash      E   Pulse      Auto-fire in range";
+            _help.Text = replay ? "P   Pause      Left   Back 1 s      .   Step      R   Replay"
+                : "WASD   Move      SPACE   Dash      E   Pulse      Auto-fire in range";
             if (!online && !replay) {
                 _help.Text += "      R   Restart";
             } else if (mode == PlayMode.Watch) {

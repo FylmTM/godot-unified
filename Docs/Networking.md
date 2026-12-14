@@ -61,6 +61,8 @@ A ticket is a credential, keep it out of scenes, logs and recordings.
 
 After the match compare the last tick, integrity, defeats and digest with
 the server report. The Godot replay also draws the game.
+Press **P** to pause or resume, **Left** to rewind one second and
+pause, **period** to step while paused, and **R** to restart.
 
 ```powershell
 dotnet run --project Examples/Beacon/Server -c Release -- replay .out/battle.uni
@@ -167,6 +169,12 @@ while (playback.Step(session)) {
     Inspect(session.Verified);
 }
 ```
+
+For a seekable recording, `playback.Seek(session, 128)` rebuilds tick
+128 in a spare session, validates each digest and silently replaces the
+displayed state. The next step plays tick 129. Seeking runs from tick
+zero, so long recordings take more time. The Godot replay host exposes
+`game.Seek(128)` and raises `Resynchronized` to clear effects.
 
 [Recovery checks](../Tests/Toy/NetworkRecovery.cs) exercise a wrong digest,
 expired identity, closed admission, cold recovery and buffered rejoin.

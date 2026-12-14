@@ -14,6 +14,7 @@ internal static class Verification {
         var protocol = Network.Protocol(rules);
         using var clean = Battle.Start(rules);
         using var delayed = Battle.Start(rules);
+        delayed.Session.VerifyRollback = true;
         using var stream = new MemoryStream();
         var expected = new List<TickEvent<Effect>>();
         var actual = new List<TickEvent<Effect>>();

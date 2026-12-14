@@ -96,6 +96,16 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
     public int SlotCount => _live.SlotCount;
     public int PredictionWindow => _history.Length - 1;
     public int ReplayedTicks { get; private set; }
+    private List<TEvent>? _verification;
+
+    /// <summary>Test mode. Restore and repeat every update, comparing stored state and events before publishing.</summary>
+    public bool VerifyRollback {
+        get => _verification != null;
+        set {
+            EnsureIdle();
+            _verification = value ? _verification ?? [] : null;
+        }
+    }
     public ReadOnlyFrame Predicted => View(_live);
     public ReadOnlyFrame Verified => View(At(_verified).State);
 
@@ -258,6 +268,9 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
         next.Events.Clear();
         _live.Step(_update, next.Inputs, next.Events);
         _live.CopyTo(next.State);
+        if (_verification != null) {
+            VerifyStep(next, _verification);
+        }
 
         // Confirmations read the checkpoint directly. Only speculative listeners need a diff.
         if (Emitted == null && Retracted == null) {
@@ -274,6 +287,19 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
             if (i >= _previous.Count || !next.Events[i].Equals(_previous[i])) {
                 _changes.Add((false, new TickEvent<TEvent>(_live.Tick, i, next.Events[i])));
             }
+        }
+    }
+
+    private void VerifyStep(Checkpoint next, List<TEvent> events) {
+        At(_live.Tick - 1).State.CopyTo(_live);
+        next.State.Roster.AsSpan().CopyTo(_live.Roster);
+        events.Clear();
+        _live.Step(_update, next.Inputs, events);
+        if (next.State.Compare(_live) is { } difference) {
+            throw new InvalidDataException($"Rollback changed tick {_live.Tick}. {difference}");
+        }
+        if (!events.SequenceEqual(next.Events)) {
+            throw new InvalidDataException($"Rollback changed events on tick {_live.Tick}.");
         }
     }
 

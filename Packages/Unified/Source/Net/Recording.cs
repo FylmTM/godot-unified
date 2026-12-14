@@ -51,6 +51,8 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
 /// <summary>Play one final input batch at a time into a fresh session. The caller owns the stream.</summary>
 public sealed class Playback<TInput> where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
     private readonly Stream _stream;
+    private readonly Protocol<TInput> _protocol;
+    private readonly long _start;
     private readonly Authority<TInput> _authority;
     private readonly byte[] _row;
     private int _ticks;
@@ -58,11 +60,42 @@ public sealed class Playback<TInput> where TInput : unmanaged, IEquatable<TInput
 
     public Playback(Stream stream, Protocol<TInput> protocol) {
         _stream = stream;
+        _start = stream.CanSeek ? stream.Position : -1;
+        _protocol = protocol;
         _authority = new(protocol);
         _row = new byte[protocol.RowSize];
         Span<byte> header = stackalloc byte[Protocol<TInput>.HeaderSize];
         stream.ReadExactly(header);
         protocol.ValidateHeader(header);
+    }
+
+    /// <summary>Rebuild through the requested tick in isolation. Skips historical callbacks. Cost is linear in the target tick.</summary>
+    public void Seek<TEvent>(Session<TInput, TEvent> session, int tick) where TEvent : unmanaged, IEquatable<TEvent> {
+        ArgumentOutOfRangeException.ThrowIfNegative(tick);
+        if (_start < 0) {
+            throw new NotSupportedException("Playback requires a seekable recording to change position.");
+        }
+        if (session.Verified.Tick != _ticks || session.Predicted.Tick != _ticks) {
+            throw new InvalidOperationException("Seek only in the session driven by this recording.");
+        }
+        long previous = _stream.Position;
+        try {
+            _stream.Position = _start;
+            using var scratch = session.Replica();
+            scratch.VerifyRollback = session.VerifyRollback;
+            var replay = new Playback<TInput>(_stream, _protocol);
+            while (scratch.Verified.Tick < tick) {
+                if (!replay.Step(scratch)) {
+                    throw new ArgumentOutOfRangeException(nameof(tick), "Tick is beyond the recording.");
+                }
+            }
+            session.Restore(scratch);
+            _ticks = tick;
+            _ended = false;
+        } catch {
+            _stream.Position = previous;
+            throw;
+        }
     }
 
     public bool Step<TEvent>(Session<TInput, TEvent> session) where TEvent : unmanaged, IEquatable<TEvent> {

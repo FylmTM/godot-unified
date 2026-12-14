@@ -15,6 +15,7 @@ public partial class Main : Node3D {
     private Rules _rules;
     private Buttons _pressed;
     private bool _bot;
+    private bool _paused;
     private int _effects;
 
     public override void _Ready() {
@@ -70,12 +71,32 @@ public partial class Main : Node3D {
                 case Key.E: _pressed |= Buttons.Pulse; break;
                 case Key.R when _game.Disconnected: Retry(); break;
                 case Key.R when _game.Mode == PlayMode.Local: Switch(PlayMode.Local); break;
-                case Key.R when _game.Mode == PlayMode.Replay: GetTree().ReloadCurrentScene(); break;
+                case Key.R when _game.Mode == PlayMode.Replay: Seek(0, false); break;
+                case Key.Left when _game.Mode == PlayMode.Replay: Seek(Math.Max(0, _game.VerifiedTick - Battle.Hz), true); break;
+                case Key.P when _game.Mode == PlayMode.Replay && !_game.Finished: _paused = !_paused; break;
+                case Key.Period when _game.Mode == PlayMode.Replay && _paused: Step(0); break;
             }
         }
     }
 
+    private void Seek(int tick, bool pause) {
+        try {
+            _game.Seek(tick);
+            _effects = 0;
+            _paused = pause;
+            SetPhysicsProcess(true);
+        } catch (Exception error) {
+            Fail(error);
+        }
+    }
+
     public override void _PhysicsProcess(double delta) {
+        if (!_paused) {
+            Step(delta);
+        }
+    }
+
+    private void Step(double delta) {
         try {
             if (_drop) {
                 SimulateDisconnect();
@@ -84,8 +105,11 @@ public partial class Main : Node3D {
             _game.Tick();
             _waiting = previous == _game.VerifiedTick ? _waiting + delta : 0;
             if (_game.Finished) {
+                _paused = false;
                 SetPhysicsProcess(false);
-                Report();
+                if (_bot || _game.Mode != PlayMode.Replay) {
+                    Report();
+                }
             } else if (_bot && _game.Disconnected && _resumeIn == 0) {
                 throw new IOException(_game.DisconnectReason);
             }
