@@ -48,8 +48,9 @@ round per tick.
 
 In PowerShell 7.2+, `./Tests/Check.ps1` runs the core and Beacon in
 separate processes with managed CPU intrinsics enabled and disabled.
-The replay workflow runs the same checks with physics on Windows, Linux
-and macOS. Each compares against the same expected digests in
+The replay workflow checks physics on Windows x64, Linux x64 and Linux
+ARM64. Pushes to v2 and manual runs add macOS. Each compares against
+the same expected digests in
 [Check.ps1](../Tests/Check.ps1). When a rule changes, review the first
 diverging tick before replacing a reference value.
 For the complete local suite supply the path to the Godot .NET console

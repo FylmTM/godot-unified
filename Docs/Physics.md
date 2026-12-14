@@ -286,10 +286,11 @@ The package carries the
 binary for the build machine's runtime identifier and the
 [MIT notice](../Packages/Unified.Physics/Native/Box3D.LICENSE.txt). Ship that notice with the game.
 A consumer of the binary package does not need the native compiler.
-Windows x64 is the tested target. Distribute the same solver build to all
-participants. Other CPUs, platforms, compiler settings and exported games
-need their own replay checks. Check [managed gameplay arithmetic](Frames.md#arithmetic-across-peers)
-separately from the solver.
+Use the same solver revision and build settings on every peer. The
+[replay checks](../Tests/Check.ps1) compare each CI target with shared
+digests for movement, contacts, joints, terrain and rollback. Recheck
+each exported game on its target hardware. Check
+[managed gameplay arithmetic](Frames.md#arithmetic-across-peers) separately from the solver.
 
 ## What survives rollback
 
