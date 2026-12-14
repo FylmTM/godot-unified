@@ -61,13 +61,14 @@ internal sealed class OnlineHost<TState, TInput> : GameHost<TState, TInput>
         Predicate<TState>? finished,
         RoomTransport transport,
         IPEndPoint? bind = null,
-        RoomOptions? options = null
+        RoomOptions? options = null,
+        TInput entry = default
     ) : base(match, protocol.TickRate, bind != null ? PlayMode.Listen : sample == null ? PlayMode.Watch : PlayMode.Online) {
         _sample = sample;
         _host = host;
         _port = port;
         _finished = finished;
-        _client = new(Session, protocol, ticket, transport, inputBuffer: InputBuffer);
+        _client = new(Session, protocol, ticket, transport, inputBuffer: InputBuffer) { Entry = entry };
         _client.Resynchronized += ResetViews;
         try {
             if (bind != null) {

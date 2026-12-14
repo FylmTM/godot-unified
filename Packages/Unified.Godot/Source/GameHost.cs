@@ -160,13 +160,17 @@ public static class Hosting {
     extension<TState, TInput>(Match<TState, TInput> match)
         where TState : unmanaged
         where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput> {
-        /// <summary>Run the referee in the same process, with this player connected through the ordinary room protocol.</summary>
+        /// <summary>
+        /// Run the referee in the same process, with this player connected through the ordinary room protocol.
+        /// The entry is what the player chose before joining, played on the tick they join.
+        /// </summary>
         public GameHost<TState, TInput> Listen(
             Protocol<TInput> protocol,
             Func<int, PlayerRef, TInput> sample,
             IPEndPoint endpoint,
             Predicate<TState>? finished = null,
-            RoomOptions? options = null
+            RoomOptions? options = null,
+            TInput entry = default
         ) {
             try {
                 ArgumentNullException.ThrowIfNull(sample);
@@ -187,7 +191,8 @@ public static class Hosting {
                     finished,
                     options.Transport,
                     endpoint,
-                    options
+                    options,
+                    entry
                 );
             } catch {
                 match.Dispose();
@@ -195,6 +200,7 @@ public static class Hosting {
             }
         }
 
+        /// <summary>Take a seat in a room. The entry is what the player chose before joining, played on the tick they join.</summary>
         public GameHost<TState, TInput> Join(
             Protocol<TInput> protocol,
             Func<int, PlayerRef, TInput> sample,
@@ -202,11 +208,12 @@ public static class Hosting {
             int port,
             Guid ticket = default,
             Predicate<TState>? finished = null,
-            RoomTransport transport = RoomTransport.Tcp
+            RoomTransport transport = RoomTransport.Tcp,
+            TInput entry = default
         ) {
             try {
                 ArgumentNullException.ThrowIfNull(sample);
-                return new OnlineHost<TState, TInput>(match, protocol, sample, host, port, ticket, finished, transport);
+                return new OnlineHost<TState, TInput>(match, protocol, sample, host, port, ticket, finished, transport, entry: entry);
             } catch {
                 match.Dispose();
                 throw;
