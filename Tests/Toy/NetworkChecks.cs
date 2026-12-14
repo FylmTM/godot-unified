@@ -19,7 +19,7 @@ internal static class NetworkChecks {
     private static readonly PlayerRef First = new(7), Second = new(12);
     private static readonly Protocol<Tap> Rules = new(42, 64, 2, Digest);
 
-    private static ulong Digest(ReadOnlyFrame frame) => (ulong)frame.Singleton<Counter>().Points;
+    private static ulong Digest(ReadOnlyFrame frame) => StateHash.Match(frame);
     private static Session<Tap, int> Start() => new([First, Second], frame => frame.Add<Counter>(frame.Create()), frame => {
         ref var state = ref frame.Singleton<Counter>();
         for (int i = 0; i < frame.SlotCount; i++) {

@@ -84,8 +84,7 @@ needs separate storage.
 - The live table reserves the requested capacity. History grows through
   the highest slot reached. Checkpoints include values, generations and
   free slots in reuse order. A previous peak can still cost time to copy.
-  For replay checks, include `AppendLayout`, live handles and gameplay
-  fields in a stable order as in [Beacon](../Examples/Beacon/Simulation/Network.cs).
+  The automatic digest includes these details.
 - State, table rows, inputs and events must be unmanaged. At startup the
   match checks nested fields and rejects floating point, decimal, native-sized
   integers, pointers and auto layout. Use integer-backed values. This check
@@ -94,3 +93,29 @@ needs separate storage.
 
 [Toy checks](../Tests/Toy/StateChecks.cs) cover reuse during nested loops,
 replacement players and replay after a discarded population spike.
+
+## Finding disagreements
+
+```csharp
+ulong digest = StateHash.Match(session.Verified);
+```
+
+[Beacon](../Examples/Beacon/Simulation/Network.cs) passes this method to
+the network protocol. It includes the tick, player assignments, match
+fields, tables, entity allocation state and active components. An empty
+component pool left by a discarded prediction has no effect. Component
+types are ordered by name across processes. Private fields and inline
+arrays count. Padding, property getters, pending inputs and emitted
+events are outside the digest. Check ordered events separately in tests.
+
+Field readers compile on first use. Call the digest once during setup to
+prepare the current types. A new component type can still incur this
+cost mid-game. This path targets untrimmed .NET 11 desktop builds with
+matching game schemas. Change the protocol version when the schema changes.
+The hash detects accidental disagreements and has no authentication role.
+
+Unsupported frame extensions, including native physics, require a custom
+digest. Include all state affecting future ticks. For a table, combine
+`AppendLayout`, each live handle and its fields in iteration order.
+Use `StateHash.AddValue` to include an integer-backed struct in a custom
+digest or rules identifier. Use inline arrays for fixed collections.

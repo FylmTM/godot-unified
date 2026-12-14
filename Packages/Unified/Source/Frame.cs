@@ -55,7 +55,13 @@ public abstract partial class Frame {
         if (index >= _pools.Length) {
             Array.Resize(ref _pools, Math.Max(index + 1, _pools.Length * 2));
         }
-        return (Components<T>)(_pools[index] ??= new Components<T>());
+        if (_pools[index] is Components<T> pool) {
+            return pool;
+        }
+        _digestPools = null;
+        var created = new Components<T>();
+        _pools[index] = created;
+        return created;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

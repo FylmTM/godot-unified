@@ -121,6 +121,7 @@ internal static class OwnershipChecks {
         source.Add<Score>(source.Create());
         source.Attach(new Bonus());
         source.Attach(new DoubleScore());
+        Throws<InvalidOperationException>(() => StateHash.Match(new ReadOnlyFrame(source)));
         var multiplier = target.Attach(new DoubleScore());
         var bonus = target.Attach(new Bonus());
         source.CopyTo(target);

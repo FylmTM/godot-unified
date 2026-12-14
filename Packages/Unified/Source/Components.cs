@@ -23,12 +23,56 @@ internal abstract class Components {
     }
 
     internal abstract void CopyTo(Frame destination, int wordCount);
+    internal abstract string Key { get; }
+    internal abstract void Append(ref StateHash hash);
 }
 
 internal sealed class Components<T> : Components where T : unmanaged {
     // Process-local lookup only. Never use discovery order for iteration, identity or serialization.
     internal static readonly int Index = Interlocked.Increment(ref NextIndex);
     private T[]?[] _pages = [];
+
+    internal override string Key => Identity.Name;
+
+    private static class Identity {
+        internal static readonly string Name = $"{typeof(T).Assembly.GetName().Name}/{typeof(T).FullName}";
+        internal static readonly ulong Tag = TagForName();
+
+        private static ulong TagForName() {
+            StateHash hash = default;
+            foreach (char character in Name) {
+                hash.Add(character);
+            }
+            return hash.Value;
+        }
+    }
+
+    internal override void Append(ref StateHash hash) {
+        // Empty pools can survive discarded predictions and have no gameplay meaning.
+        int first = Members.AsSpan().IndexOfAnyExcept(0UL);
+        if (first < 0) {
+            return;
+        }
+        StateLayout<T>.Validate();
+        var append = StateFields<T>.Append;
+        var current = hash;
+        current.Add(Identity.Tag);
+        for (int page = first; page < Members.Length; page++) {
+            ulong mask = Members[page];
+            if (mask == 0) {
+                continue;
+            }
+            current.Add(page);
+            current.Add(mask);
+            var values = _pages[page]!;
+            while (mask != 0) {
+                int slot = BitOperations.TrailingZeroCount(mask);
+                current = append(current, in values[slot]);
+                mask &= mask - 1;
+            }
+        }
+        hash = current;
+    }
 
     private void Grow(int count) {
         if (count > _pages.Length) {

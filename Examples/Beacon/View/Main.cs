@@ -186,7 +186,7 @@ public partial class Main : Node3D {
         _finished = true;
         Present(0);
         var frame = _game.Session.Verified;
-        GD.Print($"Beacon tick={frame.Tick} events={_effects} replayed={_game.Session.ReplayedTicks} digest={Network.Digest(frame):x16}");
+        GD.Print($"Beacon tick={frame.Tick} events={_effects} replayed={_game.Session.ReplayedTicks} digest={StateHash.Match(frame):x16}");
         if (_bot) {
             GetTree().Quit();
         }

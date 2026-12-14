@@ -23,6 +23,31 @@ operations in the selected files. They cannot see through other assemblies,
 detect all mutable globals or prove determinism. The optional native physics
 boundary still uses floats and needs its own [tests](Physics.md).
 
+## Roll a die or shuffle a deck
+
+Put a mutable `RandomStream` in the frame and initialize it with the game
+seed. To keep loot independent of enemy spawns, give each sequence a
+stable key. [Beacon](../Examples/Beacon/Simulation/Battle.cs) needs just one
+sequence for spawning.
+
+```csharp
+frame.State.Loot = RandomStream.For(seed, lootKey);
+frame.State.Spawns = RandomStream.For(seed, spawnKey);
+```
+
+In the update, edit the stream in place. Copying a stream copies its
+current position. Restoring a checkpoint rewinds every stream.
+
+```csharp
+ref var loot = ref frame.State.Loot;
+int roll = loot.Next(1, 7); // 1 through 6
+loot.Shuffle(cards); // Span<Card>
+```
+
+The sequence uses SplitMix64. A draw changes all later results in the
+same sequence. For an independent roll, derive a temporary stream with
+a stable key for the specific encounter or reward. Avoid runtime hash codes.
+
 ## Can the runner reach the shard?
 
 Move at five metres per second. Normalize diagonal input so pressing two

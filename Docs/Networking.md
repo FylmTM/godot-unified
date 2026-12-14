@@ -52,9 +52,9 @@ rules to play together.
    last heading and clears presses.
 2. [Network](../Examples/Beacon/Simulation/Network.cs) identifies the rules,
    tick rate, number of players and input format. Increment the game version
-   when a rule or encoding changes. Include every value affecting future
-   gameplay in the digest, including table layout, random state and handles.
-   A missing field can hide a disagreement.
+   when a rule, schema or encoding changes. Use [StateHash.Match](State.md#finding-disagreements)
+   for games using integer-backed state and components. Games using physics
+   need a custom digest. A missing field can hide a disagreement.
 3. [The host](../Examples/Beacon/View/Main.cs) owns the clock. Call
    `client.Pump()` to receive and reconcile. Call `client.Advance(input)`
    once per requested tick. Keep pending buttons if it returns false.

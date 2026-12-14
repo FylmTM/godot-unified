@@ -21,7 +21,7 @@ internal static class Verification {
         var pending = new Dictionary<(int, int), Effect>();
         int cancellations = 0;
         clean.Session.Confirmed += expected.Add;
-        clean.Session.Finalized += (frame, _) => hashes[frame.Tick] = Network.Digest(frame);
+        clean.Session.Finalized += (frame, _) => hashes[frame.Tick] = StateHash.Match(frame);
         delayed.Session.Emitted += e => pending.Add((e.Tick, e.Index), e.Value);
         delayed.Session.Retracted += e => {
             Require(pending.Remove((e.Tick, e.Index), out var old) && old == e.Value);
@@ -31,7 +31,7 @@ internal static class Verification {
             Require(pending.Remove((e.Tick, e.Index), out var old) && old == e.Value);
             actual.Add(e);
         };
-        delayed.Session.Finalized += (frame, _) => Require(hashes[frame.Tick] == Network.Digest(frame));
+        delayed.Session.Finalized += (frame, _) => Require(hashes[frame.Tick] == StateHash.Match(frame));
         using (var record = new Recording<Controls>(stream, protocol)) {
             delayed.Session.Finalized += record.Append;
             for (int tick = 1; tick <= rules.Duration; tick++) {
@@ -98,11 +98,15 @@ internal static class Verification {
     internal static void Measure() {
         const int ticks = 1024;
         const int samples = 21;
+        const int warmupMilliseconds = 1600;
         var rules = Rules.Standard with { Duration = ticks, SpawnInterval = 5, Integrity = 1000 };
         var times = new double[samples];
         long bytes = 0;
-        ulong digest = 0;
-        for (int i = -10; i < samples; i++) {
+        ulong? digest = null;
+        var warmup = Stopwatch.StartNew();
+        int measured = 0;
+        while (measured < samples) {
+            bool ready = warmup.ElapsedMilliseconds >= warmupMilliseconds;
             using var game = Battle.Start(rules);
             long before = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
@@ -110,18 +114,20 @@ internal static class Verification {
                 Drive(game.Session, tick, Delay, ticks);
             }
             var elapsed = Stopwatch.GetElapsedTime(start);
-            if (i >= 0) {
+            if (ready) {
                 bytes += GC.GetAllocatedBytesForCurrentThread() - before;
-                times[i] = elapsed.TotalMicroseconds / ticks;
+                times[measured++] = elapsed.TotalMicroseconds / ticks;
             }
-            ulong current = Network.Digest(game.Session.Verified);
-            if (i == -10) {
+            ulong current = StateHash.Match(game.Session.Verified);
+            if (digest == null) {
+                Console.WriteLine($"First batch {elapsed.TotalMicroseconds / ticks:F2} us/tick, {game.Session.ReplayedTicks} ticks replayed.");
                 digest = current;
             }
             Require(digest == current && game.Verified.FinishedAt == ticks);
         }
         Array.Sort(times);
-        Console.WriteLine($"Beacon, {ticks} ticks, delay {Delay}, median {times[10]:F2} p95 {times[19]:F2} us/tick, " +
+        int p95 = (int)Math.Ceiling(samples * 0.95) - 1;
+        Console.WriteLine($"Beacon, {ticks} ticks, delay {Delay}, median {times[samples / 2]:F2} p95 {times[p95]:F2} us/tick, " +
             $"{bytes / samples} bytes/match including history growth, digest={digest:x16}.");
     }
 

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Unified;
 using static Unified.Tests.Assertions;
 
@@ -18,8 +20,89 @@ internal static class StateChecks {
         CorrectionAndReuse();
         WrongTimelineTail();
         AllocationOrder();
+        Digests();
         Lifetime();
         InvalidData();
+    }
+
+    [InlineArray(4)]
+    private struct Cards {
+        private int _element;
+    }
+
+    private struct Hand {
+        public bool Ready;
+        public Cards Cards;
+        public DayOfWeek Day { get; set; }
+    }
+
+    private static void Digests() {
+        static ulong Hash(in Hand hand) {
+            StateHash hash = default;
+            hash.AddValue(in hand);
+            return hash.Value;
+        }
+
+        Hand hand = default;
+        ulong empty = Hash(hand);
+        // Change padding between the bool and the first integer.
+        MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref hand, 1))[1] = 123;
+        Check(Hash(hand) == empty);
+        hand.Ready = true;
+        Check(Hash(hand) != empty);
+        hand.Day = DayOfWeek.Friday;
+        hand.Cards[3] = -1;
+        StateHash expected = default;
+        foreach (int value in new[] { 1, 0, 0, 0, -1, 5 }) {
+            expected.Add(value);
+        }
+        Check(Hash(hand) == expected.Value);
+
+        static ulong Initial(int owner, int health, int score) {
+            using var match = new Match<int, int, int>(
+                [new PlayerRef(owner)],
+                frame => {
+                    frame.State = score;
+                    var units = frame.Edit(frame.CreateTable<Unit>(4));
+                    units.Add(new Unit(health));
+                },
+                _ => { }
+            );
+            Check(StateHash.Match(match.Session.Verified) == StateHash.Match(match.Session.Predicted));
+            return StateHash.Match(match.Session.Verified);
+        }
+
+        ulong original = Initial(7, 10, 0);
+        Check(original != Initial(8, 10, 0));
+        Check(original != Initial(7, 11, 0));
+        Check(original != Initial(7, 10, 1));
+        Check(EcsDigest(2, false) == EcsDigest(2, true));
+        Check(EcsDigest(2, false) != EcsDigest(3, false));
+        using var unsupported = new Session<int, int>(1, frame => frame.Add<float>(frame.Create()), _ => { });
+        Throws<InvalidOperationException>(() => StateHash.Match(unsupported.Verified));
+    }
+
+    private static ulong EcsDigest(int health, bool corrected) {
+        using var match = new Match<int, int, int>(1, _ => { }, frame => {
+            var entity = frame.Frame.Create();
+            if (frame.Input(frame.PlayerAt(0)) == 0) {
+                frame.Frame.Add(entity, new Hand());
+            }
+            frame.Frame.Add(entity, new Unit(health));
+        });
+        var session = match.Session;
+        if (corrected) {
+            Check(session.Advance());
+            _ = StateHash.Match(session.Predicted);
+        }
+        session.Submit(1, 0, 1);
+        if (corrected) {
+            session.Reconcile();
+        } else {
+            Check(session.Advance());
+        }
+        Check(StateHash.Match(session.Predicted) == StateHash.Match(session.Verified));
+        return StateHash.Match(session.Verified);
     }
 
     private static void AllocationOrder() {
@@ -41,9 +124,7 @@ internal static class StateChecks {
             );
             var saved = match.Session.Verified.Read(match.Verified);
             Check(saved.Count == 0);
-            StateHash hash = default;
-            saved.AppendLayout(ref hash);
-            return hash.Value;
+            return StateHash.Match(match.Session.Verified);
         }
 
         // Identical visible state, different next handle.

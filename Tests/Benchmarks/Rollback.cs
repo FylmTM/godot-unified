@@ -57,6 +57,8 @@ internal static partial class Program {
 
         Check(confirmed == forward + corrections * depth && retracted == corrections * depth);
         Check(game.ReplayedTicks == retracted && game.Verified.Tick == confirmed);
+        ulong expected = StateHash.Match(game.Verified);
+        Measure("component digest", 131072 / count, () => Check(StateHash.Match(game.Verified) == expected));
         foreach (var e in game.Verified.Query()) {
             int x = e.Index;
             if (e.Index % 64 != 0) {

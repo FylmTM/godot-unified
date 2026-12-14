@@ -43,7 +43,7 @@ public struct BattleState {
     public int Integrity;
     public int Defeated;
     public int FinishedAt;
-    public uint Wave;
+    public RandomStream Spawns;
 }
 
 public static class Battle {
@@ -78,7 +78,7 @@ public static class Battle {
     private static void Initialize(Tick frame, Rules rules) {
         ref var state = ref frame.State;
         state.Integrity = rules.Integrity;
-        state.Wave = rules.Seed;
+        state.Spawns = new RandomStream(rules.Seed);
         state.Heroes = frame.CreateTable<Hero>(frame.SlotCount);
         state.Wisps = frame.CreateTable<Wisp>(MaxWisps);
         state.Bolts = frame.CreateTable<Bolt>(MaxBolts);
@@ -117,10 +117,9 @@ public static class Battle {
     private static void Spawn(Tick frame) {
         ref var state = ref frame.State;
         var wisps = frame.Edit(state.Wisps);
-        // Keep the generator inside the rollback state. Pick a point on one of the four arena edges.
-        state.Wave = unchecked(1664525u * state.Wave + 1013904223u);
-        var offset = Fix.FromRatio((int)(state.Wave >> 16) - 32768, 32768);
-        var position = ((state.Wave >> 12) & 3) switch {
+        const int steps = 1024;
+        var offset = Fix.FromRatio(state.Spawns.Next(-steps, steps + 1), steps);
+        var position = state.Spawns.Next(4) switch {
             0 => new Fix2(-HalfWidth, offset * HalfDepth),
             1 => new Fix2(HalfWidth, offset * HalfDepth),
             2 => new Fix2(offset * HalfWidth, -HalfDepth),

@@ -4,11 +4,20 @@ namespace Unified;
 
 internal interface IGameStorage : IFrameExtension {
     TableRows<T> Resolve<T>(Table<T> table) where T : unmanaged;
+    void Append(ref StateHash hash);
 }
 
 internal sealed class GameStorage<TState> : IGameStorage where TState : unmanaged {
     private readonly List<ITableRows> _tables = [];
     internal TState Value;
+
+    public void Append(ref StateHash hash) {
+        hash.AddValue(in Value);
+        hash.Add(_tables.Count);
+        foreach (var table in _tables) {
+            table.Append(ref hash);
+        }
+    }
 
     internal static GameStorage<TState> From(Frame frame) =>
         frame.TryGetExtension<IGameStorage>(out var storage) && storage is GameStorage<TState> game
@@ -53,6 +62,7 @@ internal sealed class GameStorage<TState> : IGameStorage where TState : unmanage
 internal interface ITableRows {
     ITableRows CreateCopy();
     void CopyTo(ITableRows destination);
+    void Append(ref StateHash hash);
 }
 
 internal sealed class TableRows<T> : ITableRows where T : unmanaged {
@@ -65,6 +75,21 @@ internal sealed class TableRows<T> : ITableRows where T : unmanaged {
     internal int Length { get; private set; }
     internal ulong Generation { get; private set; }
     internal int Count => Length - _freeCount;
+
+    public void Append(ref StateHash hash) {
+        AppendLayout(ref hash);
+        // Prepare the reader at tick zero even if the table has no live rows yet.
+        var append = StateFields<T>.Append;
+        var current = hash;
+        for (int i = 0; i < Length; i++) {
+            if (Births[i] != 0) {
+                current.Add(i);
+                current.Add(Births[i]);
+                current = append(current, in _items[i]);
+            }
+        }
+        hash = current;
+    }
 
     internal void AppendLayout(ref StateHash hash) {
         hash.Add(Id);

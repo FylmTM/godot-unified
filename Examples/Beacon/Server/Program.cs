@@ -73,5 +73,5 @@ static void Replay(string path) {
 static void Report(Match<BattleState, Controls, Effect> game) {
     ref readonly var state = ref game.Verified;
     var frame = game.Session.Verified;
-    Console.WriteLine($"tick={frame.Tick} integrity={state.Integrity} defeated={state.Defeated} digest={Network.Digest(frame):x16}");
+    Console.WriteLine($"tick={frame.Tick} integrity={state.Integrity} defeated={state.Defeated} digest={StateHash.Match(frame):x16}");
 }

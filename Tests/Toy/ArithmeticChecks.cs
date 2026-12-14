@@ -7,9 +7,48 @@ namespace Toy;
 internal static class ArithmeticChecks {
     public static void Run() {
         Scalars();
+        RandomSequences();
         Directions();
         PickupCorrection();
         Trace();
+    }
+
+    private static void RandomSequences() {
+        var stream = new RandomStream(0);
+        Check(stream.NextUInt64() == 0xE220A8397B1DCDAFUL);
+        stream = default;
+        Span<int> deck = [1, 2, 3, 4, 5, 6];
+        stream.Shuffle(deck);
+        Check(deck.SequenceEqual([2, 4, 5, 1, 3, 6]));
+        stream = default;
+        // This range rejects the first three samples. Its width exceeds int.MaxValue.
+        Check(stream.Next(-2, int.MaxValue) == 2084953170);
+        Check(stream.Next(-1, 0) == -1);
+        Throws<ArgumentOutOfRangeException>(() => stream.Next(0));
+        Throws<ArgumentOutOfRangeException>(() => stream.Next(2, 1));
+
+        var loot = RandomStream.For(42, 1);
+        var spawns = RandomStream.For(42, 2);
+        Check(loot.NextUInt64() != spawns.NextUInt64());
+        var original = spawns;
+        for (int i = 0; i < 32; i++) {
+            loot.NextUInt64();
+            Check(original.Next(6) == spawns.Next(6));
+        }
+
+        using var game = new Match<RandomStream, int, ulong>(1, frame => frame.State = new RandomStream(0), frame => {
+            if (frame.Input(frame.PlayerAt(0)) == 1) {
+                frame.State.NextUInt64();
+            }
+            frame.Emit(frame.State.NextUInt64());
+        });
+        var session = game.Session;
+        ulong award = 0;
+        session.Confirmed += notice => award = notice.Value;
+        Check(session.Advance());
+        session.Submit(1, 0, 1);
+        session.Reconcile();
+        Check(award == 0x6E789E6AA1B965F4UL);
     }
 
     private static void Scalars() {

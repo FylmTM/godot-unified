@@ -70,6 +70,8 @@ internal static partial class Program {
 
             Check(confirmed == forward + corrections * depth && retracted == corrections * depth);
             Check(session.ReplayedTicks == retracted && session.Verified.Tick == confirmed);
+            ulong expected = StateHash.Match(session.Verified);
+            Measure("match digest", 16, () => Check(StateHash.Match(session.Verified) == expected));
             var result = session.Verified.Read(match.Verified.Walkers);
             Check(result.Count == count && result.Capacity == capacity);
             foreach (var id in result) {
