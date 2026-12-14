@@ -81,6 +81,7 @@ steer_enemies :: proc(t: ^Tick) {
 	pairs := sim.grid_pairs(&t.world.grid)
 	for k, later in sim.next(&pairs) {
 		enemy := t.world.near[k]
+		total := t.world.push[k]
 		for run in later {
 			for j in run.first ..< run.end {
 				other := &t.world.near[j]
@@ -89,12 +90,14 @@ steer_enemies :: proc(t: ^Tick) {
 				reach := enemy.radius + other.radius
 				if distance_sq < reach * reach && distance_sq > SEPARATION_MIN_SQ {
 					push := away * (SEPARATION / distance_sq)
-					t.world.push[k] += push
+					total += push
 					t.world.push[j] -= push
 				}
 			}
 		}
+		t.world.push[k] = total
 	}
+	// Every pair has contributed. Movement now reads only this enemy and the heroes.
 	for index, k in ids {
 		enemy := &t.state.enemies.items[index]
 		stats := ENEMY_STATS[enemy.kind]
@@ -103,13 +106,9 @@ steer_enemies :: proc(t: ^Tick) {
 			desired = dmath.normalize(hero.pos - enemy.pos) * stats.speed
 		}
 		velocity := enemy.vel * (1 - ENEMY_STEER) + (desired + t.world.push[k]) * ENEMY_STEER
-		t.world.new_vel[index] = dmath.clamp_length(velocity, stats.speed * ENEMY_OVERSPEED)
-	}
-	enemies := sim.iterate(&t.state.enemies)
-	for enemy, handle in sim.next(&enemies) {
-		enemy.vel = t.world.new_vel[handle.index]
+		enemy.vel = dmath.clamp_length(velocity, stats.speed * ENEMY_OVERSPEED)
 		pos := enemy.pos + enemy.vel * t.dt
-		limit := ARENA_HALF - ENEMY_STATS[enemy.kind].radius
+		limit := ARENA_HALF - stats.radius
 		enemy.pos = {dmath.clamp(pos.x, -limit, limit), dmath.clamp(pos.y, -limit, limit)}
 	}
 }
