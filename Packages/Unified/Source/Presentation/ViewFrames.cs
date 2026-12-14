@@ -13,6 +13,9 @@ public readonly ref struct ViewFrames {
     public ReadOnlyFrame Predicted { get; }
     public ReadOnlyFrame Verified { get; }
 
+    /// <summary>Seconds since the last render, for easing camera and other view-only motion at any frame rate.</summary>
+    public double DeltaSeconds { get; }
+
     public ViewFrames(ReadOnlyFrame predicted, ReadOnlyFrame verified, double deltaSeconds, int tickRate) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tickRate);
         if (!double.IsFinite(deltaSeconds) || deltaSeconds < 0) {
@@ -20,6 +23,7 @@ public readonly ref struct ViewFrames {
         }
         Predicted = predicted;
         Verified = verified;
+        DeltaSeconds = deltaSeconds;
         _elapsedTicks = deltaSeconds * tickRate;
         _defaultWeight = (float)(1 - Math.Exp(-_elapsedTicks));
     }

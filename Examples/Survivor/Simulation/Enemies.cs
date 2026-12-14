@@ -27,20 +27,27 @@ internal static class Enemies {
         if (arena.Phase != Phase.Match || (game.Tick - arena.MatchStart) % tuning.SpawnEvery != 0) {
             return;
         }
-        var enemies = game.Edit(arena.Enemies);
         int present = Math.Max(game.Players.Count, 1);
         int count = Math.Min(tuning.SpawnBase + arena.Wave * tuning.SpawnPerWave, tuning.SpawnCap);
         count = count * (100 + tuning.ExtraPlayerPercent * (present - 1)) / 100;
-        const int steps = 1024;
-        for (int i = 0; i < count && enemies.Count < tuning.EnemyCap; i++) {
-            var direction = Direction(arena.Spawns.Next(8));
-            var jitter = new Fix2(
-                Fix.FromRatio(arena.Spawns.Next(-steps, steps + 1), steps),
-                Fix.FromRatio(arena.Spawns.Next(-steps, steps + 1), steps)
-            );
-            var kind = Tuning.SpawnKind(arena.Spawns.Next(10));
-            Add(game, kind, direction * Tuning.SpawnRing + jitter * Tuning.SpawnJitter);
+        for (int i = 0; i < count; i++) {
+            SpawnOnRing(game, Tuning.SpawnKind(arena.Spawns.Next(10)));
         }
+    }
+
+    /// <summary>One enemy at a jittered point of the spawn ring, unless the enemy cap is reached.</summary>
+    public static void SpawnOnRing(Tick game, EnemyKind kind) {
+        ref var arena = ref game.State;
+        if (game.Edit(arena.Enemies).Count >= arena.Tuning.EnemyCap) {
+            return;
+        }
+        const int steps = 1024;
+        var direction = Direction(arena.Spawns.Next(8));
+        var jitter = new Fix2(
+            Fix.FromRatio(arena.Spawns.Next(-steps, steps + 1), steps),
+            Fix.FromRatio(arena.Spawns.Next(-steps, steps + 1), steps)
+        );
+        Add(game, kind, direction * Tuning.SpawnRing + jitter * Tuning.SpawnJitter);
     }
 
     /// <summary>Health grows by the tuning's percentage per wave.</summary>

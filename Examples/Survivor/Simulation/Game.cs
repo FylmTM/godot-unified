@@ -65,6 +65,7 @@ public static class Game {
     }
 
     private static void Update(Tick game, ArenaLevel level, Scratch scratch) {
+        Dev.Apply(game);
         Players.Arrive(game, level);
         Players.Move(game, level);
         Players.Pick(game);
@@ -125,8 +126,11 @@ public static class Game {
             };
         }
         bool start = (tick - 1) % period == 0;
-        var pick = start ? (Upgrade)(1 + (int)(roll / 8 % 3)) : Upgrade.None;
-        return new Controls(x, z, start && roll % dashOneIn == 0, pick, 0, (Role)(player.Id % 3));
+        CommandBatch<Order> orders = default;
+        if (start) {
+            orders.Add(Order.Choose((Upgrade)(1 + (int)(roll / 8 % 3))));
+        }
+        return new Controls(x, z, start && roll % dashOneIn == 0, orders, (Role)(player.Id % 3));
     }
 }
 

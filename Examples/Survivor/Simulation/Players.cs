@@ -88,39 +88,41 @@ internal static class Players {
     }
 
     /// <summary>
-    /// A pick takes the oldest pending level-up when it names that level, or none, and its card is offered. A pick
-    /// for a level already taken is a double press and is refused rather than spent on the next level.
+    /// Each pick, in the order sent, takes the oldest pending level-up when it names that level, or none, and its card
+    /// is offered. A pick for a level already taken is a double press and is refused rather than spent on the next level.
     /// </summary>
     public static void Pick(Tick game) {
         ref var arena = ref game.State;
         var characters = game.Edit(arena.Characters);
         foreach (var player in game.Players) {
-            var input = game.Input(player);
-            if (input.Pick == Upgrade.None) {
-                continue;
+            var orders = game.Input(player).Orders;
+            for (int i = 0; i < orders.Count; i++) {
+                if (orders[i].Kind == OrderKind.Pick) {
+                    Choose(ref characters.Edit(player), Offers(arena.Seed, player, characters.Read(player).OldestPending), orders[i]);
+                }
             }
-            ref var character = ref characters.Edit(player);
-            int level = character.OldestPending;
-            if (character.Pending <= 0 || input.PickLevel != 0 && input.PickLevel != level) {
-                continue;
-            }
-            var offers = Offers(arena.Seed, player, level);
-            if (input.Pick != offers.First && input.Pick != offers.Second) {
-                continue;
-            }
-            switch (input.Pick) {
-                case Upgrade.FireRate:
-                    character.FireInterval = Math.Max(character.FireInterval - Tuning.FireLevelUpTicks, Tuning.FireIntervalMinTicks);
-                    break;
-                case Upgrade.Damage:
-                    character.DamageBonus += Tuning.DamageLevelUp;
-                    break;
-                case Upgrade.MoveSpeed:
-                    character.Speed += Tuning.SpeedLevelUp;
-                    break;
-            }
-            character.Pending--;
         }
+    }
+
+    private static void Choose(ref Character character, (Upgrade First, Upgrade Second) offers, Order pick) {
+        if (character.Pending <= 0 || pick.Level != 0 && pick.Level != character.OldestPending) {
+            return;
+        }
+        if (pick.Pick != offers.First && pick.Pick != offers.Second) {
+            return;
+        }
+        switch (pick.Pick) {
+            case Upgrade.FireRate:
+                character.FireInterval = Math.Max(character.FireInterval - Tuning.FireLevelUpTicks, Tuning.FireIntervalMinTicks);
+                break;
+            case Upgrade.Damage:
+                character.DamageBonus += Tuning.DamageLevelUp;
+                break;
+            case Upgrade.MoveSpeed:
+                character.Speed += Tuning.SpeedLevelUp;
+                break;
+        }
+        character.Pending--;
     }
 
     public static bool Damage(Tick game, PlayerRef player, int amount) {

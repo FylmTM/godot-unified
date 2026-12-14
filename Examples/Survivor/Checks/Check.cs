@@ -32,6 +32,8 @@ public partial class Main {
             CheckBarrels();
             CheckRespawn();
             CheckContact();
+            CheckProgress();
+            CheckDevOrders();
             CheckRecord();
             CheckRehost();
             CheckOnlineEntries();
@@ -78,12 +80,19 @@ public partial class Main {
         run.Session.Events<MatchStarted>().Confirmed += _ => started++;
         run.Session.Events<MatchOver>().Confirmed += notice => over = notice.Value;
         Expect(run.State.BestWave == 2 && run.State.Setup.Difficulty == Difficulty.Normal, "The setup was not stored in state.");
+        int overTicks = 0;
         for (int tick = 0; tick < 30_000 && phases.Count < 4; tick++) {
             run.Step();
             if (run.State.Phase != phases[^1]) {
                 phases.Add(run.State.Phase);
             }
+            if (run.State.Phase == Phase.Over) {
+                overTicks++;
+                Expect(!run.Character(P1).Alive, $"P1 came back during the match-over hold at tick {run.Tick}.");
+            }
         }
+        // The hold outlasts a respawn, so the loop above would see one if the rules allowed it.
+        Expect(overTicks > Tuning.RespawnTicks, $"The hold lasted {overTicks} ticks, too short to test respawns.");
         Expect(
             phases.SequenceEqual([Phase.Lobby, Phase.Match, Phase.Over, Phase.Lobby]),
             $"Phases went {string.Join(", ", phases)}."
@@ -180,33 +189,124 @@ public partial class Main {
         var fast = Endless with { XpFirst = 2, XpStep = 1 };
         using var run = new Driver(Game.Start(_level, roster: [P1, default, default, default], tuning: fast), P1);
         var bot = run.Play;
-        run.Play = (tick, player) => bot(tick, player) with { Pick = Upgrade.None };
-        run.Until(() => run.Character(P1).Pending >= 2, 8000, "two pending level-ups");
+        run.Play = (tick, player) => bot(tick, player) with { Orders = default };
+        run.Until(() => run.Character(P1).Pending >= 3, 8000, "three pending level-ups");
         var hero = run.Character(P1);
         int level = hero.OldestPending;
         int Taken() => run.Character(P1).Level - run.Character(P1).Pending;
         var first = Offer(level).First;
-        void Press(Upgrade pick, int named) {
-            run.Play = (tick, player) => bot(tick, player) with { Pick = pick, PickLevel = (ushort)named };
+        void Press(params Order[] picks) {
+            run.Play = (tick, player) => bot(tick, player) with { Orders = Batch(picks) };
             run.Step();
-            run.Play = (tick, player) => bot(tick, player) with { Pick = Upgrade.None };
+            run.Play = (tick, player) => bot(tick, player) with { Orders = default };
         }
         int taken = Taken();
-        Press(first, level);
+        Press(Order.Choose(first, level));
         Expect(Taken() == taken + 1 && run.Character(P1).OldestPending == level + 1, "An offered pick for the oldest level was refused.");
-        Press(first, level);
+        Press(Order.Choose(first, level));
         Expect(Taken() == taken + 1, "A repeated pick for a taken level was spent on the next one.");
-        Press(Offer(level + 1).First, level + 5);
+        Press(Order.Choose(Offer(level + 1).First, level + 5));
         Expect(Taken() == taken + 1, "A pick naming a future level was accepted.");
         var next = Offer(level + 1);
         var absent = Enum.GetValues<Upgrade>().First(upgrade => upgrade != Upgrade.None && upgrade != next.First && upgrade != next.Second);
-        Press(absent, level + 1);
+        Press(Order.Choose(absent, level + 1));
         Expect(Taken() == taken + 1, "A card that was not offered was accepted.");
-        Press(next.Second, 0);
-        Expect(Taken() == taken + 2, "A pick naming no level was refused.");
-        GD.Print($"Picks passed. Stale, future and unoffered picks refused at level {level + 1}.");
+        // Two picks in one tick both count, in the order sent: the second names the level the first one cleared.
+        Press(Order.Choose(next.Second, level + 1), Order.Choose(Offer(level + 2).First, level + 2));
+        Expect(Taken() == taken + 3, "Two picks sent on one tick did not both count in order.");
+        GD.Print($"Picks passed. Two picks in one tick count in order; stale, future and unoffered picks refused at level {level + 1}.");
 
         (Upgrade First, Upgrade Second) Offer(int at) => Players.Offers(run.State.Seed, P1, at);
+    }
+
+    /// <summary>
+    /// Every kill drops a gem worth its kind's XP where the enemy fell, and every level and point of XP a player holds
+    /// came from gems they collected. Hard scales the spawns and health per wave. An empty arena resets to the lobby.
+    /// </summary>
+    private void CheckProgress() {
+        using (var run = new Driver(Game.Start(_level, roster: [P1, P2, default, default], tuning: Endless), P1, P2)) {
+            var collected = new Dictionary<PlayerRef, int>();
+            var dropped = new Dictionary<Fix2, int>();
+            int drops = 0;
+            // Events arrive in tick and emission order, so a kill is seen before a pickup of its gem on the same tick.
+            run.Session.Events<EnemyDied>().Confirmed += notice => {
+                dropped[notice.Value.Position] = Tuning.Stats(notice.Value.Kind).Xp;
+                drops++;
+            };
+            run.Session.Events<GemCollected>().Confirmed += notice => {
+                var gem = notice.Value;
+                Expect(
+                    dropped.Remove(gem.Position, out int xp) && xp == gem.Xp,
+                    $"{gem.Player} collected {gem.Xp} XP at tick {notice.Tick} where no kill dropped that much."
+                );
+                collected[gem.Player] = collected.GetValueOrDefault(gem.Player) + gem.Xp;
+            };
+            run.Until(() => run.Character(P1).Level >= 3 && run.Character(P2).Level >= 2, 12_000, "levels from gems");
+            foreach (var player in new[] { P1, P2 }) {
+                var hero = run.Character(player);
+                int earned = hero.Xp;
+                for (int level = 1; level < hero.Level; level++) {
+                    earned += run.State.Tuning.XpNext(level);
+                }
+                Expect(earned == collected[player], $"{player} holds {earned} XP of levels and points but collected {collected[player]}.");
+            }
+            // Only a full gem table hands XP over directly, which would skew the sums above.
+            Expect(run.Frame.Read(run.State.Gems).Count < Tuning.MaxGems, "The gem table filled up.");
+            GD.Print($"Gems passed. {drops} kills dropped gems; P1 reached level {run.Character(P1).Level} on {collected[P1]} XP.");
+        }
+        using (var normal = Game.Start(_level, new Setup(Difficulty.Normal)))
+        using (var hard = Game.Start(_level, new Setup(Difficulty.Hard))) {
+            var (easy, harsh) = (normal.Verified.Tuning, hard.Verified.Tuning);
+            // 150% of one extra enemy per wave rounds down to one, so Hard raises the base burst and the health.
+            Expect(
+                harsh == Tuning.Play.For(Difficulty.Hard) && harsh.SpawnBase > easy.SpawnBase &&
+                harsh.SpawnPerWave >= easy.SpawnPerWave && harsh.HealthPercentPerWave > easy.HealthPercentPerWave,
+                "Hard did not raise the base burst and the health per wave."
+            );
+        }
+        using (var run = new Driver(Game.Start(_level, roster: [P1, default, default, default], tuning: Swarming), P1)) {
+            run.Until(() => run.State.Phase == Phase.Match && run.Frame.Read(run.State.Enemies).Count > 0, 2000, "a match with enemies");
+            run.Seats[0] = default;
+            run.Until(() => run.State.Phase == Phase.Lobby, 4, "a reset after everyone left");
+            Expect(run.Frame.Read(run.State.Enemies).Count == 0, "Enemies stayed after the empty arena reset.");
+        }
+        GD.Print("Progress passed. XP adds up to collected gems, Hard is harder and an empty arena resets.");
+    }
+
+    /// <summary>Dev orders change nothing unless the host's Setup allows them. Then they give XP, skip a wave and spawn.</summary>
+    private void CheckDevOrders() {
+        int Run(bool allowed, out ArenaState state, out int mine) {
+            var setup = new Setup(DevOrders: allowed);
+            using var run = new Driver(Game.Start(_level, setup, [P1, default, default, default]), P1);
+            var bot = run.Play;
+            run.Until(() => run.State.Phase == Phase.Match, 2000, "the match");
+            int xp = run.Character(P1).Xp + run.Character(P1).Level * 1000;
+            var orders = Batch(Order.GiveXp(5), Order.SkipWave(), Order.Spawn(EnemyKind.Brute, 3));
+            run.Play = (tick, player) => bot(tick, player) with { Orders = orders };
+            run.Step();
+            state = run.State;
+            mine = run.Character(P1).Xp + run.Character(P1).Level * 1000 - xp;
+            var enemies = run.Frame.Read(run.State.Enemies);
+            int brutes = 0;
+            foreach (var id in enemies) {
+                ref readonly var enemy = ref enemies.Read(id);
+                brutes += enemy.Kind == EnemyKind.Brute && enemy.Born == run.Frame.Tick ? 1 : 0;
+            }
+            return brutes;
+        }
+        int ignored = Run(allowed: false, out var plain, out int plainXp);
+        Expect(ignored == 0 && plain.Wave == 0 && plainXp == 0, $"Dev orders applied without the Setup: {ignored} brutes, wave {plain.Wave}, {plainXp} XP.");
+        int spawned = Run(allowed: true, out var dev, out int devXp);
+        Expect(spawned >= 3 && dev.Wave == 1 && devXp != 0, $"Dev orders did not apply: {spawned} brutes, wave {dev.Wave}, {devXp} XP.");
+        GD.Print("Dev orders passed. Ignored by default; with the Setup they gave XP, skipped to wave 2 and spawned 3 brutes.");
+    }
+
+    private static CommandBatch<Order> Batch(params Order[] orders) {
+        CommandBatch<Order> batch = default;
+        foreach (var order in orders) {
+            batch.Add(order);
+        }
+        return batch;
     }
 
     /// <summary>Shots break a barrel. It blasts the items around it away, then comes back at its spot as a new row.</summary>
@@ -223,16 +323,37 @@ public partial class Main {
             }
         };
         var before = new Dictionary<int, (Handle<Item> Id, Fix3 Position)>();
+        var health = new Dictionary<Handle<Enemy>, int>();
         while (blast == null && run.Tick < 4000) {
             before.Clear();
             var rows = run.Frame.Read(run.State.Items);
             foreach (var id in rows) {
                 before[rows.Read(id).Spot] = (id, rows.Read(id).Position);
             }
+            health.Clear();
+            var crowd = run.Frame.Read(run.State.Enemies);
+            foreach (var id in crowd) {
+                health[id] = crowd.Read(id).Health;
+            }
             run.Step();
         }
         Expect(blast != null, $"No barrel exploded in {run.Tick} ticks.");
         int spot = blast!.Value.Spot;
+        // Enemies move before barrels blow, so an enemy inside the radius now was inside it at the blast.
+        var ground = new Fix2(blast.Value.Position.X, blast.Value.Position.Z);
+        var enemies = run.Frame.Read(run.State.Enemies);
+        int hurt = 0;
+        foreach (var id in enemies) {
+            ref readonly var enemy = ref enemies.Read(id);
+            if (enemy.Position.IsWithin(ground, Tuning.BlastRadius)) {
+                Expect(enemy.Health <= health[id] - Tuning.BlastEnemyDamage, $"{id} inside the blast lost only {health[id] - enemy.Health} health.");
+                hurt++;
+            }
+        }
+        int killed = 0;
+        foreach (var id in health.Keys) {
+            killed += enemies.Contains(id) ? 0 : 1;
+        }
         bool Present(int at) {
             var rows = run.Frame.Read(run.State.Items);
             foreach (var id in rows) {
@@ -255,6 +376,7 @@ public partial class Main {
             }
         }
         Expect(pushed > 0, $"The blast at {blast.Value.Position} moved no nearby item.");
+        Expect(hurt + killed > 0, "The blast hurt no enemy.");
         run.Step(at + Tuning.BarrelRespawnTicks - run.Tick);
         Expect(Present(spot), "The barrel did not come back.");
         items = run.Frame.Read(run.State.Items);
@@ -372,6 +494,7 @@ public partial class Main {
             }
             Expect(over != null && early > 0, $"Round {round + 1} ended {over} after {early} predicted announcements.");
             Present(1.0 / Game.Hz);
+            Expect(_feedback.Played > 0, "A rendered match played no event sounds.");
             string expected = round == 0 ? "New best!" : $"Record {over!.Value.BestWave} waves";
             Expect(_hud.OverText?.Contains(expected) == true, $"Round {round + 1} showed \"{_hud.OverText}\", not {expected}.");
             int saved = _record.Best(Difficulty.Normal);
@@ -471,7 +594,7 @@ public partial class Main {
         var rollback = scenario.Rollback();
         Expect(rollback.Replayed > 0, "Rollback replayed nothing.");
         GD.Print(rollback);
-        GD.Print(scenario.Online(3));
+        GD.Print(scenario.Online(Game.Slots)); // a full room
         GD.Print(scenario.Churn(3));
         GD.Print(scenario.LateJoin(3, at: LateJoinTick));
         var replay = scenario.Replay(ProjectSettings.GlobalizePath(ReplayPath));

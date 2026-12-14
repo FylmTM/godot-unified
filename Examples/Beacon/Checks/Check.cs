@@ -124,8 +124,35 @@ public partial class Main {
             if (cautious.Count != 0) {
                 throw new InvalidOperationException("A confirmed removal should release the wisp.");
             }
+            CheckCrowdRows(predicted, verified);
         } finally {
             root.Free();
+        }
+    }
+
+    // The same policy for a crowd without nodes, with spawns and removals chosen separately.
+    private static void CheckCrowdRows(TableReader<Wisp> predicted, TableReader<Wisp> verified) {
+        int unconfirmed = 0;
+        foreach (var id in predicted) {
+            unconfirmed += verified.Contains(id) ? 0 : 1;
+        }
+        static (int Shown, int Held) Count(CrowdRows<Wisp> rows) {
+            int shown = 0, held = 0;
+            foreach (var id in rows) {
+                shown++;
+                held += rows.Held(id) ? 1 : 0;
+                _ = rows.Read(id);
+            }
+            return (shown, held);
+        }
+        var never = CrowdRows<Wisp>.Never;
+        if (unconfirmed == 0 ||
+            Count(new(predicted, predicted)) != (predicted.Count, 0) ||
+            Count(new(predicted, verified)) != (predicted.Count - unconfirmed, 0) ||
+            Count(new(predicted, verified, confirmSpawn: never)) != (predicted.Count, 0) ||
+            Count(new(verified, predicted)) != (verified.Count + unconfirmed, unconfirmed) ||
+            Count(new(verified, predicted, confirmRemoval: never)) != (verified.Count, 0)) {
+            throw new InvalidOperationException("A crowd should wait for confirmed spawns and hold confirmed rows that prediction removed.");
         }
     }
 

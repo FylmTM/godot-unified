@@ -18,6 +18,8 @@ public partial class Main : Node3D {
     private GameHost<ArenaState, Controls> _game = null!;
     private Stage _stage = null!;
     private Hud _hud = null!;
+    private DevPanel _dev = null!;
+    private Feedback _feedback = null!;
     private Menu _menu = null!;
     private Record _record = new(RecordPath);
     private Setup _setup;
@@ -26,10 +28,13 @@ public partial class Main : Node3D {
     private string _caption = "";
 
     /// <summary>The two keyboard layouts for couch play: WASD and the arrows.</summary>
+    /// <summary>The first local player uses WASD or joypad 0, a couch player the arrows or joypad 1.</summary>
     private enum Pad { Keys, Arrows }
 
+    private const float StickDeadzone = 0.4f;
+
     /// <summary>One-shot presses held until the host accepts the input that carries them.</summary>
-    private record struct Pressed(bool Dash, Upgrade Pick, int Level);
+    private record struct Pressed(bool Dash, CommandBatch<Order> Orders);
 
     public override void _Ready() {
         try {
@@ -42,6 +47,11 @@ public partial class Main : Node3D {
             _menu = new Menu();
             AddChild(_menu);
             _hud.Picked += card => Pick(Pad.Keys, card);
+            _feedback = new Feedback(_stage);
+            AddChild(_feedback);
+            _dev = new DevPanel();
+            AddChild(_dev);
+            _dev.Ordered += order => Send(Pad.Keys, order);
             _menu.Requested += Request;
             var args = OS.GetCmdlineUserArgs();
             if (args.Contains("--check") || args.Contains("--bench")) {
@@ -78,6 +88,8 @@ public partial class Main : Node3D {
 
     /// <summary>Start a match. A local game seats its first player from the menu, so their role is their entry.</summary>
     private void Launch(GameLaunch play, Setup setup, Role role, bool seated) {
+        // A guest takes the host's Setup from the room. Whoever hosts allows dev orders only in a debug build.
+        setup = setup with { DevOrders = OS.IsDebugBuild() && play.Mode is not (PlayMode.Online or PlayMode.Watch) };
         var match = Game.Start(_level, setup);
         var entry = new Controls(Role: role);
         var options = new RoomOptions { MinimumPlayers = 1, OnDisconnect = Disconnected.Leave, Transport = play.Transport };
@@ -137,6 +149,7 @@ public partial class Main : Node3D {
         _game.Resynchronized += _stage.Reset;
         _stage.Bind(_game);
         _hud.Bind(_game);
+        _feedback.Bind(_game, player => player != default && PadOf(player) is not null, player => Joypad(PadOf(player)));
         _game.Events<MatchOver>().Confirmed += over => Save(over.Value);
         _stage.Reset(0);
     }
@@ -175,6 +188,9 @@ public partial class Main : Node3D {
             case Key.Escape:
                 _menu.Toggle();
                 break;
+            case Key.F1:
+                _dev.Toggle();
+                break;
             case Key.Space:
                 _pressed[(int)Pad.Keys].Dash = true;
                 break;
@@ -210,8 +226,39 @@ public partial class Main : Node3D {
         if (player == default || _hud.Offer(_game, player) is not { } offer) {
             return;
         }
-        _pressed[(int)pad].Pick = card == 0 ? offer.First : offer.Second;
-        _pressed[(int)pad].Level = offer.Level;
+        Send(pad, Order.Choose(card == 0 ? offer.First : offer.Second, offer.Level));
+    }
+
+    /// <summary>Queue an order for the pad's next input. Past four in one tick, the extra press is dropped.</summary>
+    private void Send(Pad pad, Order order) => _pressed[(int)pad].Orders.TryAdd(order);
+
+    private Pad? PadOf(PlayerRef player) =>
+        Seated(Pad.Keys) == player ? Pad.Keys : Seated(Pad.Arrows) == player ? Pad.Arrows : null;
+
+    /// <summary>The pad's joypad when one is connected, or -1.</summary>
+    private static int Joypad(Pad? pad) =>
+        pad is { } seat && Input.GetConnectedJoypads().Contains((int)seat) ? (int)seat : -1;
+
+    /// <summary>Joypad buttons: A dashes, X and Y pick the first or second card, Start opens the menu.</summary>
+    public override void _UnhandledInput(InputEvent input) {
+        if (input is not InputEventJoypadButton { Pressed: true } button || button.Device > (int)Pad.Arrows) {
+            return;
+        }
+        var pad = (Pad)button.Device;
+        switch (button.ButtonIndex) {
+            case JoyButton.A:
+                _pressed[(int)pad].Dash = true;
+                break;
+            case JoyButton.X:
+                Pick(pad, 0);
+                break;
+            case JoyButton.Y:
+                Pick(pad, 1);
+                break;
+            case JoyButton.Start:
+                _menu.Toggle();
+                break;
+        }
     }
 
     private PlayerRef Seated(Pad pad) {
@@ -239,14 +286,17 @@ public partial class Main : Node3D {
             : (Key.Left, Key.Right, Key.Up, Key.Down);
         var pressed = _pressed[(int)pad];
         return new Controls(
-            Axis(negativeX, positiveX),
-            Axis(negativeZ, positiveZ),
+            Steer(Axis(negativeX, positiveX), Input.GetJoyAxis((int)pad, JoyAxis.LeftX)),
+            Steer(Axis(negativeZ, positiveZ), Input.GetJoyAxis((int)pad, JoyAxis.LeftY)),
             pressed.Dash,
-            pressed.Pick,
-            (ushort)pressed.Level,
+            pressed.Orders,
             _role
         );
     }
+
+    /// <summary>Keys win; otherwise a stick past the deadzone steers in its direction.</summary>
+    private static sbyte Steer(sbyte keys, float stick) =>
+        keys != 0 ? keys : Math.Abs(stick) < StickDeadzone ? (sbyte)0 : (sbyte)Math.Sign(stick);
 
     private static sbyte Axis(Key negative, Key positive) =>
         (sbyte)((Input.IsPhysicalKeyPressed(positive) ? 1 : 0) - (Input.IsPhysicalKeyPressed(negative) ? 1 : 0));
@@ -273,6 +323,7 @@ public partial class Main : Node3D {
         _stage.Present(frames, follow);
         string status = _game.DisconnectReason is { } reason ? $"{reason}  ·  R to retry" : _caption;
         _hud.Present(frames, _game.Mode == PlayMode.Watch ? default : follow, status, _locals.Count == 0 && _game.Mode == PlayMode.Local, delta);
+        _dev.Present(frames.Verified.State<ArenaState>());
         _menu.Status(status);
     }
 

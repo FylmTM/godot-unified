@@ -10,6 +10,12 @@ namespace Survivor.View;
 /// </summary>
 internal sealed partial class Stage {
     private const float SmoothTicks = 1;
+    // View-only easing rates per second, so motion looks the same at any frame rate.
+    private const float GrowRate = 16;
+    private const float CameraRate = 6;
+    private const float ShakeFade = 2.5f;
+    private const float ShakeMetres = 0.7f;
+    private static readonly Vector3 CameraOffset = new(0, 22, 15);
     private static readonly Color[] SlotColors = [new("ffb437"), new("57f4ce"), new("ec6c91"), new("a6a0ff")];
     private readonly Node3D _root;
     private readonly Camera3D _camera;
@@ -19,12 +25,25 @@ internal sealed partial class Stage {
     private readonly Mesh _crate = new BoxMesh { Size = Vector3.One * 0.98f, Material = Material("b07a44") };
     private readonly Mesh _barrel = new CapsuleMesh { Radius = 0.4f, Height = 1.4f, Material = Material("d0453a", emit: 0.2f) };
     private Vector3 _focus;
+    private Vector3 _eye = CameraOffset;
+    private float _ease;
+    private float _shake;
 
-    private sealed class Hero(Node3D node, MeshInstance3D body) {
+    private sealed class Hero(Node3D node, MeshInstance3D body, MeshInstance3D streak) {
         public readonly Node3D Node = node;
         public readonly MeshInstance3D Body = body;
+        public readonly MeshInstance3D Streak = streak;
         public readonly ViewTrack<Entity> Track = new();
+        public Vector3 Heading = Vector3.Forward;
     }
+
+    /// <summary>Where the camera looks: the followed player.</summary>
+    public Vector3 Focus => _focus;
+
+    /// <summary>Shake the camera. Amounts add up to a full shake and fade over about half a second.</summary>
+    public void Shake(float amount) => _shake = Math.Min(1, _shake + amount);
+
+    private static float Ease(double delta, float rate) => (float)(1 - Math.Exp(-rate * delta));
 
     public Stage(Node3D root, Camera3D camera) {
         _root = root;
@@ -61,6 +80,7 @@ internal sealed partial class Stage {
     public void Present(in ViewFrames frames, PlayerRef follow) {
         var predicted = frames.Predicted;
         ref readonly var arena = ref predicted.State<ArenaState>();
+        _ease = Ease(frames.DeltaSeconds, GrowRate);
         // A crate or barrel appears once confirmed, but a barrel goes with its predicted blast, which plays at once.
         var confirmed = frames.Verified.Read(frames.Verified.State<ArenaState>().Items);
         _items.Present(predicted.Read(arena.Items), confirmed, holdRemovals: false);
@@ -89,7 +109,14 @@ internal sealed partial class Stage {
             _shots.Add(new Vector3(position.X.ToSingle(), position.Y.ToSingle(), position.Z.ToSingle()), 0, 0, 0);
         }
         _shots.End();
-        var gems = predicted.Read(arena.Gems);
+        // A gem appears once the kill that dropped it is confirmed, so another player's shot that a correction takes
+        // back never leaves a gem behind. Collecting one is predicted, so it goes at once. Enemies and shots follow
+        // prediction: a kill or a shot shows the moment it happens, with its effect.
+        var gems = new CrowdRows<Gem>(
+            predicted.Read(arena.Gems),
+            frames.Verified.Read(frames.Verified.State<ArenaState>().Gems),
+            confirmRemoval: CrowdRows<Gem>.Never
+        );
         _gems.Begin();
         foreach (var id in gems) {
             ref readonly var gem = ref gems.Read(id);
@@ -109,7 +136,7 @@ internal sealed partial class Stage {
         var q = item.Pose.Rotation;
         node.Position = new Vector3(p.X, p.Y, p.Z);
         node.Quaternion = new Quaternion(q.X, q.Y, q.Z, q.W).Normalized();
-        node.Scale = node.Scale.Lerp(Vector3.One, 0.25f);
+        node.Scale = node.Scale.Lerp(Vector3.One, _ease);
     }
 
     private void PresentHeroes(in ViewFrames frames, PlayerRef follow) {
@@ -133,15 +160,28 @@ internal sealed partial class Stage {
             var p = character.Pose.Position;
             var target = new Vector3(p.X, p.Y, p.Z);
             float weight = hero.Track.BlendWeight(frames, character.Body, SmoothTicks, character.Pose.Warp);
-            hero.Node.Position = weight == 1 ? target : hero.Node.Position.Lerp(target, weight);
+            var before = hero.Node.Position;
+            hero.Node.Position = weight == 1 ? target : before.Lerp(target, weight);
             hero.Body.Visible = character.Alive;
+            // A dash leaves a streak behind the body, pointing back along the way it moves.
+            var moved = hero.Node.Position - before;
+            if (weight < 1 && moved.LengthSquared() > 1e-6f) {
+                hero.Heading = moved.Normalized() with { Y = 0 };
+            }
+            hero.Streak.Visible = character.Alive && character.Dash.Running(frame.Tick);
+            if (hero.Streak.Visible && hero.Heading.LengthSquared() > 0.01f) {
+                hero.Streak.LookAt(hero.Node.Position - hero.Heading, Vector3.Up);
+            }
             if (player == follow) {
                 _focus = hero.Node.Position;
             }
         }
-        var eye = _focus + new Vector3(0, 22, 15);
-        _camera.Position = _camera.Position.Lerp(eye, 0.1f);
-        _camera.LookAt(_camera.Position + new Vector3(0, -22, -15));
+        _eye = _eye.Lerp(_focus + CameraOffset, Ease(frames.DeltaSeconds, CameraRate));
+        _shake = Math.Max(0, _shake - ShakeFade * (float)frames.DeltaSeconds);
+        // Shake grows with the square of its amount, so small knocks stay subtle. It never feeds back into the follow.
+        var jolt = new Vector3(GD.Randf() - 0.5f, 0, GD.Randf() - 0.5f) * (2 * ShakeMetres * _shake * _shake);
+        _camera.Position = _eye + jolt;
+        _camera.LookAt(_camera.Position - CameraOffset);
     }
 
     private Hero CreateHero(int slot) {
@@ -156,8 +196,15 @@ internal sealed partial class Stage {
             Mesh = new BoxMesh { Size = new Vector3(0.5f, 0.16f, 0.2f) },
             MaterialOverride = Material("192449")
         });
+        var streak = new MeshInstance3D {
+            Mesh = new BoxMesh { Size = new Vector3(0.7f, 0.9f, 1.8f) },
+            MaterialOverride = Material(SlotColors[slot].ToHtml(false), emit: 1.2f),
+            Transparency = 0.6f,
+            Visible = false
+        };
+        node.AddChild(streak);
         _root.AddChild(node);
-        return new Hero(node, body);
+        return new Hero(node, body, streak);
     }
 
     /// <summary>One MultiMesh per kind of crowd member, refilled each render from the predicted frame.</summary>

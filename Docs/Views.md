@@ -171,6 +171,30 @@ is true. Call `Reset()` after changing matches or receiving a replacement
 world. For a large crowd sharing one mesh, use a
 [MultiMesh](../Examples/Horde/View/Display.cs) instead.
 
+A MultiMesh has no nodes to hold, so refill it each render from
+[CrowdRows](../Packages/Unified.Godot/Source/CrowdRows.cs). By default it
+follows the cautious policy above. Rules choose which rows wait for a
+confirmed spawn and which keep a confirmed row until the removal is
+confirmed. A held row is read from the verified frame. Survivor's gems
+appear once the kill that dropped them is confirmed and go as soon as
+they are collected:
+
+```csharp
+var gems = new CrowdRows<Gem>(
+    views.Predicted.Read(state.Gems),
+    views.Verified.Read(confirmed.Gems),
+    confirmRemoval: CrowdRows<Gem>.Never
+);
+foreach (var id in gems) {
+    ref readonly var gem = ref gems.Read(id);
+}
+```
+
+A splitter that spawns at once but stays until its death is confirmed,
+and whose mites wait for the split, takes two rules:
+`confirmSpawn: (in Enemy e) => e.Kind == EnemyKind.Mite` and
+`confirmRemoval: (in Enemy e) => e.Kind == EnemyKind.Splitter`.
+
 ## Smoothing and resets
 
 Keep the displayed pose on the node. Call `BlendWeight` once per render
