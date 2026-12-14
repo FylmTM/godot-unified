@@ -41,11 +41,11 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
     internal int RowSize => sizeof(int) + Slots * (sizeof(int) + TInput.Size) + sizeof(ulong);
 
     /// <summary>
-    /// Fingerprint the game by name, version and input format. Change the version whenever the rules change,
-    /// so an old build refuses a new room instead of diverging.
+    /// Fingerprint the game by name, version, input format and, when given, the layout of its state type including
+    /// table rows. Change the version whenever the rules change, so an old build refuses a new room instead of diverging.
     /// </summary>
-    public Protocol(string game, string version, int tickRate, int slots, Func<ReadOnlyFrame, ulong>? digest = null)
-        : this(Fingerprint(game, version), tickRate, slots, digest ?? StateHash.Match) { }
+    public Protocol(string game, string version, int tickRate, int slots, Func<ReadOnlyFrame, ulong>? digest = null, Type? state = null)
+        : this(Fingerprint(game, version, state), tickRate, slots, digest ?? StateHash.Match) { }
 
     public Protocol(ulong rules, int tickRate, int slots, Func<ReadOnlyFrame, ulong> digest) {
         ArgumentNullException.ThrowIfNull(digest);
@@ -58,13 +58,16 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         Digest = digest;
     }
 
-    private static ulong Fingerprint(string game, string version) {
+    private static ulong Fingerprint(string game, string version, Type? state) {
         ArgumentException.ThrowIfNullOrWhiteSpace(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         StateHash key = default;
         key.Add(game);
         key.Add(version);
         key.Add(TInput.Layout);
+        if (state != null) {
+            key.Add(TypeLayout.Describe(state));
+        }
         return key.Value;
     }
 

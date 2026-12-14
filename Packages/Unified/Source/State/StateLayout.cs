@@ -39,3 +39,43 @@ internal static class StateLayout<T> where T : unmanaged {
         return null;
     }
 }
+
+// A stable description of a state type's fields, including table and member row types, for protocol fingerprints.
+internal static class TypeLayout {
+    internal static string Describe(Type type) {
+        var text = new System.Text.StringBuilder();
+        Append(text, type, 0);
+        return text.ToString();
+    }
+
+    private static void Append(System.Text.StringBuilder text, Type type, int depth) {
+        if (depth > 16) {
+            throw new InvalidOperationException($"{type.Name} nests too deeply to describe.");
+        }
+        if (type.IsPrimitive) {
+            text.Append(type.Name);
+            return;
+        }
+        if (type.IsEnum) {
+            text.Append(type.Name).Append(':').Append(Enum.GetUnderlyingType(type).Name);
+            return;
+        }
+        text.Append(type.Name);
+        if (type.IsGenericType) {
+            text.Append('<');
+            foreach (var argument in type.GetGenericArguments()) {
+                Append(text, argument, depth + 1);
+                text.Append(',');
+            }
+            text.Append('>');
+        }
+        text.Append('{');
+        foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                     .OrderBy(field => field.MetadataToken)) {
+            text.Append(field.Name).Append(':');
+            Append(text, field.FieldType, depth + 1);
+            text.Append(';');
+        }
+        text.Append('}');
+    }
+}

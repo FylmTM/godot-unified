@@ -23,8 +23,12 @@ internal static class ScenarioChecks {
 
     private readonly record struct Shouted(PlayerRef Player, int X);
 
+    // Yard with one more field in each walker row.
+    private readonly record struct Runner(int X, int Shouts, int Speed);
+    private readonly record struct OtherYard(Members<Runner> Walkers, int Shouts);
+
     private const int Hz = 60;
-    private static readonly Protocol<Stroll> Rules = new("Toy yard", "1", Hz, 4);
+    private static readonly Protocol<Stroll> Rules = new("Toy yard", "1", Hz, 4, state: typeof(Yard));
     private static int _outside;
 
     internal static void Run() {
@@ -50,6 +54,10 @@ internal static class ScenarioChecks {
 
         var leaky = new Scenario<Yard, Stroll>(() => Start(Leaky), Rules, Play) { Ticks = 60 };
         Throws<ScenarioException>(() => leaky.Rollback());
+        // A changed row type changes the fingerprint even when the version string stays the same.
+        Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4).Rules);
+        Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(OtherYard)).Rules);
+        Check(Rules.Rules == new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(Yard)).Rules);
         LatePlayer();
         SavedAbsence();
         ChosenBeforeJoining();

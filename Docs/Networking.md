@@ -79,8 +79,10 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
    Unified generates its encoding, and decoding rejects an out-of-range
    heading or an unknown press. A game's inputs must have a canonical
    encoding of 1–256 bytes. The predictor repeats heading and clears the
-   one-shot presses. `new Protocol<Controls>(game, version, tickRate, slots)`
-   fingerprints the game name, version and input format. [Network](../Examples/Beacon/Simulation/Network.cs)
+   one-shot presses. `new Protocol<Controls>(game, version, tickRate, slots, state: typeof(Battle))`
+   fingerprints the game name, version, input format and the fields of the
+   state and its table rows, so a changed row refuses an old build even
+   when the version string stayed the same. [Network](../Examples/Beacon/Simulation/Network.cs)
    fingerprints the rules and version. Change the version for incompatible
    schema, code or input changes.
 2. The host samples only when `client.CanAdvance`. It submits the press for
