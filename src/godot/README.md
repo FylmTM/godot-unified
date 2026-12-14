@@ -154,15 +154,18 @@ bytes change (no interpolation), after the views and before the frame's events, 
 `changed`) when a session ends; the objects live on, so connections survive. They are freed at Godot's shutdown
 callback, while scripting still runs.
 
-**Session data and input values are plain**, as the State is: no pointers and **no implicit padding** (a gap, even
-the tail after a `bool`, is an explicit `_pad: [n]u8` field), because the host compares their bytes. `install`
-refuses a type that isn't, naming the `_pad` to add; `godot.install_problems` reports the same without Godot, and a
-game's own `the_extension_installs` test (the template's) calls it, so `uni test` catches it.
+**Session data, view data and input values are plain**: no pointers, sized integers, f32 (the host copies them across
+threads and compares a view's and session data's bytes to find a change). Implicit padding is allowed and needs no
+`_pad` field: `install` finds each view kind's and data type's padding once (`sim.padding_runs`) and `push_view` and
+`push_data` zero it in the Frame's copy, so a value's bytes are the same whenever its fields are. The State, an Input,
+a Setup, a Profile and a command keep the explicit `_pad`: they are hashed or sent. `install` refuses a type that isn't plain;
+`godot.install_problems` reports the same without Godot, and a game's own `the_extension_installs` test (the
+template's) calls it, so `uni test` catches it.
 
 The host registers a class per such type at load, one per **view kind** (`View_Card` -> `ViewCard`), plus one per
 **nested struct** any of them, the event and command unions, the Setup or the Profile hold (`Hud_Player` ->
 `DataHudPlayer`, a RefCounted value whose fields are settable, so a command can take it), and a
-class per enum they use. The view kinds are plain like session data (the host compares their bytes too). The engine
+class per enum they use. The view kinds are plain like session data. The engine
 singleton `Unified` holds the data, the constants, the input values and the session. Godot classes have no namespaces,
 so prefixes group them (`Data`, `View`, `Event`, `Command`, `Enum`); a name that clashes with an existing class is an
 error and is not registered. What GDScript can't take is an install problem naming the field: a generic struct

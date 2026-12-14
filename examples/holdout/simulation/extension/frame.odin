@@ -37,14 +37,12 @@ View_Player :: struct {
 	pitch:  f32, // the aim's pitch, turns: the head and the gun tilt by it
 	hp:     i16,
 	downed: bool,
-	_pad:   u8,
 	revive: f32, // a teammate's progress getting them up, 0..1
 }
 
 // An enemy: its pose is its feet, turned to where it faces.
 View_Enemy :: struct {
 	kind: g.Enemy_Kind, // EnumEnemyKind: which body the view shows
-	_pad: [3]u8,
 	hp:   f32, // left, 0..1
 }
 

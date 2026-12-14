@@ -172,6 +172,12 @@ regression_run :: proc(
 	previous := make([]u8, size_of(State))
 	defer delete(previous)
 	variants := sim.union_variants(Event)
+	paddings := make([][]sim.Byte_Run, len(variants))
+	defer {
+		for runs in paddings do delete(runs)
+		delete(paddings)
+	}
+	for variant, kind in variants do paddings[kind] = sim.padding_runs(variant)
 	for k in 0 ..< len(input_log.ticks) {
 		inputs := sim.log_inputs(&input_log, k)
 		if synctest {
@@ -184,7 +190,7 @@ regression_run :: proc(
 		append(&got.event_first, u32(len(got.events)))
 		for event in sim.events_at(simulation, tick) {
 			canonical := event
-			if int(event.kind) < len(variants) do zero_padding(variants[event.kind], canonical.data[:event.size])
+			if int(event.kind) < len(paddings) do sim.zero_runs(paddings[event.kind], canonical.data[:event.size])
 			append(&got.events, canonical)
 		}
 		if tick % got.every == 0 {
@@ -309,32 +315,6 @@ block_report :: proc(text: ^strings.Builder, want, got: ^Expectation, state: ^ru
 		return
 	}
 	fmt.sbprint(text, "; every stored block from then on agrees: what differs is outside the block (the Extra)")
-}
-
-// Zeroes the bytes of a value of `type` that no field covers (its padding), so equal values have equal bytes.
-@(private)
-zero_padding :: proc(type: ^runtime.Type_Info, bytes: []u8) {
-	covered: [sim.EVENT_MAX]bool
-	assert(len(bytes) <= len(covered))
-	cover_fields(type, covered[:len(bytes)])
-	for &byte, i in bytes do if !covered[i] do byte = 0
-}
-
-// Marks the bytes of a value of `type` that its leaf fields cover.
-@(private)
-cover_fields :: proc(type: ^runtime.Type_Info, mask: []bool) {
-	#partial switch info in runtime.type_info_base(type).variant {
-	case runtime.Type_Info_Struct:
-		for i in 0 ..< int(info.field_count) {
-			cover_fields(info.types[i], mask[info.offsets[i]:][:info.types[i].size])
-		}
-	case runtime.Type_Info_Array:
-		for i in 0 ..< info.count do cover_fields(info.elem, mask[i * info.elem_size:][:info.elem_size])
-	case runtime.Type_Info_Enumerated_Array:
-		for i in 0 ..< info.count do cover_fields(info.elem, mask[i * info.elem_size:][:info.elem_size])
-	case:
-		for &covered in mask do covered = true
-	}
 }
 
 // Appends `block` XOR `previous` as runs (zeros, then literals, both LEB128 counts, then the literal bytes).

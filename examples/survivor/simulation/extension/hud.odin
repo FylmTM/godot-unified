@@ -2,7 +2,7 @@
 // derived from the state on the session thread. GDScript reads it as `Unified.data.hud` (class DataHud, typed
 // properties, `changed` when it changes): `phase` is an EnumPhase value, `players` an Array[DataHudPlayer] by slot
 // (zero for an empty slot). Who holds a slot, the names and the local player come from the session. View code, not
-// simulation code: f32 for display only. Plain and padding-free (`_pad`).
+// simulation code: f32 for display only. Plain (no pointers; the host zeroes any padding).
 package survivor_extension
 
 import "unified:sim"
@@ -17,7 +17,6 @@ Hud_Player :: struct {
 	alive:            bool,
 	offer_a:          g.Upgrade, // the oldest pending level-up's two offers (g.upgrade_offers; pending_levelups > 0)
 	offer_b:          g.Upgrade,
-	_pad:             u8,
 	hp:               i32,
 	hp_max:           i32,
 	xp:               i32,
@@ -30,7 +29,6 @@ Hud_Player :: struct {
 
 Data_Hud :: struct {
 	phase:         g.Phase, // lobby, match, over
-	_pad:          [3]u8,
 	time_s:        f32, // match time: 0 in the lobby, frozen when over
 	wave:          u32, // 1-based during a match, 0 in the lobby
 	best_wave:     u32, // the most waves reached in this session (g.State.best_wave, from the Setup)

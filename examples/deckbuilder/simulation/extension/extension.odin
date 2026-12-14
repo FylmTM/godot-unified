@@ -113,7 +113,6 @@ Aim :: struct {
 	card:  u8, // a hand place + 1 (0: none)
 	enemy: u8, // an enemy's table index + 1
 	hero:  u8, // a hero + 1
-	_pad:  u8,
 }
 
 sample_input :: proc(_: int, input: ^g.Input) {

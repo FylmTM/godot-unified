@@ -635,6 +635,7 @@ push_view_out :: proc(
 		data_size   = u32(len(data)),
 	}
 	copy(out.data[out.n_data:], data)
+	if int(kind) < len(api.view_padding) do sim.zero_runs(api.view_padding[kind], out.data[out.n_data:][:len(data)])
 	out.n_data += len(data)
 	previous, found, since := pose_remember(
 		frame.poses,
@@ -767,6 +768,7 @@ push_data :: proc(frame: ^Frame($G, $View, $MultiView), data: $T, loc := #caller
 	}
 	out.n_datas += 1
 	copy(out.data[out.n_data:], ([^]u8)(&data)[:size_of(T)])
+	sim.zero_runs(api.data_padding[kind], out.data[out.n_data:][:size_of(T)])
 	out.n_data += size_of(T)
 }
 

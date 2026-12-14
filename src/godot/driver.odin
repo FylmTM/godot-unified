@@ -42,6 +42,10 @@ Api :: struct {
 	constants_bytes: []u8, // the constants' value (install's)
 	input_values:    Data_Layout, // Glue.input_values (type nil: none)
 	view_types:      []^runtime.Type_Info, // each view kind's struct (the class ViewX; size 0: no data), by kind
+	// The implicit padding of each view kind's struct and each session data type (sim.padding_runs), by kind: push_view
+	// and push_data zero it in the Frame's copy, so a value's bytes are the same whenever its fields are.
+	view_padding:    [][]sim.Byte_Run,
+	data_padding:    [][]sim.Byte_Run,
 	setup:           Data_Layout, // the game's Setup (sim.Game's; the class UnifiedSetup, no fields for sim.No_Setup)
 	setup_default:   []u8, // Game.setup's bytes: a new UnifiedSetup's
 	profile:         Data_Layout, // the game's Profile (the class UnifiedProfile, Unified.profile)
@@ -425,12 +429,16 @@ install :: proc(game: ^$G, glue: Glue(G, $View, $MultiView), constants: any = ni
 	for policy in glue.multi_policy do api.appear_verified ||= policy.appear == .Verified
 	for variant in sim.union_variants(glue.data) do append_elem(&kept_data, data_layout(variant))
 	api.data = kept_data[:]
+	api.data_padding = make([][]sim.Byte_Run, len(api.data))
+	for layout, kind in api.data do api.data_padding[kind] = sim.padding_runs(layout.type)
 	if constants.id != nil {
 		api.constants = data_layout(type_info_of(constants.id))
 		api.constants_bytes = slice.clone(([^]u8)(constants.data)[:type_info_of(constants.id).size])
 	}
 	if glue.input_values != nil do api.input_values = data_layout(type_info_of(glue.input_values))
 	api.view_types = slice.clone(sim.union_variants(View))
+	api.view_padding = make([][]sim.Byte_Run, len(api.view_types))
+	for type, kind in api.view_types do api.view_padding[kind] = sim.padding_runs(type)
 	api.setup = data_layout(type_info_of(Setup))
 	api.setup_default = slice.clone(sim.bytes_of(&game.setup))
 	api.profile = data_layout(type_info_of(Profile))
@@ -914,9 +922,9 @@ policy_problems :: proc(policy: View_Policy, kind: string, multi: bool, problems
 // The problems `install` would report for this game, Glue and constants (empty: it installs), installing nothing: no
 // fill_frame, no sample_input for a game with an Input (or one for a game without), a bad view_scale, a MultiView enum
 // that doesn't count up from 0, sim.game_violation, netcode.game_violation, a Glue.data, constants, input values or
-// View kind type that isn't a struct, isn't plain (pointers, implicit padding) or holds one of Godot's own types, a
-// View kind larger than VIEW_DATA_MAX, a view policy it refuses (or one naming a type that is no View kind, or a kind
-// twice). A game's own test calls it (the template's `the_extension_installs`), so `uni test` reports these in a
+// View kind type that isn't a struct, isn't plain (pointers, platform-sized integers, f64) or holds one of Godot's
+// own types, a View kind larger than VIEW_DATA_MAX, a view policy it refuses (or one naming a type that is no View
+// kind, or a kind twice). A game's own test calls it (the template's `the_extension_installs`), so `uni test` reports these in a
 // second, without Godot. The list and its strings live as long as the process.
 install_problems :: proc {
 	install_problems_with_constants,

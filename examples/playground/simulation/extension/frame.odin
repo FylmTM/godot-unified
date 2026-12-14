@@ -32,7 +32,6 @@ View_Camera :: struct {
 	holding: bool,
 	driving: bool,
 	local:   bool, // the local player's own camera (its view hides itself)
-	_pad:    u8,
 	grab_at: sim.Position, // where the grab pulls to (holding)
 }
 
@@ -52,7 +51,6 @@ Data_Hud :: struct {
 	scene:   g.Scene, // EnumScene
 	driving: bool, // the local player drives a car
 	holding: bool,
-	_pad:    u8,
 	players: u32,
 	props:   u32, // bodies in the block's table
 	bodies:  u32, // every body of the scene (props, ragdoll bones, car parts)

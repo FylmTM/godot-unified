@@ -16,10 +16,61 @@ plain_violation :: proc(type: ^runtime.Type_Info, path: string = "") -> string {
 	return plain_check(type, path, bools = true, floats = true)
 }
 
-// plain_violation that allows padding: the rule for an event, which is never hashed or compared as bytes.
-@(private)
+// plain_violation that allows implicit padding: the rule for a value whose padding is zeroed wherever its bytes are
+// compared (zero_padding): an event, and the host's view and session data.
 padded_violation :: proc(type: ^runtime.Type_Info, path: string = "") -> string {
 	return plain_check(type, path, bools = true, floats = true, padding = true)
+}
+
+// A run of bytes in a value (padding_runs).
+Byte_Run :: struct {
+	offset, size: int,
+}
+
+// The implicit padding of a value of `type`: the runs of bytes no leaf field covers, in offset order (none for a
+// padding-free type), allocated with `allocator`. Computed once per type: zero_runs then canonicalizes a value's
+// bytes, so equal values have equal bytes.
+padding_runs :: proc(type: ^runtime.Type_Info, allocator := context.allocator) -> []Byte_Run {
+	covered := make([]bool, type.size, context.temp_allocator)
+	cover_fields(type, covered)
+	runs := make([dynamic]Byte_Run, allocator)
+	for i := 0; i < len(covered); {
+		if covered[i] {
+			i += 1
+			continue
+		}
+		start := i
+		for i < len(covered) && !covered[i] do i += 1
+		builtin.append(&runs, Byte_Run{start, i - start})
+	}
+	return runs[:]
+}
+
+// Zeroes the bytes of `runs` (padding_runs) in a value's bytes.
+zero_runs :: proc(runs: []Byte_Run, bytes: []u8) {
+	for run in runs do for &byte in bytes[run.offset:][:run.size] do byte = 0
+}
+
+// Zeroes the implicit padding of a value of `type` (padding_runs, then zero_runs, without keeping the runs).
+zero_padding :: proc(type: ^runtime.Type_Info, bytes: []u8) {
+	zero_runs(padding_runs(type, context.temp_allocator), bytes)
+}
+
+// Marks the bytes of a value of `type` that its leaf fields cover.
+@(private)
+cover_fields :: proc(type: ^runtime.Type_Info, mask: []bool) {
+	#partial switch info in runtime.type_info_base(type).variant {
+	case runtime.Type_Info_Struct:
+		for i in 0 ..< int(info.field_count) {
+			cover_fields(info.types[i], mask[info.offsets[i]:][:info.types[i].size])
+		}
+	case runtime.Type_Info_Array:
+		for i in 0 ..< info.count do cover_fields(info.elem, mask[i * info.elem_size:][:info.elem_size])
+	case runtime.Type_Info_Enumerated_Array:
+		for i in 0 ..< info.count do cover_fields(info.elem, mask[i * info.elem_size:][:info.elem_size])
+	case:
+		for &covered in mask do covered = true
+	}
 }
 
 // plain_violation without bools or floats, and every enum with a member of value 0: the rule for a tick's Input,

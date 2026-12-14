@@ -35,7 +35,6 @@ GLUE := godot.Glue(g.Game, View, MultiView) {
 // An enemy kind's body as the sim simulates it.
 Enemy_Size :: struct {
 	kind:        g.Enemy_Kind, // EnumEnemyKind
-	_pad:        [3]u8,
 	radius:      f32,
 	half_height: f32,
 	head_radius: f32,

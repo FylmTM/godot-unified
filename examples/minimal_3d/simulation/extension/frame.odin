@@ -38,7 +38,6 @@ Data_Hud :: struct {
 	balls:   u32,
 	color:   godot.Color,
 	paused:  bool, // the co-op pause (the State's Clock)
-	_pad:    [3]u8,
 }
 
 // The views of a published tick, from its state (the newest prediction, filled again after a rollback): reads the

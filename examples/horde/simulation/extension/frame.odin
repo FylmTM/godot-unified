@@ -38,21 +38,18 @@ View_Hero :: struct {
 	slot:     u8,
 	alive:    bool,
 	hurt:     bool,
-	_pad:     u8,
 	hp_share: f32,
 }
 
 // A bomb in the air, posed along its flight: who threw it and how far along it is (0..1).
 View_Bomb :: struct {
 	slot:     u8,
-	_pad:     [3]u8,
 	progress: f32,
 }
 
 // A blast where a bomb landed: who threw it, its radius in view pixels and how far along its showing it is (0..1).
 View_Blast :: struct {
 	slot:     u8,
-	_pad:     [3]u8,
 	radius:   f32,
 	progress: f32,
 }

@@ -2,7 +2,7 @@
 // from the state on the session thread. GDScript reads it as `Unified.data.hud` (class DataHud, typed properties,
 // `changed` when it changes): `phase` is an EnumPhase value, `heroes` an Array[DataHudHero] by slot (zero for an empty
 // slot). Who holds a slot, the names and the local player come from the session. View code, not simulation code: f32
-// for display only. Plain and padding-free (`_pad`).
+// for display only. Plain (no pointers; the host zeroes any padding).
 package horde_extension
 
 import "unified:sim"
@@ -31,7 +31,6 @@ Hud_Hero :: struct {
 // The match and every slot's hero.
 Data_Hud :: struct {
 	phase:      g.Phase, // match, over
-	_pad:       [3]u8,
 	time_s:     f32, // match time, frozen when over
 	wave:       u32, // 1-based
 	enemies:    i32, // alive

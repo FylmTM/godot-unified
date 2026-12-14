@@ -36,7 +36,6 @@ GLUE := godot.Glue(g.Game, View, MultiView) {
 // An item kind's size as the sim simulates it (a sphere: its diameter on every axis).
 Item_Size :: struct {
 	kind: g.Item_Kind, // EnumItemKind
-	_pad: [3]u8,
 	size: [3]f32,
 }
 

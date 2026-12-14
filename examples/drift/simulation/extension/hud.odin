@@ -19,7 +19,6 @@ Hud_Player :: struct {
 Data_Hud :: struct {
 	players:     [g.PLAYERS]Hud_Player,
 	phase:       g.Phase, // EnumPhase in GDScript
-	_pad:        u8,
 	wave:        u16,
 	station_hp:  i32, // of Unified.constants.station_hp
 	score:       u32,

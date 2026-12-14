@@ -2,8 +2,8 @@
 // what its player is doing, derived from the state on the session thread. GDScript reads it as `Unified.data.hud`
 // (class DataHud): `phase` is an EnumPhase value, `players` an Array[DataHudPlayer] by slot (zero for an empty slot);
 // who holds a slot comes from the session. No best time: the HUD shows the player's own, kept across sessions
-// (Settings.best_time), not the session's. View code, not simulation code: f32 for display only. Plain and
-// padding-free (`_pad`).
+// (Settings.best_time), not the session's. View code, not simulation code: f32 for display only. Plain (no
+// pointers; the host zeroes any padding).
 package friendslop_extension
 
 import "unified:sim"
@@ -24,7 +24,6 @@ Hud_Player :: struct {
 
 Data_Hud :: struct {
 	phase:      g.Phase,
-	_pad:       [3]u8,
 	run_s:      f32, // the current run's time (Run), or the finished run's (Finished)
 	checkpoint: i32,
 	reset_in_s: f32, // Finished: seconds until everyone is back in the hub

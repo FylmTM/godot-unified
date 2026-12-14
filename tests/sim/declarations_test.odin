@@ -2,6 +2,8 @@
 package test_sim
 
 import "base:intrinsics"
+import "core:mem"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -598,4 +600,30 @@ a_public_build_applies_no_dev_command :: proc(t: ^testing.T) {
 			testing.expect_value(t, state.read, 5)
 		}
 	}
+}
+
+// padding_runs finds every byte no leaf field covers, inside nested structs and arrays too, and the padded rule (an
+// event's, the host's view and session data) accepts what the plain rule refuses only for its padding.
+@(test)
+padding_runs_cover_every_hole :: proc(t: ^testing.T) {
+	Holes :: struct {
+		first: Padded, // 3 bytes before its `large`
+		pair:  [2]struct {
+			large: u32,
+			small: u8, // 3 bytes after it, in each element
+		},
+		flag:  u8,
+		count: u64, // 7 bytes before it
+	}
+	runs := sim.padding_runs(type_info_of(Holes), context.temp_allocator)
+	want := []sim.Byte_Run{{1, 3}, {13, 3}, {21, 3}, {25, 7}}
+	testing.expectf(t, slice.equal(runs, want), "%v", runs)
+	testing.expect_value(t, len(sim.padding_runs(type_info_of(toy.State), context.temp_allocator)), 0)
+	value: Holes
+	mem.set(&value, 0xAA, size_of(value))
+	sim.zero_padding(type_info_of(Holes), sim.bytes_of(&value))
+	for run in want do for byte in sim.bytes_of(&value)[run.offset:][:run.size] do testing.expect_value(t, byte, 0)
+	testing.expect_value(t, value.count, 0xAAAAAAAAAAAAAAAA)
+	testing.expect(t, sim.plain_violation(type_info_of(Holes)) != "")
+	testing.expect_value(t, sim.padded_violation(type_info_of(Holes)), "")
 }

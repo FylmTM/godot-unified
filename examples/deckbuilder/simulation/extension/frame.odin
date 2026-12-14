@@ -39,7 +39,6 @@ View_Enemy :: struct {
 	intent_target: u8, // a hero's index, or g.ALL_HEROES
 	aimed:         u8, // a bit per hero aiming at it
 	index:         u8, // its table index: what the Input names it by
-	_pad:          u8,
 	hp:            i16,
 	max_hp:        i16,
 	block:         i16,
@@ -56,7 +55,6 @@ Deck_Card :: struct {
 	card:     sim.Handle(g.Card), // its key
 	id:       g.Card_Id,
 	upgraded: bool,
-	_pad:     [2]u8,
 }
 
 // The run (Unified.data.run): where the party is, the map and the votes, and the local hero's reward and deck.
@@ -75,7 +73,6 @@ Data_Run :: struct {
 	picked:      bool, // the local hero picked (Reward) or rested (Rest)
 	offers:      [g.LUCKY_COIN_OFFERS]g.Card_Id,
 	deck_count:  u8,
-	_pad:        [3]u8,
 	deck:        [g.DECK_MAX]Deck_Card,
 }
 
@@ -103,7 +100,6 @@ Hero_Row :: struct {
 	discard:    u8,
 	exhaust:    u8,
 	hand:       u8,
-	_pad:       u8,
 	hp:         i16,
 	max_hp:     i16,
 	block:      i16,

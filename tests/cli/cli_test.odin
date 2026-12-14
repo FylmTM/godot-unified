@@ -540,7 +540,7 @@ godot_problems_name_game_warnings_and_leaks :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(cli.godot_problems("WARNING: an engine warning\n     at: f (a.cpp:1)\n")), 0)
 	// an extension that did not install: only why, not the script errors that follow from it
 	not_installed := cli.godot_problems(
-		"ERROR: unified: the game toy is not installed: data type Data_Hud: Data_Hud has 1 bytes of implicit padding\n" +
+		"ERROR: unified: the game toy is not installed: data type Data_Hud: Data_Hud.score: int is platform-sized (use a sized integer: i32, u64, ...)\n" +
 		"   at: register_classes (views.odin:172)\n" +
 		"SCRIPT ERROR: Parse Error: Identifier \"EnumPhase\" not declared in the current scope.\n",
 	)
@@ -550,7 +550,7 @@ godot_problems_name_game_warnings_and_leaks :: proc(t: ^testing.T) {
 		testing.expect_value(
 			t,
 			not_installed[0],
-			"the extension is not installed: data type Data_Hud: Data_Hud has 1 bytes of implicit padding",
+			"the extension is not installed: data type Data_Hud: Data_Hud.score: int is platform-sized (use a sized integer: i32, u64, ...)",
 		)
 	}
 }

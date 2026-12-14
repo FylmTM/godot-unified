@@ -5,6 +5,7 @@ package test_godot_driver
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strconv"
 import "core:strings"
@@ -606,6 +607,79 @@ driver_sessions :: proc(t: ^testing.T) {
 		godot.api.wait()
 		testing.expect(t, sync.atomic_load(&seen.extracted) > filled, "its frames were filled")
 	}
+
+	// View and session data with implicit padding (no `_pad` fields) install, and a push zeroes the padding in the
+	// Frame's copy whatever the value's bytes held there, so the host's byte comparisons see equal values as equal.
+	{
+		padded := godot.Glue(toy.Game, Padded_View, MultiView) {
+			sample_input = GLUE.sample_input,
+			fill_frame = proc(_: ^godot.Frame(toy.Game, Padded_View, MultiView)) {},
+			data = Padded_Data,
+		}
+		godot.install(&toy.GAME, padded)
+		testing.expectf(t, godot.api.installed, "padded view and session data install: %v", godot.api.problems)
+		memory: godot.Pose_Memory
+		godot.pose_memory_init(&memory, 4, 4)
+		defer godot.pose_memory_destroy(&memory)
+		out := godot.Frame_Data {
+			alloc = context.allocator,
+		}
+		defer {
+			delete(out.views)
+			delete(out.data)
+		}
+		frame := godot.Frame(toy.Game, Padded_View, MultiView) {
+			out   = &out,
+			poses = &memory,
+		}
+		view: View_Padded
+		mem.set(&view, 0xAA, size_of(view)) // garbage in the padding, as a copy may leave it
+		view.on, view.hp = true, 7
+		hud: Data_Padded
+		mem.set(&hud, 0xAA, size_of(hud))
+		hud.phase, hud.score, hud.over = 2, 300, true
+		godot.pose_memory_begin(&memory)
+		godot.push_view(&frame, sim.Player{index = 0, id = 1}, {}, view) // kind 0 pushes players, as View_Dot did
+		godot.push_data(&frame, hud)
+		want_view: View_Padded
+		want_hud: Data_Padded
+		mem.zero(&want_view, size_of(want_view))
+		mem.zero(&want_hud, size_of(want_hud))
+		want_view.on, want_view.hp = true, 7
+		want_hud.phase, want_hud.score, want_hud.over = 2, 300, true
+		pushed_view := out.data[out.views[0].data_offset:][:size_of(View_Padded)]
+		pushed_hud := out.data[out.datas[0].offset:][:size_of(Data_Padded)]
+		testing.expect(t, string(pushed_view) == string(sim.bytes_of(&want_view)), "the view's padding is zeroed")
+		testing.expect(
+			t,
+			string(pushed_hud) == string(sim.bytes_of(&want_hud)),
+			"the session data's padding is zeroed",
+		)
+		godot.install(&toy.GAME, GLUE)
+	}
+}
+
+@(private = "file")
+View_Padded :: struct {
+	on: bool, // 3 bytes of padding after it
+	hp: i32,
+}
+
+@(private = "file")
+Padded_View :: union {
+	View_Padded,
+}
+
+@(private = "file")
+Data_Padded :: struct {
+	phase: u8,
+	score: u32,
+	over:  bool, // 3 bytes of padding at the end
+}
+
+@(private = "file")
+Padded_Data :: union {
+	Data_Padded,
 }
 
 // The Glue of the toy without an Input: no sample_input; fill_frame keeps the local player's bump count.

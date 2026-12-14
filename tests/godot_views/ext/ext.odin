@@ -89,7 +89,6 @@ Frame :: godot.Frame(toy.Game, View, MultiView)
 View_Typed2D :: struct {
 	shown:  bool,
 	mode:   Mode, // an enum only view data uses: an int, with its class (EnumMode)
-	_pad:   [2]u8,
 	hp:     i32,
 	ticks:  u32, // the frame's tick: changes every frame
 	charge: f32,
@@ -110,7 +109,6 @@ View_Remote3D :: struct {
 View_Card :: struct {
 	life:   i32,
 	shape:  toy.Shape,
-	_pad:   [3]u8,
 	holder: sim.Player, // its key
 }
 
@@ -135,7 +133,6 @@ Data_Toy :: struct {
 	mark_shape:  toy.Shape, // an int; EnumShape names it
 	mark_shapes: toy.Shapes, // an Array of ints
 	mark_loud:   bool,
-	_pad:        [3]u8,
 	mark_target: sim.Handle(toy.Thing), // its key
 	mark_place:  [3]f32, // sim units (a sim.Position here would be shown in view units)
 	mark_area:   toy.Mark_Area,
@@ -146,13 +143,11 @@ Data_Toy :: struct {
 	tint:        [4]f32, // by shape: a Vector4 (godot.Color is a Color)
 	turn:        godot.Quat, // a Quaternion
 	cell:        [2]i32, // a Vector2i
-	_pad2:       [4]u8,
 	lamp:        sim.Entity, // its index (sim.entity(4): 4)
 	no_lamp:     sim.Entity, // the zero Entity: -1
 	open:        sim.Bits(10), // {1, 7}: an Array of the indices
 	recent:      sim.List(sim.Handle(toy.Thing), 4), // the live things (up to 4): an Array of their keys
 	queue:       sim.Queue(u8, 3), // 2, 3, 4 (wrapped): an Array, oldest first
-	_pad3:       [7]u8,
 	trail:       sim.List(sim.Position, 3), // the local player's last Command_Trail: an Array of view-unit Vector2s
 	trail_box:   Trail_Box, // the same, inside a nested struct
 	areas:       sim.List(toy.Mark_Area, 2), // an Array of DataMarkArea objects
@@ -327,16 +322,12 @@ STICK_SCALE :: 100
 // What test.gd sets on Unified.input.
 Input_Values :: struct {
 	drift:    f32,
-	_pad:     [4]u8,
 	pick:     sim.Entity, // a fixed thing's index, set and read back (-1: none)
 	picks:    sim.List(u8, 3), // an Array of up to 3 ints, set and read back
-	_pad2:    [4]u8,
 	flags:    sim.Bits(10), // an Array of indices below 10, set and read back
 	order:    sim.Queue(u8, 3), // set as an Array, read back from its oldest (head 0)
-	_pad3:    [3]u8,
 	grid:     [3]i16, // a fixed array: an Array of exactly 3 ints, set and read back
 	by_shape: [toy.Shape]u8, // an enumerated array: an Array by the enum's order, set and read back
-	_pad4:    [7]u8,
 }
 
 fill_frame :: proc(f: ^Frame) {

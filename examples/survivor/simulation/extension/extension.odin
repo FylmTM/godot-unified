@@ -52,7 +52,6 @@ Frame :: godot.Frame(g.Game, View, MultiView)
 View_Player :: struct {
 	hp:      i32,
 	dashing: bool, // the dash's speed-up is on (the view's after-image trail)
-	_pad:    [3]u8,
 }
 
 // A crate or a barrel: no data, its pose is its body's.

@@ -185,15 +185,16 @@ name_problems :: proc(types: []^runtime.Type_Info, problems: ^[dynamic]string) {
 	for type in types do walk(type, &seen, problems)
 }
 
-// A Glue struct type's problems: not a struct, not plain (`plain`: padding-free, no pointers: sim.plain_violation), or
-// a field of one of Godot's own types (data maps by shape: [3]f32, godot.Color...).
+// A Glue struct type's problems: not a struct, not plain (`plain`: no pointers, sized integers, f32:
+// sim.padded_violation; implicit padding is allowed, since the host zeroes it wherever it compares the bytes), or a
+// field of one of Godot's own types (data maps by shape: [3]f32, godot.Color...).
 struct_problems :: proc(what: string, type: ^runtime.Type_Info, plain: bool, problems: ^[dynamic]string) {
 	if _, is_struct := runtime.type_info_base(type).variant.(runtime.Type_Info_Struct); !is_struct {
 		append(problems, fmt.aprintf("%s %v is not a struct", what, type.id))
 		return
 	}
 	if plain {
-		if reason := sim.plain_violation(type, fmt.tprint(type.id)); reason != "" {
+		if reason := sim.padded_violation(type, fmt.tprint(type.id)); reason != "" {
 			append(problems, fmt.aprintf("%s %s", what, reason))
 		}
 	}
