@@ -7,6 +7,7 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
     private readonly Protocol<TInput> _protocol;
     private readonly Stream _stream;
     private readonly byte[] _row;
+    private readonly long _start;
     private int _ticks;
     private bool _finished;
     internal Action? Detach { get; set; }
@@ -14,10 +15,49 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
     public Recording(Stream stream, Protocol<TInput> protocol) {
         _protocol = protocol;
         _stream = stream;
+        _start = stream.CanSeek ? stream.Position : -1;
         _row = new byte[protocol.RowSize];
         Span<byte> header = stackalloc byte[Protocol<TInput>.HeaderSize];
         protocol.Header(header);
         stream.Write(header);
+    }
+
+    /// <summary>Subscribe before the first tick. Dispose to stop recording and detach from this session.</summary>
+    public static Recording<TInput> Start<TEvent>(
+        Session<TInput, TEvent> session,
+        Stream output,
+        Protocol<TInput> protocol
+    ) where TEvent : unmanaged, IEquatable<TEvent> {
+        if (!session.IsFresh || protocol.Slots != session.SlotCount) {
+            throw new ArgumentException("Record a fresh session with matching input slots.");
+        }
+        var record = new Recording<TInput>(output, protocol);
+        session.Finalized += record.Append;
+        record.Detach = () => session.Finalized -= record.Append;
+        return record;
+    }
+
+    /// <summary>Save a playable copy through the last verified tick and keep recording. Call between ticks.</summary>
+    public void CopyTo(Stream destination) {
+        ObjectDisposedException.ThrowIf(_finished, this);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (destination == _stream) {
+            throw new ArgumentException("Use a separate destination stream.", nameof(destination));
+        }
+        if (_start < 0 || !_stream.CanRead) {
+            throw new NotSupportedException("Copying a live recording requires a readable, seekable stream.");
+        }
+        long position = _stream.Position;
+        if (position != _stream.Length || position - _start != Protocol<TInput>.HeaderSize + (long)_ticks * _row.Length) {
+            throw new InvalidOperationException("The recording must end at the current stream position.");
+        }
+        try {
+            _stream.Position = _start;
+            _stream.CopyTo(destination);
+            Finish(destination);
+        } finally {
+            _stream.Position = position;
+        }
     }
 
     public void Append(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) {
@@ -41,10 +81,14 @@ public sealed class Recording<TInput> : IDisposable where TInput : unmanaged, IE
         _finished = true;
         Detach?.Invoke();
         Detach = null;
+        Finish(_stream);
+    }
+
+    private void Finish(Stream output) {
         Span<byte> end = stackalloc byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(end, ~_ticks);
-        _stream.Write(end);
-        _stream.Flush();
+        output.Write(end);
+        output.Flush();
     }
 }
 

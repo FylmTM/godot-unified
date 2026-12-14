@@ -116,6 +116,20 @@ public abstract class GameHost<TState, TInput, TEvent> : IDisposable
 
 /// <summary>Each method takes ownership of the supplied match, including on startup failure.</summary>
 public static class Hosting {
+    /// <summary>Record local play from tick one. Dispose the recording to finish. The caller owns the stream.</summary>
+    public static Recording<TInput> RecordLocal<TState, TInput, TEvent>(
+        this GameHost<TState, TInput, TEvent> game,
+        Stream output,
+        Protocol<TInput> protocol
+    ) where TState : unmanaged
+        where TInput : unmanaged, IEquatable<TInput>, IGameInput<TInput>
+        where TEvent : unmanaged, IEquatable<TEvent> {
+        if (game.Mode != PlayMode.Local) {
+            throw new InvalidOperationException("For a listening game, use RecordRoom. Only a local game can make a local recording.");
+        }
+        return Recording<TInput>.Start(game.Session, output, protocol);
+    }
+
     /// <summary>Save the last verified tick of a table game. The caller owns the stream.</summary>
     public static void Save<TState, TInput, TEvent>(
         this GameHost<TState, TInput, TEvent> game,
