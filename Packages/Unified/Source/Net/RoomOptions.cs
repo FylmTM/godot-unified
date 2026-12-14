@@ -14,11 +14,13 @@ public sealed record RoomOptions {
     public int SpectatorLimit { get; init; } = 8;
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public bool ContinueOnDisconnect { get; init; }
+    /// <summary>Maximum verified image to send. Fall back to final inputs on overflow, or always at zero.</summary>
+    public int SnapshotBytes { get; init; } = Channel.MaxImage;
     public int HistoryBytes { get; init; } = 64 * 1024 * 1024;
 
     internal void Validate(int slots) {
         if (!Enum.IsDefined(Transport) || MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
-            IdleTimeout < TimeSpan.Zero || HistoryBytes < 0) {
+            IdleTimeout < TimeSpan.Zero || HistoryBytes < 0 || SnapshotBytes is < 0 or > Channel.MaxImage) {
             throw new ArgumentOutOfRangeException(nameof(RoomOptions));
         }
     }

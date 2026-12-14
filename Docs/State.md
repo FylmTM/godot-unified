@@ -153,3 +153,23 @@ The [headless check](../Examples/Deckbuilder/Checks/Check.cs) saves during
 a prediction, resolves another round, reloads during a later prediction
 and repeats the same choices. It compares both draw piles and the state
 digest after continuing, then tries a truncated file.
+
+## Saving entities
+
+A typed match can save its tables and entities together. Reserve the peak
+entity count and the components you may need during initialization.
+
+```csharp
+game.Frame.Reserve<Position>(256);
+game.Frame.Reserve<Shield>(256);
+```
+
+You can now add a shield halfway through the match. The image includes
+live component values, generations and the order in which destroyed slots
+will be reused. Loading resolves types from the initializer only. Use
+the same initializer and protocol on every peer.
+
+If a verified frame grows past the initial storage or uses another component
+type, direct saves fail and rooms can fall back to replay. Predictions
+beyond those limits do not invalidate the last verified save. Native
+physics and raw sessions use recordings. See the [mixed match test](../Tests/Toy/EntitySave.cs).

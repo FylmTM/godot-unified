@@ -12,13 +12,13 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         internal readonly Channel Link = channel;
         internal int Sent = sent;
         internal int[] Slots = [];
-        internal byte[]? Image;
+        internal ReadOnlyMemory<byte> Image;
         internal int Offset;
         internal int Completed;
         internal int Total;
         internal int JournalTick;
         internal int JournalEnd;
-        internal bool Transferring => Image != null || JournalTick < JournalEnd;
+        internal bool Transferring => !Image.IsEmpty || JournalTick < JournalEnd;
         public void Dispose() => Link.Dispose();
     }
 
@@ -67,7 +67,9 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         }
         return false;
     }
-    private bool CanRecover => _session.Verified.ImageStorage != null || _journal.Count == Tick;
+    private int _oversizedTick = -1;
+    private bool CanSendImage => _options.SnapshotBytes > 0 && _oversizedTick != Tick && _session.CanSnapshot;
+    private bool CanRecover => _journal.Count == Tick || CanSendImage;
 
     public LocalServer(Session<TInput, TEvent> session, Protocol<TInput> protocol, int port = 0, RoomOptions? options = null)
         : this(session, protocol, new IPEndPoint(IPAddress.Loopback, port), options) { }
@@ -263,12 +265,12 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
         if (!link.Flush()) {
             return;
         }
-        if (peer.Image != null) {
-            peer.Offset += link.Transfer(peer.Image.AsSpan(peer.Offset));
+        if (!peer.Image.IsEmpty) {
+            peer.Offset += link.Transfer(peer.Image.Span[peer.Offset..]);
             if (peer.Offset < peer.Image.Length) {
                 return;
             }
-            peer.Image = null;
+            peer.Image = default;
         }
         const int burst = 256;
         int rows = Math.Min(burst, peer.JournalEnd - peer.JournalTick);
@@ -419,26 +421,27 @@ public sealed class LocalServer<TInput, TEvent> : IDisposable
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
         var peer = new Peer(link, restore ? Tick : tick) { Slots = slots };
         if (restore) {
-            if (_session.Verified.ImageStorage != null) {
-                using var buffer = new MemoryStream();
-                Snapshot.Save(buffer, _session, _protocol);
-                if (buffer.Length > Channel.MaxImage) {
-                    throw new InvalidDataException("Snapshot exceeds transfer limit.");
+            if (CanSendImage) {
+                peer.Image = Snapshot.Transfer(_session, _protocol, _options.SnapshotBytes);
+                if (peer.Image.IsEmpty) {
+                    _oversizedTick = Tick;
                 }
-                peer.Image = buffer.ToArray();
-            } else if (_journal.Count == Tick) {
+            }
+            if (peer.Image.IsEmpty) {
+                if (_journal.Count != Tick) {
+                    throw new InvalidDataException("Recovery history exhausted.");
+                }
                 peer.JournalEnd = Tick;
-            } else {
-                throw new InvalidDataException("Recovery history exhausted.");
             }
         }
-        peer.Total = peer.Image?.Length ?? peer.JournalEnd;
+        peer.Total = peer.Image.IsEmpty ? peer.JournalEnd : peer.Image.Length;
         Span<byte> welcome = stackalloc byte[Channel.WelcomeSize];
         welcome.Clear();
         _protocol.Header(welcome, live: true);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[24..], count);
         BinaryPrimitives.WriteInt32LittleEndian(welcome[28..], Tick);
-        BinaryPrimitives.WriteInt32LittleEndian(welcome[32..], peer.Image?.Length ?? (peer.Transferring ? Channel.History : 0));
+        int bytes = peer.JournalEnd > 0 ? Channel.History : peer.Image.Length;
+        BinaryPrimitives.WriteInt32LittleEndian(welcome[32..], bytes);
         int next = _nextPlayer;
         foreach (int slot in slots) {
             var member = _seats[slot].Member;

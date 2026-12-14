@@ -86,6 +86,7 @@ public sealed partial class Session<TInput, TEvent> : IDisposable
 
         try {
             _live.Initialize(initialize);
+            _entities = _live.CaptureLayout();
             _live.CopyTo(_history[0].State);
         } catch {
             Dispose();

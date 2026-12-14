@@ -1,18 +1,36 @@
 namespace Unified;
 
 public partial class Frame {
-    internal IGameStorage? ImageStorage => _next == 0 && _extensions?.Count == 1 && TryGetExtension<IGameStorage>(out var game)
+    internal IGameStorage? ImageStorage => _extensions?.Count == 1 && TryGetExtension<IGameStorage>(out var game)
         ? game
         : null;
 }
 
-public readonly partial struct ReadOnlyFrame {
-    internal IGameStorage? ImageStorage => Source.ImageStorage;
-}
-
 public sealed partial class Session<TInput, TEvent> {
     internal ReadOnlySpan<TInput> LastInputs => At(_verified).Inputs;
-    internal IGameStorage? ImageStorage => _live.ImageStorage;
+    private readonly Frame.EntityImage? _entities;
+    internal bool HasEntitySlots => At(_verified).State.HasEntitySlots;
+    internal bool CanSnapshot => At(_verified).State.ImageStorage != null && (!HasEntitySlots || _entities?.Fits(At(_verified).State) == true);
+
+    internal void SaveState(BinaryWriter writer) {
+        var state = At(_verified).State;
+        state.ImageStorage!.Save(writer);
+        if (state.HasEntitySlots) {
+            _entities!.Save(writer, state);
+        }
+    }
+
+    internal void LoadState(BinaryReader reader, bool hasEntities) {
+        var storage = _live.ImageStorage ?? throw new InvalidOperationException("This world requires an input recording.");
+        storage.Load(reader);
+        if (hasEntities) {
+            var layout = _entities ?? throw new InvalidDataException("This match has no reserved entity storage.");
+            layout.Load(reader, _live);
+        } else if (_live.HasEntitySlots) {
+            throw new InvalidDataException("Missing entities.");
+        }
+    }
+
     internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);
 
     internal Session<TInput, TEvent> Replica() =>

@@ -37,6 +37,10 @@ internal static partial class NetworkChecks {
         Loopback();
         BadHandshake();
         NetworkRecovery();
+        EntitySave();
+        JoinWithEntities(RoomTransport.Tcp);
+        JoinWithEntities(RoomTransport.Datagram);
+        JoinWithEntities(RoomTransport.Tcp, tinyImage: true);
         ImpairedRoom();
         Party(RoomTransport.Tcp);
         Party(RoomTransport.Datagram);

@@ -23,12 +23,14 @@ internal abstract class Components {
     }
 
     internal abstract void CopyTo(Frame destination, int wordCount);
+    internal abstract void Save(BinaryWriter writer, int words);
+    internal abstract void Load(BinaryReader reader, ReadOnlySpan<ulong> alive);
     internal abstract string Key { get; }
     internal abstract void Append(ref StateHash hash);
     internal abstract string? Compare(Components? actual, int index);
 }
 
-internal sealed class Components<T> : Components where T : unmanaged {
+internal sealed partial class Components<T> : Components where T : unmanaged {
     // Process-local lookup only. Never use discovery order for iteration, identity or serialization.
     internal static readonly int Index = Interlocked.Increment(ref NextIndex);
     private T[]?[] _pages = [];
