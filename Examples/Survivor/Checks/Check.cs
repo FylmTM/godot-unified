@@ -380,13 +380,30 @@ public partial class Main {
         GD.Print("Online entries passed. The host's and the guest's roles reached both peers.");
     }
 
+    /// <summary>
+    /// Three bots with chosen roles, through rollback, a lossy network, players leaving and returning, a late joiner
+    /// and the recorded replay. After each run the referee must have started the match and kept every role.
+    /// </summary>
     private void CheckScenarios() {
-        var scenario = new Scenario<ArenaState, Controls>(
-            () => Game.Start(_level, roster: [P1, P2, P3, default], tuning: Swarming),
-            _protocol,
-            Game.Bot
-        ) {
-            Ticks = ScenarioTicks
+        static Role Chosen(int index) => (Role)(index % 3);
+        var scenario = new Scenario<ArenaState, Controls>(() => Game.Start(_level, tuning: Swarming), _protocol, Game.Bot) {
+            Ticks = ScenarioTicks,
+            Players = 3,
+            Entry = index => new Controls(Role: Chosen(index)),
+            Finally = (run, referee) => {
+                var frame = referee.Session.Verified;
+                ref readonly var arena = ref frame.State<ArenaState>();
+                var characters = frame.Read(arena.Characters);
+                foreach (var player in characters) {
+                    // Entries go by join order. In Churn the return is the fourth join, so the newcomer P4 is the fifth.
+                    int order = run == "Churn" && player.Id == 4 ? 4 : player.Id - 1;
+                    Expect(
+                        characters.Read(player).Role == Chosen(order),
+                        $"{run}: P{player.Id} plays {characters.Read(player).Role}, not the role chosen before joining."
+                    );
+                }
+                Expect(arena.Phase != Phase.Lobby && characters.Count >= 3, $"{run}: {characters.Count} players, phase {arena.Phase}.");
+            }
         };
         var rollback = scenario.Rollback();
         Expect(rollback.Replayed > 0, "Rollback replayed nothing.");

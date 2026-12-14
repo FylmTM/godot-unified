@@ -31,9 +31,11 @@ public partial class Main {
                 enemies += run.Frame.Read(run.State.Enemies).Count;
             }
             Array.Sort(batches);
-            string build = OS.IsDebugBuild() ? "Debug" : "Release";
+            string engine = OS.IsDebugBuild() ? "debug engine" : "release engine";
 #if DEBUG
-            build += " assembly";
+            string build = $"Debug assemblies, {engine}";
+#else
+            string build = $"optimized assemblies, {engine}";
 #endif
             GD.Print(
                 $"Bench: {BenchPopulation} enemies held (mean {enemies / BenchBatches} present), 4 bots, {_level.ItemCount} items, " +
