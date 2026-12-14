@@ -34,7 +34,11 @@ public partial class Main : Node3D {
     private const float StickDeadzone = 0.4f;
 
     /// <summary>One-shot presses held until the host accepts the input that carries them.</summary>
-    private record struct Pressed(bool Dash, CommandBatch<Order> Orders);
+    // Fields, not a positional record: TryAdd on a record's Orders property would change a copy and lose the order.
+    private struct Pressed {
+        public bool Dash;
+        public CommandBatch<Order> Orders;
+    }
 
     public override void _Ready() {
         try {
@@ -89,7 +93,10 @@ public partial class Main : Node3D {
     /// <summary>Start a match. A local game seats its first player from the menu, so their role is their entry.</summary>
     private void Launch(GameLaunch play, Setup setup, Role role, bool seated) {
         // A guest takes the host's Setup from the room. Whoever hosts allows dev orders only in a debug build.
-        setup = setup with { DevOrders = OS.IsDebugBuild() && play.Mode is not (PlayMode.Online or PlayMode.Watch) };
+        // A recording plays with the Setup it is given, so a replay keeps it as passed.
+        if (play.Mode is PlayMode.Local or PlayMode.Listen) {
+            setup = setup with { DevOrders = OS.IsDebugBuild() };
+        }
         var match = Game.Start(_level, setup);
         var entry = new Controls(Role: role);
         var options = new RoomOptions { MinimumPlayers = 1, OnDisconnect = Disconnected.Leave, Transport = play.Transport };
@@ -149,7 +156,12 @@ public partial class Main : Node3D {
         _game.Resynchronized += _stage.Reset;
         _stage.Bind(_game);
         _hud.Bind(_game);
-        _feedback.Bind(_game, player => player != default && PadOf(player) is not null, player => Joypad(PadOf(player)));
+        _feedback.Bind(
+            _game,
+            player => player != default && PadOf(player) is not null,
+            player => PadOf(player) is { } pad ? Device(pad) : -1,
+            () => new[] { Pad.Keys, Pad.Arrows }.Where(pad => Seated(pad) != default).Select(Device).Where(device => device >= 0)
+        );
         _game.Events<MatchOver>().Confirmed += over => Save(over.Value);
         _stage.Reset(0);
     }
@@ -235,16 +247,26 @@ public partial class Main : Node3D {
     private Pad? PadOf(PlayerRef player) =>
         Seated(Pad.Keys) == player ? Pad.Keys : Seated(Pad.Arrows) == player ? Pad.Arrows : null;
 
-    /// <summary>The pad's joypad when one is connected, or -1.</summary>
-    private static int Joypad(Pad? pad) =>
-        pad is { } seat && Input.GetConnectedJoypads().Contains((int)seat) ? (int)seat : -1;
+    /// <summary>
+    /// The joypad that drives a pad, or -1. In a local match the first connected joypad drives the WASD seat and the
+    /// second the arrows seat. Online any joypad drives the local player, whatever device number it has.
+    /// </summary>
+    private int Device(Pad pad) {
+        var joypads = Input.GetConnectedJoypads();
+        int index = _game.Mode == PlayMode.Local ? (int)pad : pad == Pad.Keys ? 0 : -1;
+        return index >= 0 && index < joypads.Count ? joypads[index] : -1;
+    }
+
+    private Pad? PadOfDevice(int device) {
+        int index = Input.GetConnectedJoypads().IndexOf(device);
+        return _game.Mode != PlayMode.Local ? index >= 0 ? Pad.Keys : null : index is 0 or 1 ? (Pad)index : null;
+    }
 
     /// <summary>Joypad buttons: A dashes, X and Y pick the first or second card, Start opens the menu.</summary>
     public override void _UnhandledInput(InputEvent input) {
-        if (input is not InputEventJoypadButton { Pressed: true } button || button.Device > (int)Pad.Arrows) {
+        if (input is not InputEventJoypadButton { Pressed: true } button || PadOfDevice(button.Device) is not { } pad) {
             return;
         }
-        var pad = (Pad)button.Device;
         switch (button.ButtonIndex) {
             case JoyButton.A:
                 _pressed[(int)pad].Dash = true;
@@ -285,9 +307,10 @@ public partial class Main : Node3D {
             ? (Key.A, Key.D, Key.W, Key.S)
             : (Key.Left, Key.Right, Key.Up, Key.Down);
         var pressed = _pressed[(int)pad];
+        int device = Device(pad);
         return new Controls(
-            Steer(Axis(negativeX, positiveX), Input.GetJoyAxis((int)pad, JoyAxis.LeftX)),
-            Steer(Axis(negativeZ, positiveZ), Input.GetJoyAxis((int)pad, JoyAxis.LeftY)),
+            Steer(Axis(negativeX, positiveX), device < 0 ? 0 : Input.GetJoyAxis(device, JoyAxis.LeftX)),
+            Steer(Axis(negativeZ, positiveZ), device < 0 ? 0 : Input.GetJoyAxis(device, JoyAxis.LeftY)),
             pressed.Dash,
             pressed.Orders,
             _role

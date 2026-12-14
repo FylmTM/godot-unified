@@ -79,6 +79,17 @@ internal static partial class NetworkChecks {
         replay.Seek(replayed, 3);
         Check(!replay.Step(replayed) && scores.SequenceEqual([21]) && Digest(replayed.Verified) == Digest(live.Verified));
         Throws<InvalidDataException>(() => new Playback<Tap>(new MemoryStream(data), new(43, 64, 2, Digest)));
+        // A refused header names what moved, so a stale recording says whether to re-record or fix the launch.
+        Check(Refusal(new(43, 64, 2, Digest)).Contains("rules") && Refusal(new(42, 32, 2, Digest)).Contains("tick rate 64 Hz"));
+        Check(Refusal(new(42, 64, 3, Digest)).Contains("player count 2"));
+        string Refusal(Protocol<Tap> other) {
+            try {
+                _ = new Playback<Tap>(new MemoryStream(data), other);
+            } catch (InvalidDataException error) {
+                return error.Message;
+            }
+            return "";
+        }
         Throws<EndOfStreamException>(() => Replay(data[..^1]));
         Throws<InvalidDataException>(() => Replay([.. data, 0]));
         byte[] badInput = (byte[])data.Clone();

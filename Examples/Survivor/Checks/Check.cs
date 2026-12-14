@@ -36,6 +36,7 @@ public partial class Main {
             CheckDevOrders();
             CheckRecord();
             CheckRehost();
+            CheckControls();
             CheckOnlineEntries();
             CheckScenarios();
             GD.Print($"Survivor checks passed in {clock.Elapsed.TotalSeconds:0.0} s.");
@@ -280,12 +281,12 @@ public partial class Main {
             using var run = new Driver(Game.Start(_level, setup, [P1, default, default, default]), P1);
             var bot = run.Play;
             run.Until(() => run.State.Phase == Phase.Match, 2000, "the match");
-            int xp = run.Character(P1).Xp + run.Character(P1).Level * 1000;
+            int xp = Earned(run);
             var orders = Batch(Order.GiveXp(5), Order.SkipWave(), Order.Spawn(EnemyKind.Brute, 3));
             run.Play = (tick, player) => bot(tick, player) with { Orders = orders };
             run.Step();
             state = run.State;
-            mine = run.Character(P1).Xp + run.Character(P1).Level * 1000 - xp;
+            mine = Earned(run) - xp;
             var enemies = run.Frame.Read(run.State.Enemies);
             int brutes = 0;
             foreach (var id in enemies) {
@@ -294,10 +295,19 @@ public partial class Main {
             }
             return brutes;
         }
+        // XP held in levels and points, so a gift that crosses a level still counts in full.
+        static int Earned(Driver run) {
+            var hero = run.Character(P1);
+            int earned = hero.Xp;
+            for (int level = 1; level < hero.Level; level++) {
+                earned += run.State.Tuning.XpNext(level);
+            }
+            return earned;
+        }
         int ignored = Run(allowed: false, out var plain, out int plainXp);
         Expect(ignored == 0 && plain.Wave == 0 && plainXp == 0, $"Dev orders applied without the Setup: {ignored} brutes, wave {plain.Wave}, {plainXp} XP.");
         int spawned = Run(allowed: true, out var dev, out int devXp);
-        Expect(spawned >= 3 && dev.Wave == 1 && devXp != 0, $"Dev orders did not apply: {spawned} brutes, wave {dev.Wave}, {devXp} XP.");
+        Expect(spawned - ignored == 3 && dev.Wave == 1 && devXp == 5, $"Dev orders did not apply exactly: {spawned} brutes, wave {dev.Wave}, {devXp} XP.");
         GD.Print("Dev orders passed. Ignored by default; with the Setup they gave XP, skipped to wave 2 and spawned 3 brutes.");
     }
 
@@ -488,13 +498,23 @@ public partial class Main {
                 }
             };
             _game.Events<MatchOver>().Confirmed += notice => over = notice.Value;
+            int sounds = 0;
+            void Sounds<T>() where T : unmanaged, IEquatable<T> => _game.Events<T>().Emitted += _ => sounds++;
+            Sounds<EnemyDied>();
+            Sounds<GemCollected>();
+            Sounds<PlayerRespawned>();
+            Sounds<MatchStarted>();
+            Sounds<MatchOver>();
+            Sounds<LeveledUp>();
+            Sounds<PlayerDied>();
+            Sounds<BarrelExploded>();
             for (int tick = 0; tick < 30_000 && over == null; tick++) {
                 _game.Tick();
                 Present(1.0 / Game.Hz);
             }
             Expect(over != null && early > 0, $"Round {round + 1} ended {over} after {early} predicted announcements.");
             Present(1.0 / Game.Hz);
-            Expect(_feedback.Played > 0, "A rendered match played no event sounds.");
+            Expect(sounds > 0 && _feedback.Played == sounds, $"{_feedback.Played} sounds played for {sounds} emitted events.");
             string expected = round == 0 ? "New best!" : $"Record {over!.Value.BestWave} waves";
             Expect(_hud.OverText?.Contains(expected) == true, $"Round {round + 1} showed \"{_hud.OverText}\", not {expected}.");
             int saved = _record.Best(Difficulty.Normal);
@@ -507,6 +527,22 @@ public partial class Main {
         }
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(CheckRecordPath));
         GD.Print($"Record passed. Wave {best} saved once verified, kept on a repeat.");
+    }
+
+    /// <summary>Presses from keys, pads, cards and the dev panel reach the seated player's next input, in order.</summary>
+    private void CheckControls() {
+        Launch(new GameLaunch(PlayMode.Local, "127.0.0.1", Port), default, Role.Bruiser, seated: true);
+        var player = Seated(Pad.Keys);
+        Send(Pad.Keys, Order.SkipWave());
+        Send(Pad.Keys, Order.GiveXp(5));
+        _pressed[(int)Pad.Keys].Dash = true;
+        var controls = Sample(_game.VerifiedTick + 1, player);
+        Expect(
+            player != default && !_menu.Open && controls.Dash && controls.Role == Role.Bruiser && controls.Orders.Count == 2 &&
+            controls.Orders[0] == Order.SkipWave() && controls.Orders[1] == Order.GiveXp(5),
+            $"The seated player's input lost its presses: {controls}."
+        );
+        GD.Print("Controls passed. A dash and two orders reached the next input in the order sent.");
     }
 
     /// <summary>Hosting again from the menu reuses the port the last room held.</summary>

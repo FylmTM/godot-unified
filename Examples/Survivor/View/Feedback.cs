@@ -26,6 +26,7 @@ internal sealed partial class Feedback : Node {
     private readonly AudioStreamWav _end = Tone(440, 150, 0.8f, noise: 0.05f, volume: 0.6f);
     private Func<PlayerRef, bool> _local = _ => false;
     private Func<PlayerRef, int> _padOf = _ => -1;
+    private Func<IEnumerable<int>> _seatedPads = () => [];
 
     public Feedback(Stage stage) {
         _stage = stage;
@@ -36,10 +37,16 @@ internal sealed partial class Feedback : Node {
     }
 
     /// <summary>Subscribe to a new game. <paramref name="padOf"/> names a local player's joypad, or -1 for none.</summary>
-    public void Bind(GameHost<ArenaState, Controls> game, Func<PlayerRef, bool> local, Func<PlayerRef, int> padOf) {
+    public void Bind(
+        GameHost<ArenaState, Controls> game,
+        Func<PlayerRef, bool> local,
+        Func<PlayerRef, int> padOf,
+        Func<IEnumerable<int>> seatedPads
+    ) {
         Played = 0;
         _local = local;
         _padOf = padOf;
+        _seatedPads = seatedPads;
         game.Events<EnemyDied>().Emitted += _ => Play(_pop);
         game.Events<GemCollected>().Emitted += _ => Play(_blip);
         game.Events<PlayerRespawned>().Emitted += _ => Play(_rise);
@@ -61,8 +68,8 @@ internal sealed partial class Feedback : Node {
             var at = new Vector3(blast.Value.Position.X.ToSingle(), 0, blast.Value.Position.Z.ToSingle());
             float near = Math.Max(0, 1 - at.DistanceTo(_stage.Focus with { Y = 0 }) / BlastReach);
             _stage.Shake(0.8f * near);
-            // Every local player shares the camera, so each pad feels a blast near it.
-            foreach (int pad in Input.GetConnectedJoypads()) {
+            // Every local player shares the camera, so each seated pad feels a blast near it.
+            foreach (int pad in _seatedPads()) {
                 if (near > 0) {
                     Input.StartJoyVibration(pad, 0.8f * near, 0.6f * near, 0.3f);
                 }
