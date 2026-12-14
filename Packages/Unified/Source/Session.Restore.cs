@@ -15,6 +15,30 @@ public sealed partial class Session<TInput> {
     internal IGameStorage? ImageStorage => _live.ImageStorage;
     internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);
 
+    // The predictor applied to a late player's last final input. A referee finalizes this in their place.
+    internal TInput Repeat(TInput last) => _predict == null ? last : _predict(last);
+
+    /// Predict a local player's input without finalizing it. The final row may replace it.
+    internal void Guess(int tick, int slot, TInput input) {
+        EnsureIdle();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tick);
+        if (tick <= _verified) {
+            return;
+        }
+        if (tick - _verified > PredictionWindow) {
+            throw new ArgumentOutOfRangeException(nameof(tick), "Input is beyond the current session window.");
+        }
+        var checkpoint = At(tick);
+        if (checkpoint.Received[slot] || (checkpoint.Guessed[slot] && checkpoint.Guesses[slot].Equals(input))) {
+            return;
+        }
+        checkpoint.Guesses[slot] = input;
+        checkpoint.Guessed[slot] = true;
+        if (tick <= _live.Tick && !checkpoint.Inputs[slot].Equals(input)) {
+            _dirty = _dirty == 0 ? tick : Math.Min(tick, _dirty);
+        }
+    }
+
     internal Session<TInput> Replica() =>
         new((PlayerRef[])_initial.Clone(), !TracksMembers, _initialize, _update, PredictionWindow, _predict);
 

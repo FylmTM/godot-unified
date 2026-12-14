@@ -11,7 +11,10 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     internal const int MaxPacket = 1200;
     internal const uint Magic = 0x32474455;
     private const int Window = 32;
-    private const int RetryMs = 65;
+    // Retry after one and a half smoothed round trips plus a margin. Start near a fast local link.
+    private const double FirstRoundTripMs = 33;
+    private const int MinRetryMs = 30;
+    private const int MaxRetryMs = 500;
     private const int HeartbeatMs = 1000;
     private const int TimeoutMs = 15000;
 
@@ -20,6 +23,8 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     private readonly int[] _sizes = new int[Window];
     private readonly int[] _outSizes = new int[Window];
     private readonly long[] _sentAt = new long[Window];
+    private readonly bool[] _resent = new bool[Window];
+    private double _roundTrip = FirstRoundTripMs;
     private int _first = 1;
     private int _next = 1;
     private int _read = 1;
@@ -32,6 +37,8 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     private long _lastSend;
 
     internal bool Drained => _first == _next;
+    internal double RoundTripMs => _roundTrip;
+    private int RetryMs => (int)Math.Clamp(_roundTrip * 1.5 + 15, MinRetryMs, MaxRetryMs);
     internal bool Matches(SocketAddress? address) => Equals(destination, address);
 
     internal void Poll() {
@@ -42,9 +49,11 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         if (now - _lastReceive > TimeoutMs || _end != 0 && _read >= _end) {
             throw new EndOfStreamException("Datagram peer disconnected.");
         }
+        int retry = RetryMs;
         for (int seq = _first; seq < _next; seq++) {
             int index = seq % Window;
-            if (_outSizes[index] > 0 && now - _sentAt[index] >= RetryMs) {
+            if (_outSizes[index] > 0 && now - _sentAt[index] >= retry) {
+                _resent[index] = true;
                 SendPacket(seq, now);
             }
         }
@@ -85,6 +94,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
             int count = Math.Min(source.Length - sent, MaxPacket - Header);
             source.Slice(sent, count).CopyTo(_outgoing.AsSpan(index * MaxPacket + Header));
             _outSizes[index] = Header + count;
+            _resent[index] = false;
             SendPacket(_next, Environment.TickCount64);
             _next = checked(_next + 1);
             sent += count;
@@ -105,11 +115,27 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
             return;
         }
         if (first >= _first) {
+            // Time only packets sent once. An acknowledged retry cannot tell which copy arrived.
+            long newest = -1;
+            for (int seq = _first; seq < first; seq++) {
+                int at = seq % Window;
+                if (_outSizes[at] > 0 && !_resent[at]) {
+                    newest = Math.Max(newest, _sentAt[at]);
+                }
+                _outSizes[at] = 0;
+            }
             _first = first;
             for (int seq = first; seq < _next; seq++) {
+                int at = seq % Window;
                 if ((seen & (1u << (seq - first))) != 0) {
-                    _outSizes[seq % Window] = 0;
+                    if (_outSizes[at] > 0 && !_resent[at]) {
+                        newest = Math.Max(newest, _sentAt[at]);
+                    }
+                    _outSizes[at] = 0;
                 }
+            }
+            if (newest >= 0) {
+                _roundTrip += (_lastReceive - newest - _roundTrip) * 0.125;
             }
         }
         if (sequence <= 0) {

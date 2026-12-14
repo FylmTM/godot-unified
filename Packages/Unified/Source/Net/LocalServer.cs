@@ -23,6 +23,7 @@ public sealed class LocalServer<TInput> : IDisposable
     private sealed class Seat(int window, PlayerRef member) {
         internal readonly TInput[] Inputs = new TInput[window];
         internal PlayerRef Member = member;
+        internal TInput Last;
         internal Guid Ticket;
         internal long Attempt;
         internal Peer? Peer;
@@ -46,11 +47,15 @@ public sealed class LocalServer<TInput> : IDisposable
     private Recording<TInput>? _recording;
     private int _nextPlayer;
     private bool _disposed;
+    // The room clock: when tick zero was due. Zero while the room waits for players or downstream peers.
+    private long _anchor;
 
     public int Port { get; }
     public int Connected { get; private set; }
     public int Spectators => _spectators.Count;
     public int Rejected { get; private set; }
+    /// <summary>Inputs finalized without the player's own value because it arrived later than RoomOptions.LateInput.</summary>
+    public int Replaced { get; private set; }
     public int Tick => _session.Verified.Tick;
     /// <summary>Close admission while allowing existing players to reconnect with their ticket.</summary>
     public bool Open { get; set; } = true;
@@ -74,6 +79,9 @@ public sealed class LocalServer<TInput> : IDisposable
         protocol.ValidateRoom(session);
         _options = options ?? new RoomOptions();
         _options.Validate(protocol.Slots);
+        if (_options.OnDisconnect == Disconnected.Leave && !session.TracksMembers) {
+            throw new ArgumentException("Leaving on disconnect requires a match with a changing roster.", nameof(options));
+        }
         _protocol = protocol;
         _session = session;
         _initial = protocol.Digest(session.Verified);
@@ -132,38 +140,90 @@ public sealed class LocalServer<TInput> : IDisposable
                 Drop(seat);
                 seat.Member = default;
                 seat.Ticket = default;
+                seat.Last = default;
                 return true;
             }
         }
         return false;
     }
 
-    /// <summary>Consume one input from each active player. False means waiting for a seat or a command.</summary>
+    /// <summary>
+    /// Finalize the next tick. Call when it is due by the room's tick rate. False means waiting for
+    /// players, a slow connection or a late input that is still within RoomOptions.LateInput.
+    /// </summary>
     public bool Step() {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int tick = checked(Tick + 1);
+        if (!Ready(tick)) {
+            _anchor = 0;
+            return false;
+        }
+        bool late = false;
+        foreach (var seat in _seats) {
+            late |= seat.Peer != null && seat.Received < tick;
+        }
+        if (!late) {
+            // Start the clock afresh at the next late tick, so a hitch after smooth play waits in full.
+            _anchor = 0;
+        } else if (!Overdue(tick)) {
+            return false;
+        }
+        for (int slot = 0; slot < _seats.Length; slot++) {
+            var seat = _seats[slot];
+            var input = default(TInput);
+            if (seat.Peer != null && seat.Received >= tick) {
+                input = seat.Inputs[tick % seat.Inputs.Length];
+            } else if (seat.Peer != null) {
+                input = _session.Repeat(seat.Last);
+                Replaced++;
+            }
+            seat.Last = input;
+            bool away = seat.Peer == null && seat.Ticket != default && _options.OnDisconnect == Disconnected.Leave;
+            Authority<TInput>.Submit(_session, tick, slot, away ? default : seat.Member, input);
+        }
+        if (!_session.Advance() || Tick != tick) {
+            throw new InvalidOperationException("The server must be the only driver of its session.");
+        }
+        return true;
+    }
+
+    private bool Ready(int tick) {
         int minimum = _options.MinimumPlayers == 0 ? _seats.Length : _options.MinimumPlayers;
         if (Connected < minimum) {
             return false;
         }
         foreach (var seat in _seats) {
             if (seat.Peer == null) {
-                if (seat.Ticket != default && !_options.ContinueOnDisconnect) {
+                if (seat.Ticket != default && _options.OnDisconnect == Disconnected.Wait) {
                     return false;
                 }
-            } else if (seat.Received < tick || tick - seat.Peer.Sent > _session.PredictionWindow) {
+            } else if (!seat.Peer.Transferring && tick - seat.Peer.Sent > _session.PredictionWindow) {
+                // A connection that cannot take more rows holds the room. A joiner catches up from history instead.
                 return false;
             }
         }
-        for (int slot = 0; slot < _seats.Length; slot++) {
-            var seat = _seats[slot];
-            var input = seat.Peer == null ? default : seat.Inputs[tick % seat.Inputs.Length];
-            Authority<TInput>.Submit(_session, tick, slot, seat.Member, input);
-        }
-        if (!_session.Advance() || Tick != tick) {
-            throw new InvalidOperationException("The server must be the only driver of its session.");
-        }
         return true;
+    }
+
+    // A late tick waits until the room clock passes it by the tolerance. The clock keeps the tick rate,
+    // so a player who stays late costs the room one wait, not one per tick.
+    private bool Overdue(int tick) {
+        if (_options.LateInput == Timeout.InfiniteTimeSpan) {
+            return false;
+        }
+        double period = 1000.0 / _protocol.TickRate;
+        double tolerance = Math.Max(1, Math.Ceiling(_options.LateInput.TotalMilliseconds / period));
+        long now = Environment.TickCount64;
+        if (_anchor == 0) {
+            _anchor = now - (long)(tick * period);
+        }
+        double clock = (now - _anchor) / period;
+        if (clock > tick + tolerance) {
+            // Never let a pause in calls to Step build a backlog of replaced inputs.
+            _anchor = now - (long)((tick + tolerance) * period);
+            clock = tick + tolerance;
+        }
+        return clock >= tick + tolerance;
     }
 
     /// <summary>All pending writes have reached the local TCP socket or have been acknowledged by UDP peers.</summary>
@@ -299,12 +359,16 @@ public sealed class LocalServer<TInput> : IDisposable
                 peer.Completed = -tick;
                 continue;
             }
-            if (tick != seat.Received + 1 || tick - Tick > seat.Inputs.Length || tick <= Tick || peer.Transferring) {
+            if (tick != seat.Received + 1 || tick - Tick > seat.Inputs.Length || peer.Transferring) {
                 throw new InvalidDataException("Input outside the negotiated window.");
             }
-            seat.Inputs[tick % seat.Inputs.Length] = Protocol<TInput>.Decode(packet[4..]);
+            var input = Protocol<TInput>.Decode(packet[4..]);
             peer.Total = 0;
             seat.Received = tick;
+            if (tick > Tick) {
+                // An input for a tick already finalized without it is dropped. The row tells the client.
+                seat.Inputs[tick % seat.Inputs.Length] = input;
+            }
         }
     }
 
@@ -421,7 +485,7 @@ public sealed class LocalServer<TInput> : IDisposable
             }
         }
 
-        bool restore = mode == 2 || Tick > predicted || (watch || _options.ContinueOnDisconnect) && Tick != tick || (tick > 0 &&
+        bool restore = mode == 2 || Tick > predicted || (watch || _options.OnDisconnect != Disconnected.Wait) && Tick != tick || (tick > 0 &&
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
         var peer = new Peer(link, restore ? Tick : tick);
         if (restore) {
@@ -455,6 +519,9 @@ public sealed class LocalServer<TInput> : IDisposable
         var assigned = _seats[slot];
         // A bearer ticket also resumes a process killed without a final disconnect packet.
         Drop(assigned);
+        if (assigned.Member != player) {
+            assigned.Last = default;
+        }
         assigned.Member = player;
         _nextPlayer = Math.Max(_nextPlayer, player.Id);
         assigned.Peer = peer;

@@ -11,6 +11,7 @@ internal static class Program {
         OwnershipChecks.Run();
         PlayerChecks.Run();
         PresenceChecks.Run();
+        ScenarioChecks.Run();
         SessionChecks.Run();
         NetworkChecks.Run();
         NetworkChecks.CommandTicks();

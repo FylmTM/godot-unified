@@ -118,14 +118,18 @@ initialize the match with empty `PlayerRef` entries and configure the server.
 ```csharp
 var options = new RoomOptions {
     MinimumPlayers = 1,
-    ContinueOnDisconnect = true,
+    OnDisconnect = Disconnected.Leave,
     Transport = RoomTransport.Datagram
 };
-using var room = new LocalServer<Controls, Effect>(match.Session, protocol, port: 32717, options: options);
+using var room = new LocalServer<Controls>(match.Session, protocol, port: 32717, options: options);
 ```
 
 Unclaimed slots get neutral controls. A disconnected member keeps their
-identity and seat. Continuing requires the minimum number of connections.
+identity and seat. With `Disconnected.Leave` the update sees them in
+`Left` and, when they return with their ticket, in `Joined` as the same
+player, so [kept member data](Gameplay.md#let-players-come-and-go)
+comes back. `Disconnected.Continue` keeps them present with neutral
+controls, and the default waits. Continuing requires the minimum number of connections.
 `room.Release(member)` retires the identity permanently, so the next
 occupant gets a new one. Close admission with `room.Open = false` while
 allowing existing players to return. `RoomRejectedException.Reason` explains

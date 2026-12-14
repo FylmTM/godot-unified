@@ -130,6 +130,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
     private VerifiedTick<TInput>? _check;
     private readonly ulong[] _expected = new ulong[64];
     internal int Pending { get; private set; }
+    internal int Replaced { get; private set; }
     internal string? Report { get; private set; }
     internal int Mismatch { get; private set; }
 
@@ -160,9 +161,12 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
             }
             var player = id == 0 ? default : new PlayerRef(id);
             if ((id != 0 && _players.AsSpan(0, i).Contains(player)) ||
-                (!session.TracksMembers && session.Verified.PlayerAt(i) != player) ||
-                (i == localSlot && !value.Equals(local))) {
+                (!session.TracksMembers && session.Verified.PlayerAt(i) != player)) {
                 throw new InvalidDataException($"Invalid assignment for slot {i} on tick {tick}.");
+            }
+            if (i == localSlot && !value.Equals(local)) {
+                // The referee finalized this tick before our input arrived and predicted it instead.
+                Replaced++;
             }
             _players[i] = player;
             _inputs[i] = value;
@@ -170,9 +174,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
         }
         _expected[tick % _expected.Length] = BinaryPrimitives.ReadUInt64LittleEndian(row);
         for (int i = 0; i < protocol.Slots; i++) {
-            if (i != localSlot) {
-                Submit(session, tick, i, _players[i], _inputs[i]);
-            }
+            Submit(session, tick, i, _players[i], _inputs[i]);
         }
         Pending++;
     }

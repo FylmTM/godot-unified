@@ -7,18 +7,34 @@ public sealed class RoomRejectedException(string reason) : IOException(reason) {
 
 public enum RoomTransport { Tcp, Datagram }
 
+/// <summary>What the room does while a seated player's connection is gone.</summary>
+public enum Disconnected {
+    /// <summary>Pause until they return.</summary>
+    Wait,
+    /// <summary>Keep the member present with neutral controls.</summary>
+    Continue,
+    /// <summary>The member leaves the roster and rejoins as the same player when they return with their ticket.</summary>
+    Leave,
+}
+
 /// <summary>Zero minimum waits for all players. A lower minimum runs unclaimed seats with neutral controls.</summary>
 public sealed record RoomOptions {
     public RoomTransport Transport { get; init; }
+    /// <summary>
+    /// How long a tick waits for a connected player's input after it is due. The room then predicts
+    /// that player's input from their last one, as their own client would, and moves on.
+    /// A joining player counts as late until their transfer completes. Use an infinite span to wait.
+    /// </summary>
+    public TimeSpan LateInput { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MinimumPlayers { get; init; }
     public int SpectatorLimit { get; init; } = 8;
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
-    public bool ContinueOnDisconnect { get; init; }
+    public Disconnected OnDisconnect { get; init; }
     public int HistoryBytes { get; init; } = 64 * 1024 * 1024;
 
     internal void Validate(int slots) {
-        if (!Enum.IsDefined(Transport) || MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
-            IdleTimeout < TimeSpan.Zero || HistoryBytes < 0) {
+        if (!Enum.IsDefined(Transport) || !Enum.IsDefined(OnDisconnect) || MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
+            IdleTimeout < TimeSpan.Zero || HistoryBytes < 0 || (LateInput < TimeSpan.Zero && LateInput != Timeout.InfiniteTimeSpan)) {
             throw new ArgumentOutOfRangeException(nameof(RoomOptions));
         }
     }

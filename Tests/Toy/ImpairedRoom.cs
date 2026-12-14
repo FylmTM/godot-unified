@@ -23,7 +23,7 @@ internal static partial class NetworkChecks {
 
         const RoomTransport udp = RoomTransport.Datagram;
         using var host = Loaded();
-        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = udp });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = udp, LateInput = Timeout.InfiniteTimeSpan });
         using var route = new ImpairedLink(server.Port);
         using var game = Loaded();
         using var client = new LocalClient<Tap>(game.Session, Rules, transport: udp);

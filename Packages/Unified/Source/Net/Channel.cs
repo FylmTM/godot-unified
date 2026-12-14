@@ -84,7 +84,8 @@ internal sealed class Channel : IDisposable {
         message.CopyTo(_outgoing);
         _length = message.Length;
         if (ahead.HasValue) {
-            _outgoing[_length++] = checked((byte)ahead.Value);
+            // Signed: a negative depth tells a player their inputs arrive after the room finalized the tick.
+            _outgoing[_length++] = (byte)(sbyte)Math.Clamp(ahead.Value, sbyte.MinValue, sbyte.MaxValue);
         }
         _sent = 0;
         Flush();

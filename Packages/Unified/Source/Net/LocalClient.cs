@@ -47,6 +47,8 @@ public sealed class LocalClient<TInput> : IDisposable
     public int Lead => _session.Predicted.Tick - _session.Verified.Tick;
     public string? LastMismatch { get; private set; }
     public int Repairs { get; private set; }
+    /// <summary>Own inputs the room finalized without, because they arrived after RoomOptions.LateInput.</summary>
+    public int Replaced => _authority.Replaced;
     public event Action<int>? Resynchronized;
 
     public LocalClient(
@@ -163,7 +165,7 @@ public sealed class LocalClient<TInput> : IDisposable
             }
             SendInputs(link);
             length++; // Live players receive one extra byte with their queue depth at the server.
-            int ahead = -1;
+            int? ahead = null;
             int available = Math.Min(_sent, _session.Predicted.Tick);
             while (_session.Verified.Tick + _authority.Pending < available && link.Receive(length)) {
                 int next = _session.Verified.Tick + _authority.Pending + 1;
@@ -172,7 +174,7 @@ public sealed class LocalClient<TInput> : IDisposable
                 if (member != Player.Id) {
                     throw new InvalidDataException("Local member replaced without a new assignment.");
                 }
-                ahead = row[^1];
+                ahead = (sbyte)row[^1];
                 _authority.Queue(_session, row[..^1], _slot, _local[next % _local.Length]);
             }
             Commit();
@@ -183,10 +185,13 @@ public sealed class LocalClient<TInput> : IDisposable
             // Reduce input lag after a stall. Wait for one more final tick before sampling again,
             // then wait for the effect of this change to reach the referee before acting on feedback.
             int verified = _session.Verified.Tick;
-            if (ahead >= 0) {
+            if (ahead.HasValue) {
                 _lastProgress = InputTick;
             }
-            if (_local.Length > _session.PredictionWindow && ahead > 2 && verified >= _nextFeedback) {
+            if (ahead < 0 && verified >= _nextFeedback) {
+                CatchUp(-ahead.Value);
+                _nextFeedback = checked(InputTick + 1);
+            } else if (_local.Length > _session.PredictionWindow && ahead > 2 && verified >= _nextFeedback) {
                 _holdUntil = checked(verified + 1);
                 _nextFeedback = checked(InputTick + 1);
             }
@@ -337,10 +342,23 @@ public sealed class LocalClient<TInput> : IDisposable
         }
     }
 
+    // The room finalized our recent ticks without our inputs, after a hitch or a late join.
+    // Skip ahead with predicted inputs so the next sample reaches the room in time.
+    private void CatchUp(int behind) {
+        int target = Math.Min(checked(InputTick + behind), _session.Verified.Tick + _local.Length - 1);
+        while (InputTick < target) {
+            int tick = InputTick + 1;
+            _local[tick % _local.Length] = _session.Repeat(_local[InputTick % _local.Length]);
+            InputTick = tick;
+        }
+        _lastProgress = InputTick;
+        Predict();
+    }
+
     private void Predict() {
         while (_session.Predicted.Tick < InputTick && Lead < _session.PredictionWindow) {
             int tick = _session.Predicted.Tick + 1;
-            Authority<TInput>.Submit(_session, tick, _slot, Player, _local[tick % _local.Length]);
+            _session.Guess(tick, _slot, _local[tick % _local.Length]);
             if (!_session.Advance()) {
                 throw new InvalidOperationException("The client must be the only driver of its session.");
             }

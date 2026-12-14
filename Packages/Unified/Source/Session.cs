@@ -11,6 +11,9 @@ public sealed partial class Session<TInput> : IDisposable
         internal readonly OwnedFrame State = new() { Roster = fixedPlayers ? roster : new PlayerRef[roster.Length] };
         internal readonly TInput[] Inputs = new TInput[roster.Length];
         internal readonly bool[] Received = new bool[roster.Length];
+        // A local player's own input before the referee confirms it. The referee can replace a late one.
+        internal readonly bool[] Guessed = new bool[roster.Length];
+        internal readonly TInput[] Guesses = new TInput[roster.Length];
         // A late submission must not change a published frame until replay.
         internal readonly PlayerRef[]? Owners = fixedPlayers ? null : new PlayerRef[roster.Length];
         internal EventLog Events = new();
@@ -21,6 +24,7 @@ public sealed partial class Session<TInput> : IDisposable
             State.InvalidateBorrows();
             Known = 0;
             Array.Clear(Received);
+            Array.Clear(Guessed);
             if (Owners != null) {
                 Array.Clear(Owners);
             }
@@ -257,6 +261,10 @@ public sealed partial class Session<TInput> : IDisposable
                     continue;
                 }
                 roster[slot] = member;
+            }
+            if (next.Guessed[slot]) {
+                next.Inputs[slot] = next.Guesses[slot];
+                continue;
             }
             var last = previous.Inputs[slot];
             next.Inputs[slot] = _predict == null ? last : _predict(last);
