@@ -1,0 +1,41 @@
+namespace Unified.Net;
+
+/// <summary>Zero minimum waits for all players. A lower minimum runs unclaimed seats with neutral controls.</summary>
+public sealed record RoomOptions {
+    public int MinimumPlayers { get; init; }
+    public int SpectatorLimit { get; init; } = 8;
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public bool ContinueOnDisconnect { get; init; }
+    public int HistoryBytes { get; init; } = 64 * 1024 * 1024;
+
+    internal void Validate(int slots) {
+        if (MinimumPlayers < 0 || MinimumPlayers > slots || SpectatorLimit is < 0 or > 128 ||
+            IdleTimeout < TimeSpan.Zero || HistoryBytes < 0) {
+            throw new ArgumentOutOfRangeException(nameof(RoomOptions));
+        }
+    }
+}
+
+// Physics has process-local solver state. Send final inputs from tick zero instead of native memory.
+// Grow in bounded pages. Running out of journal space disables cold recovery, never live play.
+internal sealed class InputJournal(int size, int limit) {
+    private readonly List<byte[]> _pages = [];
+    private readonly int _perPage = Math.Max(1, 65536 / size);
+    internal int Count { get; private set; }
+
+    internal void Append(ReadOnlySpan<byte> row) {
+        if (Count >= limit / size) {
+            return;
+        }
+        if (Count % _perPage == 0) {
+            _pages.Add(new byte[Math.Min(_perPage, limit / size - Count) * size]);
+        }
+        row.CopyTo(_pages[^1].AsSpan(Count % _perPage * size));
+        Count++;
+    }
+
+    internal ReadOnlySpan<byte> At(int tick) {
+        int index = tick - 1;
+        return _pages[index / _perPage].AsSpan(index % _perPage * size, size);
+    }
+}

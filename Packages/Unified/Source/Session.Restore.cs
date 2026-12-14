@@ -1,0 +1,76 @@
+namespace Unified;
+
+public partial class Frame {
+    internal IGameStorage? ImageStorage => _next == 0 && _extensions?.Count == 1 && TryGetExtension<IGameStorage>(out var game)
+        ? game
+        : null;
+}
+
+public readonly partial struct ReadOnlyFrame {
+    internal IGameStorage? ImageStorage => Source.ImageStorage;
+}
+
+public sealed partial class Session<TInput, TEvent> {
+    internal ReadOnlySpan<TInput> LastInputs => At(_verified).Inputs;
+    internal IGameStorage? ImageStorage => _live.ImageStorage;
+    internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);
+
+    internal Session<TInput, TEvent> Replica() =>
+        new((PlayerRef[])_initial.Clone(), !TracksMembers, _initialize, _update, PredictionWindow, _predict);
+
+    // Called only for a failed digest, before Publish has dispatched any changes.
+    // Reconstruct the previously displayed event lists, then regenerate the whole prediction once.
+    internal void RepairPrediction(VerifiedTick<TInput> validate) {
+        if (!_faulted || _executing || _verified == _live.Tick) {
+            throw new InvalidOperationException("No failed prediction to repair.");
+        }
+        for (int tick = _verified + 1; tick <= _live.Tick && _changes.Count != 0; tick++) {
+            var events = At(tick).Events;
+            var previous = new SortedDictionary<int, TEvent>();
+            for (int i = 0; i < events.Count; i++) {
+                previous.Add(i, events[i]);
+            }
+            for (int i = _changes.Count - 1; i >= 0; i--) {
+                var (retract, notice) = _changes[i];
+                if (notice.Tick != tick) {
+                    continue;
+                }
+                if (retract) {
+                    previous[notice.Index] = notice.Value;
+                } else {
+                    previous.Remove(notice.Index);
+                }
+            }
+            events.Clear();
+            events.AddRange(previous.Values);
+        }
+        _changes.Clear();
+        _dirty = _verified + 1;
+        _faulted = false;
+        Run(false, validate);
+    }
+
+    internal void Seed(int tick, ReadOnlySpan<PlayerRef> roster, ReadOnlySpan<TInput> inputs) {
+        _verified = _live.Tick = tick;
+        roster.CopyTo(_live.Roster);
+        _live.CopyTo(At(tick).State);
+        inputs.CopyTo(At(tick).Inputs);
+    }
+
+    internal void Restore(Session<TInput, TEvent> other) {
+        EnsureIdle();
+        _live.EnsureNoQueries();
+        foreach (var slot in _history) {
+            slot.State.EnsureNoQueries();
+        }
+        foreach (var slot in _history) {
+            slot.Retire();
+        }
+        _changes.Clear();
+        _previous.Clear();
+        _dirty = 0;
+        _live.InvalidateBorrows();
+        other.At(other._verified).State.CopyTo(_live);
+        Seed(other._verified, other._live.Roster, other.LastInputs);
+    }
+}

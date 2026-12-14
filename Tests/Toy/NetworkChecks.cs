@@ -7,7 +7,7 @@ using static Unified.Tests.Assertions;
 
 namespace Toy;
 
-internal static class NetworkChecks {
+internal static partial class NetworkChecks {
     private readonly record struct Tap(byte Power) : IGameInput<Tap> {
         public static int Size => 1;
         public void Encode(Span<byte> destination) => destination[0] = Power;
@@ -35,6 +35,7 @@ internal static class NetworkChecks {
         RecordAndVerify();
         Loopback();
         BadHandshake();
+        NetworkRecovery();
     }
 
     private static void RecordAndVerify() {

@@ -36,17 +36,22 @@ public partial class Frame {
     private Components[]? _digestPools;
 
     internal ulong MatchDigest() {
-        bool hasGame = TryGetExtension<IGameStorage>(out var game);
-        if ((_extensions?.Count ?? 0) != (hasGame ? 1 : 0)) {
-            throw new InvalidOperationException("For physics or other frame extensions, provide a digest covering the entire world.");
-        }
+        ThrowIfDisposed();
         StateHash hash = default;
         hash.Add(Tick);
         hash.Add(Roster.Length);
         foreach (var player in Roster) {
             hash.Add(player.Id);
         }
-        game?.Append(ref hash);
+        if (_extensions != null) {
+            foreach (var (type, extension) in _extensions) {
+                if (extension is IGameStorage game) {
+                    game.Append(ref hash);
+                } else if (!extension.TryAppendDigest(ref hash)) {
+                    throw new InvalidOperationException($"Missing deterministic digest for {type.Name}.");
+                }
+            }
+        }
         if (_next > 0) {
             hash.Add(_next);
             for (int i = 0; i < _next; i++) {

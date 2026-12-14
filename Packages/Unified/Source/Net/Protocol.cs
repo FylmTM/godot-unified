@@ -32,10 +32,10 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
     }
 
     internal void ValidateRoom<TEvent>(Session<TInput, TEvent> session) where TEvent : unmanaged, IEquatable<TEvent> {
-        if (Slots < 2 || session.SlotCount != Slots || session.Predicted.Tick != 0 || session.PredictionWindow > 64) {
+        if (Slots < 2 || session.SlotCount != Slots || !session.IsFresh || session.PredictionWindow > 64) {
             throw new ArgumentException("Start with a fresh session, at least two members and a window up to 64.");
         }
-        for (int i = 0; i < Slots; i++) {
+        for (int i = 0; i < Slots && !session.TracksMembers; i++) {
             if (session.Verified.PlayerAt(i) == default) {
                 throw new ArgumentException("Assign all players before opening a room.");
             }
@@ -93,16 +93,26 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
     private readonly TInput[] _inputs = new TInput[protocol.Slots];
     private readonly PlayerRef[] _players = new PlayerRef[protocol.Slots];
     private VerifiedTick<TInput>? _check;
-    private ulong _expected;
+    private readonly ulong[] _expected = new ulong[64];
+    internal int Pending { get; private set; }
+    internal int Mismatch { get; private set; }
 
     internal void Apply<TEvent>(
         Session<TInput, TEvent> session,
+        ReadOnlySpan<byte> row
+    ) where TEvent : unmanaged, IEquatable<TEvent> {
+        Queue(session, row, -1, default);
+        Commit(session, true);
+    }
+
+    internal void Queue<TEvent>(
+        Session<TInput, TEvent> session,
         ReadOnlySpan<byte> row,
-        int localSlot = -1,
-        TInput local = default
+        int localSlot,
+        TInput local
     ) where TEvent : unmanaged, IEquatable<TEvent> {
         int tick = BinaryPrimitives.ReadInt32LittleEndian(row);
-        if (tick != session.Verified.Tick + 1 || session.SlotCount != protocol.Slots) {
+        if (tick != session.Verified.Tick + Pending + 1 || session.SlotCount != protocol.Slots || Pending == _expected.Length) {
             throw new InvalidDataException($"Unexpected input row {tick} after {session.Verified.Tick}.");
         }
         row = row[4..];
@@ -114,7 +124,7 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
             }
             var player = id == 0 ? default : new PlayerRef(id);
             if ((id != 0 && _players.AsSpan(0, i).Contains(player)) ||
-                ((!session.TracksMembers || localSlot >= 0) && session.Verified.PlayerAt(i) != player) ||
+                (!session.TracksMembers && session.Verified.PlayerAt(i) != player) ||
                 (i == localSlot && !value.Equals(local))) {
                 throw new InvalidDataException($"Invalid assignment for slot {i} on tick {tick}.");
             }
@@ -122,16 +132,34 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
             _inputs[i] = value;
             row = row[(4 + TInput.Size)..];
         }
-        _expected = BinaryPrimitives.ReadUInt64LittleEndian(row);
+        _expected[tick % _expected.Length] = BinaryPrimitives.ReadUInt64LittleEndian(row);
         for (int i = 0; i < protocol.Slots; i++) {
             if (i != localSlot) {
                 Submit(session, tick, i, _players[i], _inputs[i]);
             }
         }
-        session.Run(localSlot < 0, _check ??= Verify);
+        Pending++;
+    }
+
+    internal bool Commit<TEvent>(Session<TInput, TEvent> session, bool advance = false) where TEvent : unmanaged, IEquatable<TEvent> {
+        if (Pending == 0) {
+            return false;
+        }
+        int tick = checked(session.Verified.Tick + Pending);
+        Pending = 0;
+        Mismatch = 0;
+        bool repaired = false;
+        _check ??= Verify;
+        try {
+            session.Run(advance, _check);
+        } catch (InvalidDataException) when (!advance && Mismatch != 0) {
+            session.RepairPrediction(_check);
+            repaired = true;
+        }
         if (session.Verified.Tick != tick) {
             throw new InvalidOperationException("The transport must drive the session exclusively.");
         }
+        return repaired;
     }
 
     internal static void Submit<TEvent>(
@@ -150,8 +178,10 @@ internal sealed class Authority<TInput>(Protocol<TInput> protocol)
 
     private void Verify(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) {
         ulong actual = protocol.Digest(frame);
-        if (actual != _expected) {
-            throw new InvalidDataException($"State mismatch at tick {frame.Tick}. Expected {_expected:x16}, got {actual:x16}.");
+        ulong expected = _expected[frame.Tick % _expected.Length];
+        if (actual != expected) {
+            Mismatch = frame.Tick;
+            throw new InvalidDataException($"State mismatch at tick {frame.Tick}. Expected {expected:x16}, got {actual:x16}.");
         }
     }
 }

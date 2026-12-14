@@ -7,6 +7,7 @@ internal interface IFrameExtension : IDisposable {
     IFrameExtension CreateCopy();
     void CopyTo(IFrameExtension destination);
     void OnDestroy(Frame frame, Entity entity) { }
+    bool TryAppendDigest(ref StateHash hash) => false;
 }
 
 public partial class Frame {

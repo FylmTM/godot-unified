@@ -4,7 +4,7 @@ namespace Unified;
 public delegate void VerifiedTick<TInput>(ReadOnlyFrame frame, ReadOnlySpan<TInput> inputs) where TInput : unmanaged;
 
 /// <summary>The host supplies authoritative inputs and drives a fixed number of input slots.</summary>
-public sealed class Session<TInput, TEvent> : IDisposable
+public sealed partial class Session<TInput, TEvent> : IDisposable
     where TInput : unmanaged, IEquatable<TInput>
     where TEvent : unmanaged, IEquatable<TEvent> {
 
@@ -30,6 +30,8 @@ public sealed class Session<TInput, TEvent> : IDisposable
     }
 
     private readonly Frame<TInput, TEvent> _live;
+    private readonly Action<Frame<TInput, TEvent>> _initialize;
+    private readonly PlayerRef[] _initial;
     private readonly Action<Frame<TInput, TEvent>> _update;
     private readonly Func<TInput, TInput>? _predict;
     private readonly Checkpoint[] _history;
@@ -71,6 +73,8 @@ public sealed class Session<TInput, TEvent> : IDisposable
         ArgumentNullException.ThrowIfNull(update);
         ValidateEquality<TInput>();
         ValidateEquality<TEvent>();
+        _initial = fixedPlayers ? players : (PlayerRef[])players.Clone();
+        _initialize = initialize;
         _live = new Frame<TInput, TEvent>(players);
         _update = update;
         _predict = predict;

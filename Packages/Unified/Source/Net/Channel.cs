@@ -5,14 +5,17 @@ namespace Unified.Net;
 // A message can span several socket reads or writes. Keep one of each in flight.
 // The handshake and each direction's tick messages have fixed, known lengths.
 internal sealed class Channel : IDisposable {
-    internal const int HelloSize = 56;
-    internal const int WelcomeSize = 32;
+    internal const int HelloSize = 64;
+    internal const int WelcomeSize = 48;
+    internal const int MaxImage = 32 * 1024 * 1024;
+    internal const int History = -1;
     private readonly Socket _socket;
     private readonly byte[] _incoming;
     private readonly byte[] _outgoing;
     private int _received;
     private int _sent;
     private int _length;
+    internal long LastReceive { get; private set; } = Environment.TickCount64;
 
     internal Channel(Socket socket, int rowSize) {
         _socket = socket;
@@ -25,16 +28,30 @@ internal sealed class Channel : IDisposable {
     internal ReadOnlySpan<byte> Message(int length) => _incoming.AsSpan(0, length);
 
     internal bool Receive(int length) {
-        int count = _socket.Receive(_incoming.AsSpan(_received, length - _received), SocketFlags.None, out var error);
+        return Receive(_incoming.AsSpan(0, length));
+    }
+
+    internal bool Receive(Span<byte> buffer) {
+        int length = buffer.Length;
+        int count = _socket.Receive(buffer[_received..], SocketFlags.None, out var error);
         if (!Progress(count, error)) {
             return false;
         }
+        LastReceive = Environment.TickCount64;
         _received += count;
         if (_received < length) {
             return false;
         }
         _received = 0;
         return true;
+    }
+
+    internal int Transfer(ReadOnlySpan<byte> bytes) {
+        if (!Flush()) {
+            return 0;
+        }
+        int count = _socket.Send(bytes, SocketFlags.None, out var error);
+        return Progress(count, error) ? count : 0;
     }
 
     internal bool Send(ReadOnlySpan<byte> message) {

@@ -26,7 +26,9 @@ internal static class StateFields<T> where T : unmanaged {
             if (type.IsPrimitive || type.IsEnum) {
                 Expression bits = type == typeof(bool)
                     ? Expression.Condition(item, Expression.Constant(1UL), Expression.Constant(0UL))
-                    : Expression.Convert(item, typeof(ulong));
+                    : type == typeof(float)
+                        ? Expression.Call(typeof(StateFields<T>), nameof(SolverBits), null, item)
+                        : Expression.Convert(item, typeof(ulong));
                 calls.Add(Expression.Call(hash, add, bits));
                 return;
             }
@@ -46,6 +48,10 @@ internal static class StateFields<T> where T : unmanaged {
             }
         }
     }
+
+    private static ulong SolverBits(float value) => float.IsFinite(value)
+        ? BitConverter.SingleToUInt32Bits(value)
+        : throw new InvalidOperationException("Non-finite physics state.");
 
     private static void AppendArray<TArray, TElement>(ref StateHash hash, in TArray array, int length)
         where TArray : unmanaged where TElement : unmanaged {
