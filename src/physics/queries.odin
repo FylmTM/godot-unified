@@ -156,6 +156,9 @@ world_cast_ray_closest_rewound :: proc(
 		if velocity == {} do continue
 		displacement := velocity * rewind_s
 		shifted := origin + displacement
+		// Reject the whole body before fetching shape ids and filters. The body's box contains all its shapes.
+		bounds := transmute(AABB)box3d.Body_ComputeAABB(id)
+		if !ray_crosses_box(shifted, translation, bounds) do continue
 		count := int(box3d.Body_GetShapeCount(id))
 		if count > len(world.body_shapes) do resize(&world.body_shapes, count)
 		count = int(box3d.Body_GetShapes(id, raw_data(world.body_shapes), i32(count)))
@@ -163,8 +166,10 @@ world_cast_ray_closest_rewound :: proc(
 			if box3d.Shape_IsSensor(shape) do continue
 			shape_filter := box3d.Shape_GetFilter(shape)
 			if shape_filter.categoryBits & query.maskBits == 0 || shape_filter.maskBits & query.categoryBits == 0 do continue
-			box := transmute(AABB)box3d.Shape_GetAABB(shape)
-			if !ray_crosses_box(shifted, translation, box) do continue
+			if count > 1 {
+				box := transmute(AABB)box3d.Shape_GetAABB(shape)
+				if !ray_crosses_box(shifted, translation, box) do continue
+			}
 			candidate, found := shape_ray_cast(world, shape_ref_of(shape), shifted, translation)
 			if !found do continue
 			candidate.point -= displacement

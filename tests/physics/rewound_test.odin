@@ -175,6 +175,32 @@ rewound_ray_without_rewind_and_on_a_runner :: proc(t: ^testing.T) {
 	testing.expectf(t, near(hit.point, {0, 1.75, 0.2}, 1e-3), "on the head where it was: %v", hit.point)
 }
 
+// The box of a moving body must cover every attached shape, even when none touches the origin. A query through
+// their gap misses both. Change the shapes between queries within a tick, without a step to update their bounds.
+@(test)
+rewound_ray_uses_current_shape_bounds :: proc(t: ^testing.T) {
+	world := api_world({0, 0, 0})
+	defer physics.destroy(world)
+	body := physics.create_body(world, physics.body_def(.Kinematic, {2, 0, 0}))
+	physics.body_set_linear_velocity(world, body, {8, 0, 0}) // 0.25 s ago the body was at x = 0
+	ray :: proc(world: ^physics.World, x: f32) -> (physics.Hit, bool) {
+		return physics.world_cast_ray_closest_rewound(world, {x, 0, 5}, {0, 0, -10}, 0.25)
+	}
+	_, empty := ray(world, 0)
+	testing.expect(t, !empty, "a bare body cannot be hit")
+	def := physics.shape_def(CAT_BOX)
+	left := physics.create_sphere_shape(world, body, def, {{-4, 0, 0}, 0.5})
+	right := physics.create_sphere_shape(world, body, def, {{4, 0, 0}, 0.5})
+	a, hit_a := ray(world, -4)
+	b, hit_b := ray(world, 4)
+	_, gap := ray(world, 0)
+	testing.expect(t, hit_a && a.shape == left && hit_b && b.shape == right && !gap)
+	physics.destroy_shape(world, &left)
+	_, gone := ray(world, -4)
+	remaining, ok := ray(world, 4)
+	testing.expect(t, !gone && ok && remaining == b, "the remaining shape has the same hit on its own")
+}
+
 // Hits at the same fraction go to the lower body index, whether moving or still: two equal boxes in one place.
 @(test)
 rewound_ray_ties_go_to_the_lower_body :: proc(t: ^testing.T) {
