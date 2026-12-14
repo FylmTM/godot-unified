@@ -72,9 +72,14 @@ public partial class Main : Node3D {
                 case Key.R when _game.Disconnected: Retry(); break;
                 case Key.R when _game.Mode == PlayMode.Local: Switch(PlayMode.Local); break;
                 case Key.R when _game.Mode == PlayMode.Replay: Seek(0, false); break;
+                case Key.Comma when _game.Mode == PlayMode.Replay: Seek(Math.Max(0, _game.VerifiedTick - 1), true); break;
                 case Key.Left when _game.Mode == PlayMode.Replay: Seek(Math.Max(0, _game.VerifiedTick - Battle.Hz), true); break;
-                case Key.P when _game.Mode == PlayMode.Replay && !_game.Finished: _paused = !_paused; break;
-                case Key.Period when _game.Mode == PlayMode.Replay && _paused: Step(0); break;
+                case Key.P when !_game.Finished && _game.Mode is PlayMode.Local or PlayMode.Replay: _paused = !_paused; break;
+                case Key.Period when _paused: Step(0); break;
+#if DEBUG
+                case Key.F3 when _game.Mode == PlayMode.Local: SaveReport(); break;
+                case Key.F4 when _game.Mode == PlayMode.Local: ReviewReport(); break;
+#endif
             }
         }
     }
@@ -103,6 +108,12 @@ public partial class Main : Node3D {
             }
             int previous = _game.VerifiedTick;
             _game.Tick();
+#if DEBUG
+            if (_reviewTick == _game.VerifiedTick) {
+                _paused = true;
+                _reviewTick = null;
+            }
+#endif
             _waiting = previous == _game.VerifiedTick ? _waiting + delta : 0;
             if (_game.Finished) {
                 _paused = false;
@@ -139,6 +150,9 @@ public partial class Main : Node3D {
     public override void _ExitTree() {
         try {
             StopRecording();
+#if DEBUG
+            EndCapture();
+#endif
         } finally {
             _game?.Dispose();
         }

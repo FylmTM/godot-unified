@@ -11,6 +11,8 @@ internal partial class Hud : CanvasLayer {
     private readonly Label _count = Text(1030, 57, 16, "E8F0FE");
     private readonly Label _action = Text(34, 650, 18, "FFFFFF");
     private readonly Label _help = Text(34, 680, 15, "AFC9DD");
+    private readonly Label _notice = Text(34, 619, 17, "A5FFE2");
+    private ulong _noticeUntil;
     private readonly Label _banner = Text(340, 302, 34, "FFF4CF");
 
     public override void _Ready() {
@@ -21,6 +23,7 @@ internal partial class Hud : CanvasLayer {
         AddChild(_action);
         AddChild(_help);
         AddChild(_banner);
+        AddChild(_notice);
         _banner.CustomMinimumSize = new Vector2(600, 0);
         _banner.HorizontalAlignment = HorizontalAlignment.Center;
     }
@@ -37,13 +40,23 @@ internal partial class Hud : CanvasLayer {
     private (int Integrity, int Seconds, int Defeated, bool Finished, string? Status)? _last;
     private (PlayerRef Player, int Dash, int Pulse)? _cooldowns;
 
+    public void Notify(string message) {
+        _notice.Text = message;
+        _noticeUntil = Time.GetTicksMsec() + 5000;
+    }
+
     public void Reset() {
+        _notice.Text = "";
         _last = null;
         _cooldowns = null;
         _action.Text = "";
     }
 
     public void Present(in ViewFrames views, PlayerRef local, Rules rules, PlayMode mode, string? status) {
+        if (_noticeUntil != 0 && Time.GetTicksMsec() > _noticeUntil) {
+            _notice.Text = "";
+            _noticeUntil = 0;
+        }
         bool online = mode is PlayMode.Listen or PlayMode.Online or PlayMode.Watch;
         bool replay = mode == PlayMode.Replay;
         ref readonly var state = ref views.Verified.State<BattleState>();
@@ -57,13 +70,19 @@ internal partial class Hud : CanvasLayer {
                 _ => "SOLO"
             };
             _title.Text = "B E A C O N     /     " + title;
-            _help.Text = replay ? "P   Pause      Left   Back 1 s      .   Step      R   Replay"
+            _help.Text = replay ? "P   Pause      Left   Back 1 s      ,   Back 1 tick      .   Step      R   Replay"
                 : "WASD   Move      SPACE   Dash      E   Pulse      Auto-fire in range";
             if (!online && !replay) {
-                _help.Text += "      R   Restart";
+                _help.Text += "      R   Restart      P   Pause      .   Step";
             } else if (mode == PlayMode.Watch) {
                 _help.Text = "Watching the verified game";
             }
+#if DEBUG
+            _help.Text += "      F1   Inspect";
+            if (mode == PlayMode.Local) {
+                _help.Text += "      F3   Save replay      F4   Review";
+            }
+#endif
         }
         int seconds = (rules.Duration - views.Verified.Tick + Battle.Hz - 1) / Battle.Hz;
         var score = (state.Integrity, seconds, state.Defeated, state.FinishedAt > 0, status);

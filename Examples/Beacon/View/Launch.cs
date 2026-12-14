@@ -41,17 +41,19 @@ public partial class Main {
             : new GameLaunch(Mode, Address, Port, Transport, ReplayFile);
         var play = settings.WithArguments(args);
         var recording = Value("--record");
-        if (recording != null && play.Mode != PlayMode.Listen) {
-            throw new ArgumentException("--record requires --listen.");
+        if (recording != null && (check || play.Mode is not (PlayMode.Listen or PlayMode.Local))) {
+            throw new ArgumentException("--record requires solo play or --listen.");
         }
         _game = Create(play, check);
         _room = new RoomPanel();
         _room.SetEndpoint(play);
+        if (recording != null) {
+            _recording = File.Open(recording, FileMode.CreateNew, System.IO.FileAccess.Write);
+            _capture = play.Mode == PlayMode.Listen
+                ? _game.RecordRoom(_recording)
+                : _game.RecordLocal(_recording, Network.Protocol(_rules));
+        }
         if (_game.Mode == PlayMode.Listen) {
-            if (recording != null) {
-                _recording = File.Open(recording, FileMode.CreateNew, System.IO.FileAccess.Write);
-                _capture = _game.RecordRoom(_recording);
-            }
             GD.Print($"Beacon listening on {play.Host}:{_game.ListeningPort} ({play.Transport}).");
         }
         if (_drop && _game.Mode != PlayMode.Online) {
@@ -101,7 +103,8 @@ public partial class Main {
 
     private void Bind() {
 #if DEBUG
-        _game.AttachDiagnostics(this, state => $"Integrity {state.Integrity} · Wisps defeated {state.Defeated}");
+        BeginCapture();
+        _diagnostics = _game.AttachDiagnostics(this, state => $"Integrity {state.Integrity} · Wisps defeated {state.Defeated}");
 #endif
         _game.Accepted += () => _pressed = Buttons.None;
         _game.Resynchronized += _court.Reset;
@@ -133,6 +136,10 @@ public partial class Main {
             _room.Error(error.Message);
             return;
         }
+        Activate(next);
+    }
+
+    private void Activate(GameHost<BattleState, Controls, Effect> next) {
         StopRecording();
         _game.Dispose();
         _game = next;

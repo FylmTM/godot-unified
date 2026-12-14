@@ -176,15 +176,79 @@ a stalled button press and resuming a saved match. See also
 
 Press F1 in a Debug build of Beacon, Playground or Horde to open the
 [diagnostics panel](../Packages/Unified.Godot/Source/Diagnostics.cs).
-Compare the predicted and verified ticks, recent events and correction
-sizes. Compare digests only at matching verified ticks. In your own game,
-attach the panel once after the scene has entered the tree.
+Expand **Heroes** in Beacon, then the first row and **Position**. The
+[tree](../Packages/Unified.Godot/Source/StateInspector.cs) compares stored
+fields on the predicted and verified frames. Gold values differ. A dash
+means absent. During a correction, a wisp may exist on just one timeline.
+The slot, generation and table ID distinguish a replacement from the
+original wisp. Compare digests only at matching verified ticks.
+
+Expand **Inputs** to see the last verified controls by slot. After a seek
+or a replacement world the next verified tick supplies fresh controls.
+The panel keeps six recent event deliveries and the most recent input
+row even while hidden. Inspection and hashing run only while visible,
+at most eight times a second during play. The tree shows up to 64 rows
+per expanded table, the length of inline arrays and the stored fields
+of ordinary structs. It reads fields without running gameplay getters.
+For components and solver state, use a game-specific summary.
+
+In your own game, attach the panel once after the scene has entered the tree.
 
 ```csharp
 #if DEBUG
 _game.AttachDiagnostics(this, state => $"Integrity {state.Integrity}");
 #endif
 ```
+
+## Capture and review a bug
+
+Run [Beacon](../Examples/Beacon) in Debug and start solo. Press **F3**
+when something looks wrong, even after losing. The game keeps running.
+A new folder under `user://Reports` contains the exact `rules.json` and
+the verified inputs and digests in `match.uni`. The console prints the
+folder path. Nothing is uploaded. You can save again later.
+
+Press **F4** to leave solo and replay the latest capture from up to
+three seconds before the saved tick. Playback pauses there for inspection.
+**P** toggles pause and **.** advances a paused game one tick in solo or
+replay. During replay, **,** steps back one tick, **Left** goes back one
+second and **R** restarts playback. Backward jumps replay from tick zero
+and skip old event callbacks. Press **F2** and choose **Start solo** to
+return to a new match.
+
+Give a reviewer both files. From the repository root in PowerShell,
+set `$report` to the absolute folder path and use either command.
+
+```powershell
+godot --path Examples/Beacon -- --replay "$report/match.uni" --rules "$report/rules.json"
+dotnet run --project Examples/Beacon/Server -c Release -- replay "$report/match.uni" --rules "$report/rules.json"
+```
+
+The [capture](../Examples/Beacon/View/Reports.cs) records the verified
+simulation. It excludes speculative frames, packet timing and camera
+motion. Use F1 during live play to investigate those corrections.
+Beacon limits each match to 36,000 ticks, so the complete solo recording
+fits in 1 MiB. For longer sessions use a file. Beacon accepts
+`--record <new-file>` for solo and [listen games](Networking.md).
+
+In a local game with a protocol, start recording before the first tick.
+The caller owns both streams. Dispose the recording before closing its
+stream to write the end marker and detach from the match.
+
+```csharp
+using var history = new MemoryStream();
+using var recording = game.RecordLocal(history, protocol);
+// Drive the game with game.Tick(). Between ticks, save a playable copy.
+using var report = File.Open(path, FileMode.CreateNew, FileAccess.Write);
+recording.CopyTo(report);
+```
+
+`CopyTo` requires readable, seekable history and leaves the original
+recording live. Use `RecordRoom` on a listening host to get the referee's
+timeline. A recording starts at tick zero and checks each digest during
+[playback](Networking.md).
+
+## Resume a saved game
 
 To save a table game at its last verified tick, call
 `_game.Save(stream, protocol)`. Load with

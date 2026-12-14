@@ -21,7 +21,7 @@ internal partial class RoomPanel : CanvasLayer {
     public event Action? Toggled;
 
     public override void _Ready() {
-        Layer = 5;
+        Layer = 110;
         var rooms = ActionButton("Rooms");
         rooms.Text = "F2    Room";
         rooms.Position = new(1096, 647);

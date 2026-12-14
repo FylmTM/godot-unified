@@ -26,6 +26,9 @@ public partial class Main {
     private void Check() {
         CheckRooms();
         CheckReplayControls();
+#if DEBUG
+        CheckReview();
+#endif
         CheckViews();
         CheckStalledInput();
         CheckListen(RoomTransport.Tcp);
@@ -130,19 +133,28 @@ public partial class Main {
         var original = _game;
         var rules = Rules.Standard with { Duration = Battle.Hz * 2 };
         var protocol = Network.Protocol(rules);
-        using var source = Battle.Start(rules);
+        using var source = Battle.Start(rules).Local(Battle.Hz, Controls.Companion);
+        ulong digest = 0;
         try {
-            using (var stream = File.Open(path, FileMode.CreateNew, System.IO.FileAccess.Write))
-            using (var recording = new Recording<Controls>(stream, protocol)) {
-                source.Session.Finalized += recording.Append;
-                for (int tick = 1; tick <= rules.Duration; tick++) {
-                    for (int slot = 0; slot < source.Session.SlotCount; slot++) {
-                        var player = source.Session.Verified.PlayerAt(slot);
-                        source.Session.Submit(tick, slot, Controls.Companion(tick, player));
-                    }
-                    source.Session.Advance();
+            using (var stream = new MemoryStream()) {
+                stream.WriteByte(42);
+                using var recording = source.RecordLocal(stream, protocol);
+                source.Tick();
+                try {
+                    recording.CopyTo(new MemoryStream([], writable: false));
+                    throw new InvalidOperationException("Copy to a read-only stream succeeded.");
+                } catch (NotSupportedException) { }
+                while (source.VerifiedTick < rules.Duration) {
+                    source.Tick();
                 }
-                source.Session.Finalized -= recording.Append;
+                using var file = File.Open(path, FileMode.CreateNew, System.IO.FileAccess.Write);
+                recording.CopyTo(file);
+                digest = StateHash.Match(source.Frames(0).Verified);
+                recording.Dispose();
+                source.Tick();
+                if (source.VerifiedTick != rules.Duration + 1) {
+                    throw new InvalidOperationException("Stopping the recording interrupted local play.");
+                }
             }
             using var playback = Battle.Start(rules).Replay(protocol, path);
             _game = playback;
@@ -171,7 +183,7 @@ public partial class Main {
             _bot = false;
             Press(Key.Period);
             _bot = bot;
-            if (!playback.Finished || _paused || source.Session.Verified.Difference(playback.Frames(0).Verified) != null) {
+            if (!playback.Finished || _paused || StateHash.Match(playback.Frames(0).Verified) != digest) {
                 throw new InvalidOperationException("Rewound replay diverged.");
             }
             Press(Key.R);
