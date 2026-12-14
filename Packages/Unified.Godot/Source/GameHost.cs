@@ -99,9 +99,9 @@ public abstract class GameHost<TState, TInput> : IDisposable
     private protected void ResetViews(int tick) => Resynchronized?.Invoke(tick);
 
     /// <summary>Seat a new local player in the first free slot from the next tick on. They appear in Joined then.</summary>
-    public virtual PlayerRef AddPlayer() => throw new InvalidOperationException("Only a local game seats players here.");
+    public virtual PlayerRef AddPlayer(TInput entry = default) => throw new InvalidOperationException("Only a local game seats players here.");
     /// <summary>Seat a local player who left earlier, so their kept member data is theirs again.</summary>
-    public virtual PlayerRef ReturnPlayer(PlayerRef player) => throw new InvalidOperationException("Only a local game seats players here.");
+    public virtual PlayerRef ReturnPlayer(PlayerRef player, TInput entry = default) => throw new InvalidOperationException("Only a local game seats players here.");
     /// <summary>Free a local player's slot from the next tick on. They appear in Left then.</summary>
     public virtual void RemovePlayer(PlayerRef player) => throw new InvalidOperationException("Only a local game seats players here.");
 

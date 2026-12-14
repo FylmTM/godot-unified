@@ -20,7 +20,7 @@ public struct Clock {
     /// <summary>True on one tick out of every <paramref name="period"/>, offset by <paramref name="phase"/>. Never while paused.</summary>
     public readonly bool Every(int period, int phase = 0) {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(period);
-        return !Paused && _now % period == phase % period;
+        return !Paused && _now % period == ((phase % period) + period) % period;
     }
 }
 

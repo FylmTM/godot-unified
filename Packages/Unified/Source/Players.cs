@@ -33,6 +33,9 @@ public readonly record struct PlayerRef {
 
 public partial class Frame {
     internal PlayerRef[] Roster = [];
+    // The highest member ID that ever held a slot. Hosts never give a new player an ID at or below it,
+    // so a member who is away when the game is saved keeps their kept data after loading.
+    internal int HighestPlayer;
 
     public int SlotCount => Roster.Length;
 

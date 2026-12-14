@@ -51,6 +51,68 @@ internal static class ScenarioChecks {
         var leaky = new Scenario<Yard, Stroll>(() => Start(Leaky), Rules, Play) { Ticks = 60 };
         Throws<ScenarioException>(() => leaky.Rollback());
         LatePlayer();
+        SavedAbsence();
+        ChosenBeforeJoining();
+    }
+
+    // Each player picks a side before joining. The room plays it as their first input, so every peer
+    // places them the same way, even though the joiner is still loading on that tick.
+    private static void ChosenBeforeJoining() {
+        static void Place(GameFrame<Yard, Stroll> game) {
+            var walkers = game.Edit(game.State.Walkers);
+            foreach (var player in game.Joined) {
+                walkers.GetOrAdd(player).X = 100 * game.Input(player).Step;
+            }
+        }
+        using var referee = Start(Place);
+        using var room = new LocalServer<Stroll>(referee.Session, Rules, options: new() { MinimumPlayers = 2 });
+        using var first = Start(Place);
+        using var second = Start(Place);
+        using var a = new LocalClient<Stroll>(first.Session, Rules) { Entry = new Stroll(-1) };
+        using var b = new LocalClient<Stroll>(second.Session, Rules) { Entry = new Stroll(1) };
+        a.Connect(room.Port);
+        b.Connect(room.Port);
+        var timeout = Stopwatch.StartNew();
+        while (first.Session.Verified.Tick < 4 || second.Session.Verified.Tick < 4) {
+            Check(timeout.Elapsed < TimeSpan.FromSeconds(10));
+            room.Pump();
+            room.Step();
+            foreach (var client in new[] { a, b }) {
+                client.Pump();
+                if (client.Connected && client.CanAdvance && client.InputTick < 4) {
+                    client.Advance(default);
+                }
+            }
+            Thread.Sleep(1);
+        }
+        foreach (var match in new[] { referee, first, second }) {
+            var walkers = match.Session.Verified.Read(match.Verified.Walkers);
+            Check(walkers.Read(a.Player).X == -100 && walkers.Read(b.Player).X == 100);
+        }
+    }
+
+    // A member who is away when the game is saved keeps their identity after loading, so no newcomer inherits it.
+    private static void SavedAbsence() {
+        using var match = Start(Update);
+        var session = match.Session;
+        var third = new PlayerRef(3);
+        session.Submit(1, 0, new PlayerRef(1), default);
+        session.Submit(1, 1, new PlayerRef(2), default);
+        session.Submit(1, 2, third, default);
+        session.Submit(1, 3, default, default);
+        Check(session.Advance());
+        session.Submit(2, 0, new PlayerRef(1), default);
+        session.Submit(2, 1, new PlayerRef(2), default);
+        session.Submit(2, 2, default, default);
+        session.Submit(2, 3, default, default);
+        Check(session.Advance());
+        using var save = new MemoryStream();
+        Snapshot.Save(save, session, Rules);
+        save.Position = 0;
+        using var loaded = Start(Update);
+        Snapshot.Load(save, loaded.Session, Rules);
+        Check(loaded.Session.HighestPlayer == 3 && loaded.Session.Verified.SlotOf(third) < 0);
+        Check(loaded.Session.Verified.Read(loaded.Verified.Walkers).Contains(third));
     }
 
     private static Match<Yard, Stroll> Start(Action<GameFrame<Yard, Stroll>> update) =>
@@ -136,7 +198,8 @@ internal static class ScenarioChecks {
             Thread.Sleep(1);
         }
         var stall = TimeSpan.FromSeconds((double)longest / Stopwatch.Frequency);
-        Check(room.Replaced > 10 && b.Replaced > 0 && stall < TimeSpan.FromMilliseconds(250));
+        // The player may predict the same inputs the room filled in, so only the room counts replacements reliably.
+        Check(room.Replaced > 10 && stall < TimeSpan.FromMilliseconds(250), $"replaced {room.Replaced}/{b.Replaced}, stall {stall.TotalMilliseconds} ms");
         Check(Rules.Digest(first.Session.Verified) == Rules.Digest(referee.Session.Verified));
         Check(Rules.Digest(second.Session.Verified) == Rules.Digest(referee.Session.Verified));
     }

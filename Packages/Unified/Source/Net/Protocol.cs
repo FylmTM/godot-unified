@@ -35,6 +35,8 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
     public ulong Rules { get; }
     public int TickRate { get; }
     public int Slots { get; }
+    // The largest message on a room connection: a row with its queue depth, or a hello with the entry input.
+    internal int MessageSize => Math.Max(RowSize + 1, Channel.HelloSize + TInput.Size);
     public Func<ReadOnlyFrame, ulong> Digest { get; }
     internal int RowSize => sizeof(int) + Slots * (sizeof(int) + TInput.Size) + sizeof(ulong);
 

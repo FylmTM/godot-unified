@@ -88,9 +88,14 @@ run the game once with `--save-rules <new-json-path>`. Pass the same
    Godot host exposes this as `Accepted`. The client retains that sample
    through retransmission. An action can still fail a gameplay cooldown.
 3. The server pumps connections and calls `Step` on its clock. A step
-   requires every connected player's input. This preserves commands during
-   a stall. A slow or unreachable player can slow or pause the group.
-   `RoomOptions.IdleTimeout` bounds a wait for a missing player's input.
+   waits for every connected player's input for at most
+   `RoomOptions.LateInput`, 100 ms by default. It then plays the input that
+   player's own client would predict, so one slow or loading player never
+   pauses the group. Their client accepts the replacement and skips ahead.
+   `Replaced` counts these on both ends. A replaced press is lost, so a
+   one-shot action on a slow connection can need a second press. Use an
+   infinite span to wait instead. `RoomOptions.IdleTimeout` drops a silent
+   connection. UDP retries follow the measured round trip.
    When finishing, call `Drain` or pump until `Drained` with a deadline.
    TCP confirms a local write. UDP waits for peer acknowledgements.
 4. The server runs the rules. It sends a final row containing member IDs,

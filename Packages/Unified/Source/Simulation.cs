@@ -64,6 +64,7 @@ public sealed class Frame<TInput> : Frame where TInput : unmanaged {
         foreach (var player in Roster) {
             if (player != default && !previous.Contains(player)) {
                 _joined[_joinedCount++] = player;
+                HighestPlayer = Math.Max(HighestPlayer, player.Id);
             }
         }
         foreach (var player in previous) {

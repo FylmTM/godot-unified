@@ -15,14 +15,18 @@ internal static class Program {
     // Stand-ins for engine types. The rules match the Godot namespace, not the assembly.
     private const string Engine = """
         namespace Godot {
-            public static class GD { public static uint Randi() => 4; }
+            public static class GD { public static uint Randi() => 4; public static void Print(object value) { } }
             public static class Time { public static ulong GetTicksMsec() => 0; }
+            public static class GD2 { }
+            public struct Vector2I { public int X; public int Length() => X; }
             public struct Vector3 { public float X; }
         }
         """;
 
     private static int Main() => RunChecks(() => {
         EditedCopies();
+        CopiedMethodsAndWriteBacks();
+        NamedEvents();
         EngineAndStatics();
         GameplayScope();
         GeneratedInputs();
@@ -61,16 +65,75 @@ internal static class Program {
             static class Rules {
                 static int _spawned;
                 static readonly int[] Waves = [1, 2];
+                static readonly int[] Counts = new int[4];
+                static readonly System.Collections.Generic.List<int> Scratch = [];
                 const int Limit = 3;
                 static int Roll() => (int)Godot.GD.Randi() + (int)Godot.Time.GetTicksMsec();
-                static int Count() => ++_spawned + Waves[0] + Limit;
+                static int Count() => ++_spawned + Waves[0] + Limit + Scratch.Count;
+                static void Fill() { Counts[1]++; Scratch.Add(1); }
                 static long Clock() => System.DateTime.Now.Ticks;
+                static int Hash(string name) => name.GetHashCode() + System.HashCode.Combine(1, 2);
+                static int Cell(Godot.Vector2I cell) { Godot.GD.Print(cell.X); return cell.Length(); }
             }
             """;
         var found = Run((Rules, source), ("C:/game/Engine.cs", Engine));
-        Check(found.Count(d => d.Id == "UNI005") == 2);
-        Check(found.Count(d => d.Id == "UNI006") == 1);
-        Check(found.Count(d => d.Id == "UNI003") == 1);
+        Check(found.Count(d => d.Id == "UNI005") == 2, string.Join("\n", found));
+        Check(found.Count(d => d.Id == "UNI006") == 3, string.Join("\n", found));
+        Check(found.Count(d => d.Id == "UNI003") == 3, string.Join("\n", found));
+    }
+
+    // Methods that change a struct, ref arguments and with-copies of an edited row lose their changes too.
+    private static void CopiedMethodsAndWriteBacks() {
+        const string source = """
+            using Unified;
+            struct Hero { public int Health; public Countdown Rest; public void Hurt() => Health--; }
+            struct Arena { public Table<Hero> Heroes; public Handle<Hero> Lead; public Clock Clock; }
+            static class Rules {
+                static void Heal(ref Hero hero) => hero.Health++;
+                static void Update(GameFrame<Arena, int> game) {
+                    var heroes = game.Edit(game.State.Heroes);
+                    var resting = heroes.Edit(game.State.Lead);
+                    resting.Rest.Start(1, 5);
+                    var hurt = heroes.Edit(game.State.Lead);
+                    hurt.Hurt();
+                    var healed = heroes.Edit(game.State.Lead);
+                    Heal(ref healed);
+                    var replaced = heroes.Edit(game.State.Lead);
+                    replaced = replaced with { Health = 1 };
+                    Hero later;
+                    later = heroes.Edit(game.State.Lead);
+                    later.Health++;
+                    var clock = game.State;
+                    clock.Clock.Advance();
+                    var kept = heroes.Edit(game.State.Lead);
+                    kept.Health = 2;
+                    heroes.Edit(game.State.Lead) = kept;
+                    var read = heroes.Edit(game.State.Lead);
+                    bool running = read.Rest.Running(3);
+                }
+            }
+            """;
+        var found = Run((Rules, source)).Where(d => d.Id == "UNI004").Select(d => d.GetMessage()).ToList();
+        foreach (var name in new[] { "resting", "hurt", "healed", "replaced", "later", "clock" }) {
+            Check(found.Any(message => message.Contains($"'{name}'")), name + "\n" + string.Join("\n", found));
+        }
+        Check(found.Count == 6, string.Join("\n", found));
+    }
+
+    private static void NamedEvents() {
+        const string source = """
+            using Unified;
+            readonly record struct Scored(PlayerRef Player, int Points);
+            static class Rules {
+                static void Update(GameFrame<int, int> game) {
+                    game.Emit(new Scored(default, 1));
+                    game.Emit(3);
+                    game.Emit(new PlayerRef(1));
+                }
+            }
+            """;
+        Check(Run((Rules, source)).Count(d => d.Id == "UNI007") == 2);
+        Check(!Run((View, source)).Any(d => d.Id == "UNI007"));
     }
 
     private static void GameplayScope() {
@@ -109,14 +172,39 @@ internal static class Program {
         Check(diagnostics.IsEmpty);
         Check(compiled.IsEmpty, string.Join("\n", compiled));
 
+        // Unusual but valid: a 64-bit enum, members named like generated locals, a generic outer type.
+        const string unusual = """
+            using Unified;
+            public enum Wide : ulong { None = 0, Far = 18_000_000_000_000_000_000 }
+            public partial class Outer<T> {
+                [GameInput] public partial record struct Odd(Wide Reach, int offset, byte source, [InputRange(0, 255)] byte Full);
+            }
+            """;
+        var (oddDiagnostics, oddCompiled) = Generate(unusual);
+        Check(oddDiagnostics.IsEmpty, string.Join("\n", oddDiagnostics));
+        Check(oddCompiled.IsEmpty, string.Join("\n", oddCompiled));
+
         const string invalid = """
             using Unified;
             [GameInput] public partial struct Aim { public float Yaw; }
             [GameInput] public struct Closed { public int Value; }
-            [GameInput] public partial struct Locked { public int Value { get; } }
+            [GameInput] public partial struct Locked : System.IEquatable<Locked> {
+                public int Value { get; }
+                public bool Equals(Locked other) => Value == other.Value;
+            }
+            public enum Stance : byte { Low = 1, High = 2 }
+            [GameInput] public partial record struct Gear([InputRange(1, 4)] byte Value);
+            [GameInput] public partial record struct Pose(Stance Stance);
+            [GameInput] public partial record struct Empty([InputRange(3, -3)] int Value);
+            [GameInput] public partial record struct Wide([InputRange(0, 300)] byte Value);
+            [GameInput] public partial record struct Named(int Size);
+            [GameInput] public partial struct Plain { public int Value; }
             """;
         var (reported, _) = Generate(invalid);
-        Check(reported.Count(d => d.Id == "UNI100") == 3);
+        Check(reported.Count(d => d.Id == "UNI100") == 11, string.Join("\n", reported));
+        foreach (var text in new[] { "excludes 0", "Stance", "is empty", "does not fit", "generated member", "record struct" }) {
+            Check(reported.Any(d => d.GetMessage().Contains(text)), text + "\n" + string.Join("\n", reported));
+        }
         Check(reported.Any(d => d.GetMessage().Contains("Aim.Yaw")));
         Check(reported.Any(d => d.GetMessage().Contains("partial")));
         Check(reported.Any(d => d.GetMessage().Contains("set or init")));

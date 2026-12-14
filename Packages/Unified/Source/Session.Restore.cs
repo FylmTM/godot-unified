@@ -13,6 +13,8 @@ public readonly partial struct ReadOnlyFrame {
 public sealed partial class Session<TInput> {
     internal ReadOnlySpan<TInput> LastInputs => At(_verified).Inputs;
     internal IGameStorage? ImageStorage => _live.ImageStorage;
+    internal int HighestPlayer => Math.Max(_live.HighestPlayer, VerifiedHighestPlayer);
+    internal int VerifiedHighestPlayer => At(_verified).State.HighestPlayer;
     internal bool IsFresh => Predicted.Tick == 0 && !_history.Any(slot => slot.Known != 0);
 
     // The predictor applied to a late player's last final input. A referee finalizes this in their place.
@@ -53,19 +55,21 @@ public sealed partial class Session<TInput> {
         }
         for (int tick = _verified + 1; tick <= _live.Tick && _changes.Count != 0; tick++) {
             var events = At(tick).Events;
-            var previous = new SortedDictionary<int, (EventLog Source, int Index)>();
+            var previous = new SortedDictionary<(int Kind, int Ordinal), (EventLog Source, int Index)>();
             for (int i = 0; i < events.Count; i++) {
-                previous.Add(i, (events, i));
+                previous.Add((events.KindAt(i), events.OrdinalAt(i)), (events, i));
             }
+            // Emissions follow retractions for the same tick, so undo them first.
             for (int i = _changes.Count - 1; i >= 0; i--) {
-                var (retract, changed, index) = _changes[i];
+                var (retract, changed, ordinal) = _changes[i];
                 if (changed != tick) {
                     continue;
                 }
+                var key = (_changed.KindAt(i), ordinal);
                 if (retract) {
-                    previous[index] = (_changed, i);
+                    previous[key] = (_changed, i);
                 } else {
-                    previous.Remove(index);
+                    previous.Remove(key);
                 }
             }
             var rebuilt = new EventLog();
@@ -96,7 +100,7 @@ public sealed partial class Session<TInput> {
             for (int tick = _verified; tick < last;) {
                 var slot = At(++tick);
                 for (int i = 0; i < slot.Events.Count; i++) {
-                    slot.Events.Dispatch(i, EventPhase.Retracted, tick, i, _listeners);
+                    slot.Events.Dispatch(i, EventPhase.Retracted, tick, _listeners);
                 }
                 slot.Retire();
             }
@@ -108,9 +112,12 @@ public sealed partial class Session<TInput> {
         }
     }
 
-    internal void Seed(int tick, ReadOnlySpan<PlayerRef> roster, ReadOnlySpan<TInput> inputs) {
+    internal void Seed(int tick, ReadOnlySpan<PlayerRef> roster, ReadOnlySpan<TInput> inputs, int? highestPlayer = null) {
         _verified = _live.Tick = tick;
         roster.CopyTo(_live.Roster);
+        if (highestPlayer is { } highest) {
+            _live.HighestPlayer = highest;
+        }
         _live.CopyTo(At(tick).State);
         inputs.CopyTo(At(tick).Inputs);
     }

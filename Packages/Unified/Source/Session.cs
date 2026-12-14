@@ -294,19 +294,8 @@ public sealed partial class Session<TInput> : IDisposable
             return;
         }
 
-        // A replay can change the payload at a given ordinal, remove an event or add a new one.
-        for (int i = 0; i < _previous.Count; i++) {
-            if (i >= next.Events.Count || !_previous.Same(i, next.Events, i)) {
-                _changes.Add((true, _live.Tick, i));
-                _previous.CopyTo(i, _changed);
-            }
-        }
-        for (int i = 0; i < next.Events.Count; i++) {
-            if (i >= _previous.Count || !next.Events.Same(i, _previous, i)) {
-                _changes.Add((false, _live.Tick, i));
-                next.Events.CopyTo(i, _changed);
-            }
-        }
+        // A replay can change the payload at a given ordinal of a type, remove an event or add a new one.
+        EventLog.Diff(_previous, next.Events, _live.Tick, _changes, _changed);
     }
 
     private void VerifyStep(Checkpoint next, EventLog events) {
@@ -346,7 +335,7 @@ public sealed partial class Session<TInput> : IDisposable
         }
         for (int i = 0; i < _changes.Count; i++) {
             var (retract, tick, index) = _changes[i];
-            _changed.Dispatch(i, retract ? EventPhase.Retracted : EventPhase.Emitted, tick, index, _listeners);
+            _changed.Dispatch(i, retract ? EventPhase.Retracted : EventPhase.Emitted, tick, _listeners, index);
         }
         _changes.Clear();
         _changed.Clear();
@@ -357,7 +346,7 @@ public sealed partial class Session<TInput> : IDisposable
             _verified++;
             Finalized?.Invoke(new ReadOnlyFrame(slot.State), slot.Inputs);
             for (int i = 0; i < slot.Events.Count; i++) {
-                slot.Events.Dispatch(i, EventPhase.Confirmed, _verified, i, _listeners);
+                slot.Events.Dispatch(i, EventPhase.Confirmed, _verified, _listeners);
             }
         }
     }

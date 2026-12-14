@@ -17,6 +17,8 @@ internal static partial class NetworkChecks {
 
     private record struct Counter(int Points);
     private static readonly PlayerRef First = new(7), Second = new(12);
+    // These checks drive the room as fast as they like and expect it to wait for every input.
+    private static readonly RoomOptions Waiting = new() { LateInput = Timeout.InfiniteTimeSpan };
     private static readonly Protocol<Tap> Rules = new(42, 64, 2, Digest);
 
     private static ulong Digest(ReadOnlyFrame frame) => StateHash.Match(frame);
@@ -107,7 +109,7 @@ internal static partial class NetworkChecks {
         using var referee = Start();
         using var left = Start();
         using var right = Start();
-        using var server = new LocalServer<Tap>(referee, Rules);
+        using var server = new LocalServer<Tap>(referee, Rules, options: Waiting);
         using var a = new LocalClient<Tap>(left, Rules);
         using var b = new LocalClient<Tap>(right, Rules);
         var awards = new List<int>();
@@ -168,11 +170,11 @@ internal static partial class NetworkChecks {
 
     private static void BadHandshake() {
         using var session = Start();
-        using var server = new LocalServer<Tap>(session, Rules);
+        using var server = new LocalServer<Tap>(session, Rules, options: Waiting);
         using var socket = new TcpClient();
         socket.Connect(IPAddress.Loopback, server.Port);
         var stream = socket.GetStream();
-        var garbage = new byte[Unified.Net.Channel.HelloSize];
+        var garbage = new byte[Unified.Net.Channel.HelloSize + 1];
         stream.Write(garbage.AsSpan(0, 3));
         server.Pump();
         Check(server.Connected == 0 && server.Rejected == 0);

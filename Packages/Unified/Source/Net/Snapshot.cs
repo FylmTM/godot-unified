@@ -5,7 +5,7 @@ namespace Unified.Net;
 
 /// <summary>A verified save for a typed match. The protocol identifies the game and rules. Streams remain open.</summary>
 public static class Snapshot {
-    private const uint Magic = 0x32534E55; // UNS2
+    private const uint Magic = 0x33534E55; // UNS3
 
     public static void Save<TInput>(
         Stream stream,
@@ -24,6 +24,7 @@ public static class Snapshot {
         writer.Write(row);
         writer.Write(Checksum(row));
         storage.Save(writer);
+        writer.Write(session.VerifiedHighestPlayer);
         writer.Write(StateHash.Match(frame));
     }
 
@@ -72,7 +73,13 @@ public static class Snapshot {
         }
         ulong expected = BinaryPrimitives.ReadUInt64LittleEndian(row);
         storage.Load(reader);
-        scratch.Seed(tick, players, inputs);
+        int highest = reader.ReadInt32();
+        foreach (var player in players) {
+            if (player.Id > highest) {
+                throw new InvalidDataException("Invalid highest player.");
+            }
+        }
+        scratch.Seed(tick, players, inputs, highest);
         if (reader.ReadUInt64() != StateHash.Match(scratch.Verified) ||
             stream.ReadByte() != -1 || protocol.Digest(scratch.Verified) != expected) {
             throw new InvalidDataException($"Invalid snapshot at tick {tick}.");

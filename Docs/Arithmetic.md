@@ -7,7 +7,7 @@ tables, inputs and events.
 ## Catch mistakes at build time
 
 The compiler checks in the Unified package apply to every file under a
-`Simulation` folder. Build with warnings as errors to make them fail the
+`Simulation` folder of the project, in any letter case, and fail the
 build. To check another file, or exempt one, set the option in its
 `.editorconfig` section.
 
@@ -18,11 +18,16 @@ unified_simulation = true
 
 UNI002 catches common floating-point expressions, including a vector lerp
 or a multiplier written as `1.5`. UNI003 catches common clock and randomness
-sources such as `DateTime.UtcNow` and `Random.Shared`. UNI005 catches any
-Godot API, such as `GD.Randi` or `Input.IsKeyPressed`, and UNI006 a static
-field the rules write. UNI004 applies everywhere: it catches a row taken
-from `Edit` into a `var` copy and then changed, which leaves the stored
-row as it was. Use a tick counter
+sources such as `DateTime.UtcNow` and `Random.Shared`, and string hashes,
+which change between processes. UNI005 catches Godot API such as
+`GD.Randi` or `Input.IsKeyPressed`; printing and integer vectors are
+allowed. UNI006 catches a static field the rules write, and a shared
+static list or array they change. UNI007 asks for a named event type
+instead of a bare `int`. UNI004 applies everywhere: it catches a row
+taken from `Edit` into a `var` copy and then changed, by assignment,
+`ref`, `with` or a method such as `Countdown.Start`, which leaves the
+stored row as it was. Writing the copy back with `rows.Edit(id) = copy`
+is fine. Use a tick counter
 and store the random generator state in the frame. The checks inspect
 operations in the selected files. They cannot see through other assemblies,
 detect all mutable globals or prove determinism. The optional native physics

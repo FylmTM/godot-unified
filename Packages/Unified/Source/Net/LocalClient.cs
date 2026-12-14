@@ -51,6 +51,12 @@ public sealed class LocalClient<TInput> : IDisposable
     public int Replaced => _authority.Replaced;
     public event Action<int>? Resynchronized;
 
+    /// <summary>
+    /// What this player chose before joining, such as a role. In a match with a changing roster the room finalizes it as their input on the
+    /// tick they join, so the update reads it with <c>game.Input(player)</c> in its Joined loop. Set before connecting.
+    /// </summary>
+    public TInput Entry { get; set; }
+
     public LocalClient(
         Session<TInput> session,
         Protocol<TInput> protocol,
@@ -106,12 +112,13 @@ public sealed class LocalClient<TInput> : IDisposable
 
     private void Hello() {
         var channel = _transport == RoomTransport.Tcp
-            ? new Channel(_connecting!, _protocol.RowSize)
-            : new Channel(DatagramSocket.Connect(_connecting!), _protocol.RowSize);
+            ? new Channel(_connecting!, _protocol.MessageSize)
+            : new Channel(DatagramSocket.Connect(_connecting!), _protocol.MessageSize);
         _connecting = null;
         _connect = null;
         _link = channel;
-        Span<byte> hello = stackalloc byte[Channel.HelloSize];
+        Span<byte> hello = stackalloc byte[Channel.HelloSize + TInput.Size];
+        hello.Clear();
         _protocol.Header(hello, live: true);
         Ticket.TryWriteBytes(hello[24..40]);
         BinaryPrimitives.WriteInt32LittleEndian(hello[40..], _session.Verified.Tick);
@@ -120,6 +127,7 @@ public sealed class LocalClient<TInput> : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(hello[56..], _watch ? _session.Predicted.Tick : InputTick);
         BinaryPrimitives.WriteInt32LittleEndian(hello[60..], _watch ? 1 : _recovering ? 2 : _slot >= 0 ? 3 : 0);
         BinaryPrimitives.WriteInt64LittleEndian(hello[64..], _attempt);
+        Entry.Encode(hello[Channel.HelloSize..]);
         channel.Send(hello);
     }
 

@@ -130,7 +130,7 @@ internal static partial class NetworkChecks {
         using var host = Shop();
         using var alpha = Shop();
         using var beta = Shop();
-        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: Waiting with { MinimumPlayers = 1 });
         using var a = new LocalClient<Tap>(alpha.Session, Rules);
         using var b = new LocalClient<Tap>(beta.Session, Rules);
         a.Connect("localhost", server.Port);
@@ -177,7 +177,7 @@ internal static partial class NetworkChecks {
 
     private static void Admission(RoomTransport transport) {
         using var host = Shop();
-        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { Transport = transport });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: Waiting with { Transport = transport });
         using var game = Shop();
         using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
         player.Connect(server.Port);
@@ -202,7 +202,7 @@ internal static partial class NetworkChecks {
 
     private static void Retired(RoomTransport transport) {
         using var host = Shop();
-        var options = new RoomOptions { MinimumPlayers = 1, SpectatorLimit = 1, Transport = transport };
+        var options = Waiting with { MinimumPlayers = 1, SpectatorLimit = 1, Transport = transport };
         using var room = new LocalServer<Tap>(host.Session, Rules, options: options);
         using var game = Shop();
         using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
@@ -237,9 +237,10 @@ internal static partial class NetworkChecks {
         using var host = Start();
         using var client = Start();
         var slow = new Protocol<Tap>(42, 8, 2, Digest);
-        var options = new RoomOptions { MinimumPlayers = 1, Transport = transport, HistoryBytes = 0 };
+        var options = Waiting with { MinimumPlayers = 1, Transport = transport, HistoryBytes = 0 };
         using var room = new LocalServer<Tap>(host, slow, options: options);
-        using var player = new LocalClient<Tap>(client, slow, transport: transport, inputBuffer: 8);
+        // A changing roster plays the entry on the join tick, here tick 1.
+        using var player = new LocalClient<Tap>(client, slow, transport: transport, inputBuffer: 8) { Entry = new Tap(1) };
         player.Connect(room.Port);
         void Pump() {
             room.Pump();
@@ -279,7 +280,7 @@ internal static partial class NetworkChecks {
     private static void Journal() {
         using var host = Start();
         using var game = Start();
-        using var server = new LocalServer<Tap>(host, Rules, options: new() { MinimumPlayers = 1 });
+        using var server = new LocalServer<Tap>(host, Rules, options: Waiting with { MinimumPlayers = 1 });
         using var player = new LocalClient<Tap>(game, Rules);
         player.Connect(server.Port);
         void Drive() {
@@ -325,7 +326,7 @@ internal static partial class NetworkChecks {
     private static void Rebase(RoomTransport transport) {
         using var host = Shop();
         using var game = Shop(tick => tick is 1 or 3);
-        using var room = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = transport });
+        using var room = new LocalServer<Tap>(host.Session, Rules, options: Waiting with { MinimumPlayers = 1, Transport = transport });
         using var player = new LocalClient<Tap>(game.Session, Rules, transport: transport);
         int awards = 0, resets = 0;
         game.Session.Events<int>().Confirmed += _ => awards++;
@@ -357,7 +358,7 @@ internal static partial class NetworkChecks {
         using var host = Shop();
         bool fault = true;
         using var game = Shop(tick => tick == 1 && fault);
-        using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1 });
+        using var server = new LocalServer<Tap>(host.Session, Rules, options: Waiting with { MinimumPlayers = 1 });
         using var player = new LocalClient<Tap>(game.Session, Rules);
         int retracted = 0, awarded = 0;
         game.Session.Events<int>().Retracted += e => {

@@ -54,6 +54,7 @@ public sealed class InputGenerator : IIncrementalGenerator {
         public long? Max;
         public string Validation = "";
         public string Describe = "";
+        public bool DefaultInvalid;
     }
 
     private static Result Generate(INamedTypeSymbol type, TypeDeclarationSyntax syntax) {
@@ -69,6 +70,12 @@ public sealed class InputGenerator : IIncrementalGenerator {
         }
         if (type.TypeParameters.Length != 0) {
             Fail($"{type.Name} must not be generic to be a game input.");
+        }
+        bool equatable = type.IsRecord || type.AllInterfaces.Any(contract =>
+            contract.OriginalDefinition.ToDisplayString() == "System.IEquatable<T>" &&
+            SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], type));
+        if (type.TypeKind == TypeKind.Struct && !equatable) {
+            Fail($"Declare {type.Name} as a record struct, or implement IEquatable<{type.Name}>, so rollback can compare inputs.");
         }
         for (var outer = type; outer != null; outer = outer.ContainingType) {
             bool partial = outer.DeclaringSyntaxReferences.Any(reference =>
@@ -92,6 +99,10 @@ public sealed class InputGenerator : IIncrementalGenerator {
             }
             var property = field.AssociatedSymbol as IPropertySymbol;
             string name = property?.Name ?? field.Name;
+            if (name is "Size" or "Layout" or "Encode" or "Decode" or "Predict") {
+                Fail($"{type.Name}.{name} has the name of a generated member. Rename it.");
+                continue;
+            }
             var attributes = field.GetAttributes().AddRange(property?.GetAttributes() ?? ImmutableArray<AttributeData>.Empty);
             if (property != null && parameters.TryGetValue(name, out var parameter)) {
                 attributes = attributes.AddRange(parameter.GetAttributes());
@@ -120,6 +131,10 @@ public sealed class InputGenerator : IIncrementalGenerator {
                         break;
                 }
             }
+            if (Check(member) is { } invalid) {
+                Fail($"{type.Name}.{name}: {invalid}");
+                continue;
+            }
             members.Add(member);
         }
         if (members.Count == 0 && diagnostics.Count == 0) {
@@ -130,6 +145,40 @@ public sealed class InputGenerator : IIncrementalGenerator {
         }
         return new Result(hint, Emit(type, members), diagnostics.ToImmutable());
     }
+
+    // Every row carries every slot, and an empty slot sends the default input, so default must decode.
+    private static string? Check(Member member) {
+        if (member.Kind == Kind.Enum && member.DefaultInvalid) {
+            return $"{member.Describe} has no member with value 0, so an empty slot's default input would not decode. Add one.";
+        }
+        if (member.Min is not { } min || member.Max is not { } max) {
+            return null;
+        }
+        var (low, high) = Bounds(member.Primitive);
+        if (min > max) {
+            return $"InputRange({min}, {max}) is empty.";
+        }
+        if (min < low || max > high) {
+            return $"InputRange({min}, {max}) does not fit {member.Describe}.";
+        }
+        if (min > 0 || max < 0) {
+            return $"InputRange({min}, {max}) excludes 0, so an empty slot's default input would not decode. Include 0, or offset the value.";
+        }
+        return null;
+    }
+
+    private static (long Low, long High) Bounds(SpecialType type) => type switch {
+        SpecialType.System_Byte => (byte.MinValue, byte.MaxValue),
+        SpecialType.System_SByte => (sbyte.MinValue, sbyte.MaxValue),
+        SpecialType.System_Int16 => (short.MinValue, short.MaxValue),
+        SpecialType.System_UInt16 => (ushort.MinValue, ushort.MaxValue),
+        SpecialType.System_Int32 => (int.MinValue, int.MaxValue),
+        SpecialType.System_UInt32 => (uint.MinValue, uint.MaxValue),
+        SpecialType.System_UInt64 => (0, long.MaxValue),
+        _ => (long.MinValue, long.MaxValue)
+    };
+
+    private static long Constant(object? value) => value is ulong large ? unchecked((long)large) : Convert.ToInt64(value);
 
     private static Member? Describe(ITypeSymbol type, string name, out string? problem) {
         problem = null;
@@ -155,7 +204,7 @@ public sealed class InputGenerator : IIncrementalGenerator {
             member.Width = Width(underlying.SpecialType);
             var values = enumType.GetMembers().OfType<IFieldSymbol>()
                 .Where(field => field.HasConstantValue)
-                .Select(field => Convert.ToInt64(field.ConstantValue))
+                .Select(field => Constant(field.ConstantValue))
                 .Distinct()
                 .OrderBy(value => value)
                 .ToList();
@@ -167,6 +216,7 @@ public sealed class InputGenerator : IIncrementalGenerator {
             } else {
                 member.Validation = values.Count == 0 ? "true" : "!(" + string.Join(" || ", values.Select(value => $"raw == {value}L")) + ")";
                 member.Describe = $"{enumType.Name} {{{string.Join(",", values)}}}";
+                member.DefaultInvalid = !values.Contains(0);
             }
             return member;
         }
@@ -253,7 +303,8 @@ public sealed class InputGenerator : IIncrementalGenerator {
         }
         string indent = "";
         foreach (var outer in outers) {
-            code.AppendLine($"{indent}partial {Keyword(outer)} {outer.Name} {{");
+            string parameters = outer.TypeParameters.Length == 0 ? "" : $"<{string.Join(", ", outer.TypeParameters.Select(p => p.Name))}>";
+            code.AppendLine($"{indent}partial {Keyword(outer)} {outer.Name}{parameters} {{");
             indent += "    ";
         }
 
@@ -277,32 +328,43 @@ public sealed class InputGenerator : IIncrementalGenerator {
 
         code.AppendLine($"{body}public readonly void Encode(global::System.Span<byte> destination) {{");
         code.AppendLine($"{inner}if (destination.Length != Size) {{");
-        code.AppendLine($"{inner}    throw new global::System.ArgumentException(\"Expected {{Size}} bytes for {type.Name}.\", nameof(destination));");
+        code.AppendLine($"{inner}    throw new global::System.ArgumentException($\"Expected {{Size}} bytes for {type.Name}.\", nameof(destination));");
         code.AppendLine($"{inner}}}");
         code.AppendLine($"{inner}int offset = 0;");
         foreach (var member in members) {
+            // Refuse to send what Decode would reject, so the mistake shows on the sender.
+            string refuse = $"throw new global::System.ArgumentException(\"Invalid {type.Name}.{member.Name}.\")";
+            if (member.Kind == Kind.Integer && member.Min != null) {
+                string cast = Primitive(member.Primitive);
+                code.AppendLine($"{inner}if (this.{member.Name} < ({cast}){member.Min} || this.{member.Name} > ({cast}){member.Max}) {{ {refuse}; }}");
+            } else if (member.Kind == Kind.Enum) {
+                code.AppendLine($"{inner}{{");
+                code.AppendLine($"{inner}    long raw = unchecked((long)this.{member.Name});");
+                code.AppendLine($"{inner}    if ({member.Validation}) {{ {refuse}; }}");
+                code.AppendLine($"{inner}}}");
+            }
             switch (member.Kind) {
                 case Kind.Bool:
-                    code.AppendLine($"{inner}destination[offset] = {member.Name} ? (byte)1 : (byte)0;");
+                    code.AppendLine($"{inner}destination[offset] = this.{member.Name} ? (byte)1 : (byte)0;");
                     break;
                 case Kind.Integer:
-                    code.AppendLine($"{inner}{Write(member.Primitive, member.Name)}");
+                    code.AppendLine($"{inner}{Write(member.Primitive, $"this.{member.Name}")}");
                     break;
                 case Kind.Enum:
-                    code.AppendLine($"{inner}{Write(member.Primitive, $"({Primitive(member.Primitive)}){member.Name}")}");
+                    code.AppendLine($"{inner}{Write(member.Primitive, $"({Primitive(member.Primitive)})this.{member.Name}")}");
                     break;
                 case Kind.Fix:
-                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"{member.Name}.Raw")}");
+                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"this.{member.Name}.Raw")}");
                     break;
                 case Kind.Fix2:
-                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"{member.Name}.X.Raw")}");
-                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"{member.Name}.Y.Raw").Replace("Slice(offset)", "Slice(offset + 8)")}");
+                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"this.{member.Name}.X.Raw")}");
+                    code.AppendLine($"{inner}{Write(SpecialType.System_Int64, $"this.{member.Name}.Y.Raw").Replace("Slice(offset)", "Slice(offset + 8)")}");
                     break;
                 case Kind.Player:
-                    code.AppendLine($"{inner}{Write(SpecialType.System_Int32, $"{member.Name}.Id")}");
+                    code.AppendLine($"{inner}{Write(SpecialType.System_Int32, $"this.{member.Name}.Id")}");
                     break;
                 case Kind.Nested:
-                    code.AppendLine($"{inner}{member.Name}.Encode(destination.Slice(offset, global::Unified.Net.InputCodec.Size<{member.Type}>()));");
+                    code.AppendLine($"{inner}this.{member.Name}.Encode(destination.Slice(offset, global::Unified.Net.InputCodec.Size<{member.Type}>()));");
                     break;
             }
             code.AppendLine($"{inner}offset += {Advance(member)};");
@@ -325,12 +387,13 @@ public sealed class InputGenerator : IIncrementalGenerator {
                 case Kind.Integer:
                     code.AppendLine($"{inner}{Primitive(member.Primitive)} {local} = {Read(member.Primitive)};");
                     if (member.Min != null) {
-                        code.AppendLine($"{inner}if ({local} < {member.Min}L || {local} > {member.Max}L) {{ {invalid}; }}");
+                        string cast = Primitive(member.Primitive);
+                        code.AppendLine($"{inner}if ({local} < ({cast}){member.Min} || {local} > ({cast}){member.Max}) {{ {invalid}; }}");
                     }
                     break;
                 case Kind.Enum:
                     code.AppendLine($"{inner}{{");
-                    code.AppendLine($"{inner}    long raw = {Read(member.Primitive)};");
+                    code.AppendLine($"{inner}    long raw = unchecked((long){Read(member.Primitive)});");
                     code.AppendLine($"{inner}    if ({member.Validation}) {{ {invalid}; }}");
                     code.AppendLine($"{inner}}}");
                     code.AppendLine($"{inner}var {local} = ({member.Type}){Read(member.Primitive)};");

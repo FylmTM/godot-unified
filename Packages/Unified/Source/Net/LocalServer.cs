@@ -24,6 +24,7 @@ public sealed class LocalServer<TInput> : IDisposable
         internal readonly TInput[] Inputs = new TInput[window];
         internal PlayerRef Member = member;
         internal TInput Last;
+        internal TInput Entry;
         internal Guid Ticket;
         internal long Attempt;
         internal Peer? Peer;
@@ -92,6 +93,7 @@ public sealed class LocalServer<TInput> : IDisposable
             _seats[i] = new Seat(session.PredictionWindow + LocalClient<TInput>.BufferLimit, member);
             _nextPlayer = Math.Max(member.Id, _nextPlayer);
         }
+        _nextPlayer = Math.Max(_nextPlayer, session.HighestPlayer);
         _rows = new byte[Math.Max(_seats[0].Inputs.Length + 1, protocol.TickRate + 1)][];
         for (int i = 0; i < _rows.Length; i++) {
             _rows[i] = new byte[protocol.RowSize];
@@ -171,15 +173,21 @@ public sealed class LocalServer<TInput> : IDisposable
         for (int slot = 0; slot < _seats.Length; slot++) {
             var seat = _seats[slot];
             var input = default(TInput);
-            if (seat.Peer != null && seat.Received >= tick) {
+            bool away = seat.Peer == null && seat.Ticket != default && _options.OnDisconnect == Disconnected.Leave;
+            var member = away ? default : seat.Member;
+            bool joining = _session.TracksMembers && member != default && seat.Peer != null &&
+                (tick == 1 || _session.Verified.PlayerAt(slot) != member);
+            if (joining) {
+                // A player's first tick carries what they chose before joining.
+                input = seat.Entry;
+            } else if (seat.Peer != null && seat.Received >= tick) {
                 input = seat.Inputs[tick % seat.Inputs.Length];
             } else if (seat.Peer != null) {
                 input = _session.Repeat(seat.Last);
                 Replaced++;
             }
             seat.Last = input;
-            bool away = seat.Peer == null && seat.Ticket != default && _options.OnDisconnect == Disconnected.Leave;
-            Authority<TInput>.Submit(_session, tick, slot, away ? default : seat.Member, input);
+            Authority<TInput>.Submit(_session, tick, slot, member, input);
         }
         if (!_session.Advance() || Tick != tick) {
             throw new InvalidOperationException("The server must be the only driver of its session.");
@@ -374,11 +382,11 @@ public sealed class LocalServer<TInput> : IDisposable
 
     private void AcceptPlayers(long now) {
         while (_waiting.Count < PendingLimit && _datagrams != null && _datagrams.TryAccept(out var datagram)) {
-            _waiting.Add((new Channel(datagram!, _protocol.RowSize), now));
+            _waiting.Add((new Channel(datagram!, _protocol.MessageSize), now));
         }
         for (int i = 0; i < PendingLimit && _waiting.Count < PendingLimit && _listener != null && _listener.Pending(); i++) {
             var socket = _listener.AcceptSocket();
-            _waiting.Add((new Channel(socket, _protocol.RowSize), now));
+            _waiting.Add((new Channel(socket, _protocol.MessageSize), now));
         }
         for (int i = 0; i < _waiting.Count;) {
             var (link, started) = _waiting[i];
@@ -386,7 +394,7 @@ public sealed class LocalServer<TInput> : IDisposable
                 if (now - started > HandshakeTimeoutMs) {
                     throw new InvalidDataException("Expired handshake.");
                 }
-                if (!link.Receive(Channel.HelloSize)) {
+                if (!link.Receive(Channel.HelloSize + TInput.Size)) {
                     i++;
                     continue;
                 }
@@ -437,7 +445,8 @@ public sealed class LocalServer<TInput> : IDisposable
     }
 
     private void Join(Channel link) {
-        var hello = link.Message(Channel.HelloSize);
+        var hello = link.Message(Channel.HelloSize + TInput.Size);
+        var entry = Protocol<TInput>.Decode(hello[Channel.HelloSize..]);
         _protocol.ValidateHeader(hello[..24], live: true);
         var ticket = new Guid(hello[24..40]);
         int tick = BinaryPrimitives.ReadInt32LittleEndian(hello[40..]);
@@ -523,6 +532,7 @@ public sealed class LocalServer<TInput> : IDisposable
             assigned.Last = default;
         }
         assigned.Member = player;
+        assigned.Entry = entry;
         _nextPlayer = Math.Max(_nextPlayer, player.Id);
         assigned.Peer = peer;
         assigned.Ticket = ticket;

@@ -15,7 +15,7 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         "Floating-point gameplay",
         "Use integer units or fixed point in gameplay. This expression uses '{0}'.",
         "Unified",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
 
@@ -24,7 +24,7 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         "External state in gameplay",
         "'{0}' can differ during replay. Use tick inputs or state owned by the frame.",
         "Unified",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
 
@@ -34,7 +34,7 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         "'{0}' returns a reference for editing, and 'var' copies it, so changes to '{1}' are lost. Write 'ref var {1} = ref ...', " +
         "or use Read for a copy.",
         "Unified",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
 
@@ -43,7 +43,7 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         "Godot API in gameplay",
         "'{0}' belongs to the engine and can differ between peers or during replay. Read it in the view and send it as input.",
         "Unified",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
 
@@ -52,12 +52,22 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         "Mutable static state in gameplay",
         "'{0}' is static and writable, so rollback cannot restore it. Keep gameplay state in the frame, or make it const or readonly.",
         "Unified",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    private static readonly DiagnosticDescriptor UnnamedEvent = new(
+        "UNI007",
+        "Unnamed event",
+        "Emit a named event type such as 'readonly record struct Scored(PlayerRef Player, int Points)', not '{0}'. " +
+        "Listeners subscribe by type, so every '{0}' would reach the same listener.",
+        "Unified",
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-        [FloatingPoint, ExternalState, CopiedReference, EngineApi, StaticState];
+        [FloatingPoint, ExternalState, CopiedReference, EngineApi, StaticState, UnnamedEvent];
 
     public override void Initialize(AnalysisContext context) {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
@@ -65,12 +75,18 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         context.RegisterCompilationStartAction(start => {
             var scopes = new ConcurrentDictionary<SyntaxTree, bool>();
             var options = start.Options.AnalyzerConfigOptionsProvider;
+            options.GlobalOptions.TryGetValue("build_property.projectdir", out var project);
+            project = project?.Replace('\\', '/');
             bool Gameplay(SyntaxTree tree) => scopes.GetOrAdd(tree, key => {
                 if (options.GetOptions(key).TryGetValue("unified_simulation", out var value)) {
                     return string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
                 }
+                // Look for a Simulation folder inside the project, in any case, so a parent folder never counts.
                 var path = key.FilePath.Replace('\\', '/');
-                return path.Contains("/Simulation/");
+                if (!string.IsNullOrEmpty(project) && path.StartsWith(project, StringComparison.OrdinalIgnoreCase)) {
+                    path = "/" + path.Substring(project!.Length).TrimStart('/');
+                }
+                return path.IndexOf("/Simulation/", StringComparison.OrdinalIgnoreCase) >= 0;
             });
             start.RegisterOperationAction(
                 operation => {
@@ -91,13 +107,22 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
                 OperationKind.Unary,
                 OperationKind.TypeOf
             );
-            start.RegisterOperationAction(InspectCopy, OperationKind.VariableDeclarator);
+            start.RegisterOperationAction(InspectCopy, OperationKind.VariableDeclarator, OperationKind.SimpleAssignment);
         });
     }
 
     private static void InspectCopy(OperationAnalysisContext context) {
-        var declarator = (IVariableDeclaratorOperation)context.Operation;
-        if (declarator.Symbol.RefKind != RefKind.None || declarator.Initializer?.Value is not { } value) {
+        ILocalSymbol? copy;
+        IOperation? value;
+        if (context.Operation is IVariableDeclaratorOperation declarator) {
+            copy = declarator.Symbol;
+            value = declarator.Initializer?.Value;
+        } else {
+            var assignment = (ISimpleAssignmentOperation)context.Operation;
+            copy = assignment.IsRef ? null : (assignment.Target as ILocalReferenceOperation)?.Local;
+            value = assignment.Value;
+        }
+        if (copy == null || copy.RefKind != RefKind.None || value == null) {
             return;
         }
         ISymbol? member = value switch {
@@ -109,30 +134,45 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
             return;
         }
         // Reading a copy is fine. Changing one is the bug: the stored row keeps its old value.
-        var root = declarator;
-        IOperation top = root;
+        IOperation top = context.Operation;
         while (top.Parent != null) {
             top = top.Parent;
         }
+        bool changed = false;
         foreach (var operation in top.Descendants()) {
-            var target = operation switch {
-                IAssignmentOperation assignment => assignment.Target,
-                IIncrementOrDecrementOperation step => step.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
-                _ => null
-            };
-            if (target is IMemberReferenceOperation && Root(target) is ILocalReferenceOperation local &&
-                SymbolEqualityComparer.Default.Equals(local.Local, declarator.Symbol)) {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    CopiedReference,
-                    declarator.Syntax.GetLocation(),
-                    member.Name,
-                    declarator.Symbol.Name
-                ));
+            if (operation is IAssignmentOperation { Value: var stored } write && IsLocal(stored, copy) && write.Target is IInvocationOperation
+                or IPropertyReferenceOperation) {
+                // A deliberate copy written back through the reference.
                 return;
             }
+            changed |= Changes(operation, copy);
+        }
+        if (changed) {
+            context.ReportDiagnostic(Diagnostic.Create(CopiedReference, context.Operation.Syntax.GetLocation(), member.Name, copy.Name));
         }
     }
+
+    private static bool Changes(IOperation operation, ILocalSymbol copy) {
+        switch (operation) {
+            case IAssignmentOperation assignment:
+                // A field of the copy, or the whole copy replaced by an edited version of itself.
+                return assignment.Target is IMemberReferenceOperation && IsLocal(Root(assignment.Target), copy) ||
+                    IsLocal(assignment.Target, copy) && assignment.Value is IWithOperation with && IsLocal(with.Operand, copy);
+            case IIncrementOrDecrementOperation step:
+                return step.Target is IMemberReferenceOperation && IsLocal(Root(step.Target), copy);
+            case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                return IsLocal(Root(argument.Value), copy);
+            case IInvocationOperation { Instance: { } instance, TargetMethod: var method }:
+                // A method that can change a struct, such as Countdown.Start, called on the copy or one of its fields.
+                return !method.IsStatic && !method.IsReadOnly && method.ContainingType.IsValueType &&
+                    !method.ContainingType.IsReadOnly && IsLocal(Root(instance), copy);
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsLocal(IOperation? operation, ILocalSymbol local) =>
+        operation is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local);
 
     private static IOperation Root(IOperation operation) {
         while (operation is IMemberReferenceOperation { Instance: { } instance }) {
@@ -175,12 +215,17 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         if (member == null) {
             return;
         }
-        // Godot math types are reported once as floating point.
-        if (IsGodot(member.ContainingNamespace) && !IsFloating(member.ContainingType)) {
+        if (op is IInvocationOperation { TargetMethod: { Name: "Emit", IsGenericMethod: true } emit } &&
+            IsUnified(emit.ContainingNamespace) && emit.TypeArguments[0] is { } kind &&
+            (kind.SpecialType != SpecialType.None || kind.TypeKind == TypeKind.Enum || IsUnified(kind.ContainingNamespace))) {
+            context.ReportDiagnostic(Diagnostic.Create(UnnamedEvent, op.Syntax.GetLocation(), kind.Name));
+        }
+        // Godot math types are reported once as floating point. Printing and integer vectors are harmless.
+        if (IsGodot(member.ContainingNamespace) && !IsFloating(member.ContainingType) && !Harmless(member)) {
             context.ReportDiagnostic(Diagnostic.Create(EngineApi, op.Syntax.GetLocation(), member.ContainingType?.Name + "." + member.Name));
             return;
         }
-        if (Writable(member)) {
+        if (Writable(member) || ChangesSharedObject(op, parent)) {
             context.ReportDiagnostic(Diagnostic.Create(StaticState, op.Syntax.GetLocation(), member.Name));
             return;
         }
@@ -192,12 +237,39 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
             "DateTime" or "DateTimeOffset" => member.Name is "Now" or "UtcNow" or "Today",
             "Environment" => member.Name is "TickCount" or "TickCount64",
             "Guid" => member.Name == "NewGuid",
+            // String hashes and HashCode are seeded per process.
+            "String" or "Object" => member.Name == "GetHashCode" && op is IInvocationOperation { Instance.Type.SpecialType: SpecialType.System_String },
+            "HashCode" => true,
             "Stopwatch" or "Random" or "RandomNumberGenerator" or "TimeProvider" => true,
             _ => false
         };
         if (external && member.ContainingNamespace.ToDisplayString() is "System" or "System.Diagnostics" or "System.Security.Cryptography") {
             context.ReportDiagnostic(Diagnostic.Create(ExternalState, op.Syntax.GetLocation(), member));
         }
+    }
+
+    private static bool Harmless(ISymbol member) =>
+        member.ContainingType?.Name is "Vector2I" or "Vector3I" or "Vector4I" or "Rect2I" ||
+        member.ContainingType?.Name == "GD" && member.Name.StartsWith("Print", StringComparison.Ordinal) ||
+        member.ContainingType?.Name == "GD" && member.Name is "PushWarning" or "PushError";
+
+    private static readonly ImmutableHashSet<string> Mutators = ImmutableHashSet.Create(
+        "Add", "AddRange", "Clear", "Insert", "Remove", "RemoveAt", "RemoveAll", "Push", "Pop", "Enqueue", "Dequeue",
+        "TryAdd", "TryRemove", "TryPop", "TryDequeue", "Sort", "Reverse", "Fill", "set_Item"
+    );
+
+    // A readonly static still shares one mutable object across rollback: a scratch list or a cached array.
+    private static bool ChangesSharedObject(IOperation op, IOperation? parent) {
+        if (op is not IFieldReferenceOperation { Field: { IsStatic: true } field } || !field.Locations.Any(location => location.IsInSource)) {
+            return false;
+        }
+        if (op.Parent is IArrayElementReferenceOperation element && element.ArrayReference == op) {
+            return element.Parent is IAssignmentOperation assignment && assignment.Target == element ||
+                element.Parent is IIncrementOrDecrementOperation;
+        }
+        return parent is IInvocationOperation call && call.Instance == op && Mutators.Contains(call.TargetMethod.Name) ||
+            op.Parent is IPropertyReferenceOperation { Property.IsIndexer: true } indexer && indexer.Parent is IAssignmentOperation write &&
+            write.Target == indexer;
     }
 
     // A writable static in the game's own code survives a rollback with the value of the abandoned prediction.

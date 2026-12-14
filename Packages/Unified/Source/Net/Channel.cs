@@ -19,16 +19,16 @@ internal sealed class Channel : IDisposable {
     internal int ReceivedBytes => _received;
     internal long LastReceive { get; private set; } = Environment.TickCount64;
 
-    internal Channel(Socket socket, int rowSize) : this(rowSize) {
+    internal Channel(Socket socket, int messageSize) : this(messageSize) {
         _socket = socket;
         _socket.Blocking = false;
         _socket.NoDelay = true;
     }
 
-    internal Channel(Datagram datagram, int rowSize) : this(rowSize) => _datagram = datagram;
+    internal Channel(Datagram datagram, int messageSize) : this(messageSize) => _datagram = datagram;
 
-    private Channel(int rowSize) {
-        _incoming = new byte[Math.Max(HelloSize, rowSize + 1)];
+    private Channel(int messageSize) {
+        _incoming = new byte[Math.Max(HelloSize, messageSize)];
         _outgoing = new byte[_incoming.Length];
     }
 

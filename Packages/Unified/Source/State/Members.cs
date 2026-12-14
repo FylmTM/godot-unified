@@ -11,6 +11,8 @@ public readonly record struct Members<T> where T : unmanaged {
 
 internal struct MemberRow<T> where T : unmanaged {
     public PlayerRef Player;
+    // The tick this member last left, or zero while present. Decides who is forgotten first.
+    public int LeftAt;
     public T Value;
 }
 
@@ -19,9 +21,21 @@ public readonly ref struct MembersEditor<T> where T : unmanaged {
     private readonly Frame _frame;
     private readonly MembersReader<T> _reader;
 
-    internal MembersEditor(Frame frame, TableRows<MemberRow<T>> rows) {
+    internal MembersEditor(Frame frame, TableRows<MemberRow<T>> rows, ReadOnlySpan<PlayerRef> joined, ReadOnlySpan<PlayerRef> left) {
         _frame = frame;
         _reader = new MembersReader<T>(frame, rows);
+        foreach (var player in left) {
+            int index = MembersReader<T>.Find(rows, player);
+            if (index >= 0) {
+                rows.At(index).LeftAt = frame.Tick;
+            }
+        }
+        foreach (var player in joined) {
+            int index = MembersReader<T>.Find(rows, player);
+            if (index >= 0) {
+                rows.At(index).LeftAt = 0;
+            }
+        }
     }
 
     /// <summary>Members known to this table, present or away.</summary>
@@ -42,10 +56,16 @@ public readonly ref struct MembersEditor<T> where T : unmanaged {
 
     /// <summary>
     /// Returns the member's data, adding <paramref name="initialValue"/> for someone new. When the table is full, the
-    /// first member in join order who is away is forgotten to make room.
+    /// member who left longest ago is forgotten to make room. Handle <c>Left</c> before <c>Joined</c>, because a
+    /// player who leaves on this tick is forgotten when nobody else is away.
     /// </summary>
-    public ref T GetOrAdd(PlayerRef player, T initialValue = default) {
+    public ref T GetOrAdd(PlayerRef player, T initialValue = default) => ref GetOrAdd(player, initialValue, out _);
+
+    /// <inheritdoc cref="GetOrAdd(PlayerRef, T)"/>
+    /// <param name="added">True for someone new, false for a returning member whose data was kept.</param>
+    public ref T GetOrAdd(PlayerRef player, T initialValue, out bool added) {
         _frame.RequireWrite();
+        added = false;
         if (player == default) {
             throw new ArgumentException("Nobody has no member data.", nameof(player));
         }
@@ -60,6 +80,7 @@ public readonly ref struct MembersEditor<T> where T : unmanaged {
             );
         }
         rows.TryAdd(new MemberRow<T> { Player = player, Value = initialValue }, out var handle);
+        added = true;
         return ref rows.At(handle.Index).Value;
     }
 
@@ -74,8 +95,11 @@ public readonly ref struct MembersEditor<T> where T : unmanaged {
     private bool ForgetAbsent(TableRows<MemberRow<T>> rows) {
         int oldest = -1;
         for (int i = 0; i < rows.Length; i++) {
-            if (rows.Births[i] != 0 && _frame.SlotOf(rows.At(i).Player) < 0 &&
-                (oldest < 0 || rows.Births[i] < rows.Births[oldest])) {
+            if (rows.Births[i] == 0 || _frame.SlotOf(rows.At(i).Player) >= 0) {
+                continue;
+            }
+            int left = rows.At(i).LeftAt;
+            if (oldest < 0 || left < rows.At(oldest).LeftAt || (left == rows.At(oldest).LeftAt && rows.Births[i] < rows.Births[oldest])) {
                 oldest = i;
             }
         }
@@ -129,7 +153,7 @@ public readonly ref struct MembersReader<T> where T : unmanaged {
     internal static InvalidOperationException Unknown(PlayerRef player) =>
         new($"Player {player.Id} has no {typeof(T).Name}. Add it with GetOrAdd when they join.");
 
-    /// <summary>Visit known members, present or away, in join order. Check presence with SlotOf.</summary>
+    /// <summary>Visit known members, present or away, in storage order. Check presence with SlotOf.</summary>
     public Enumerator GetEnumerator() => new(Rows);
 
     public ref struct Enumerator {

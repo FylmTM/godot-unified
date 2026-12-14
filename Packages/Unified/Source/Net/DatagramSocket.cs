@@ -59,7 +59,7 @@ internal sealed class DatagramSocket : IDisposable {
             }
             Guid id = new(packet[4..20]);
             if (!_routes.TryGetValue(id, out var route)) {
-                if (_address == null || id == default || _closed.Contains(id) || _pending.Count >= 32 || length != Datagram.Header + Channel.HelloSize ||
+                if (_address == null || id == default || _closed.Contains(id) || _pending.Count >= 32 || length < Datagram.Header + Channel.HelloSize ||
                     BinaryPrimitives.ReadInt32LittleEndian(packet[20..]) != 1 || !packet[Datagram.Header..].StartsWith("UNI2"u8)) {
                     continue;
                 }

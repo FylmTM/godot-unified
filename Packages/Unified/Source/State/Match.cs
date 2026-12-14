@@ -90,7 +90,8 @@ public readonly ref struct GameFrame<TState, TInput>
     public Members<T> CreateMembers<T>(int capacity) where T : unmanaged => new(CreateTable<MemberRow<T>>(capacity));
 
     public TableEditor<T> Edit<T>(Table<T> table) where T : unmanaged => new(Frame, _storage.Resolve(table));
-    public MembersEditor<T> Edit<T>(Members<T> members) where T : unmanaged => new(Frame, _storage.Resolve(members.Rows));
+    public MembersEditor<T> Edit<T>(Members<T> members) where T : unmanaged =>
+        new(Frame, _storage.Resolve(members.Rows), Frame.Joined, Frame.Left);
 }
 
 public readonly partial struct ReadOnlyFrame {

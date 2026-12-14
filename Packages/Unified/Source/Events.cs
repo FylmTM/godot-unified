@@ -1,6 +1,6 @@
 namespace Unified;
 
-/// <summary>One event as presentation sees it. Index orders every event emitted on the tick, whatever its type.</summary>
+/// <summary>One event as presentation sees it. Index counts events of this type emitted on the tick, from zero.</summary>
 public readonly record struct TickEvent<T>(int Tick, int Index, T Value) where T : unmanaged;
 
 public enum EventPhase { Emitted, Retracted, Confirmed }
@@ -99,6 +99,7 @@ internal interface IEventBuffer {
     bool Same(int index, IEventBuffer other, int otherIndex);
     void CopyTo(int index, EventLog destination);
     void Dispatch(int index, EventPhase phase, int tick, int ordinal, EventListeners listeners);
+    void Diff(IEventBuffer? other, bool retract, int tick, List<(bool Retract, int Tick, int Index)> changes, EventLog changed);
     string Describe(int index);
 }
 
@@ -109,6 +110,17 @@ internal sealed class EventBuffer<T> : IEventBuffer where T : unmanaged, IEquata
     public bool Same(int index, IEventBuffer other, int otherIndex) => Items[index].Equals(((EventBuffer<T>)other).Items[otherIndex]);
     public void CopyTo(int index, EventLog destination) => destination.Add(Items[index]);
     public string Describe(int index) => $"{typeof(T).Name} {Items[index]}";
+
+    // Changes of one type only: an inserted event of another type never restarts these.
+    public void Diff(IEventBuffer? other, bool retract, int tick, List<(bool Retract, int Tick, int Index)> changes, EventLog changed) {
+        var others = (other as EventBuffer<T>)?.Items;
+        for (int i = 0; i < Items.Count; i++) {
+            if (others == null || i >= others.Count || !Items[i].Equals(others[i])) {
+                changes.Add((retract, tick, i));
+                changed.Add(Items[i]);
+            }
+        }
+    }
 
     public void Dispatch(int index, EventPhase phase, int tick, int ordinal, EventListeners listeners) {
         var value = Items[index];
@@ -123,6 +135,18 @@ internal sealed class EventLog {
     private IEventBuffer?[] _buffers = [];
 
     internal int Count => _order.Count;
+    internal int KindAt(int index) => _order[index].Kind;
+    internal int OrdinalAt(int index) => _order[index].Index;
+
+    /// Record what replay changed in this tick, per event type. Retractions of every type come before emissions.
+    internal static void Diff(EventLog before, EventLog after, int tick, List<(bool Retract, int Tick, int Index)> changes, EventLog changed) {
+        for (int kind = 0; kind < before._buffers.Length; kind++) {
+            before._buffers[kind]?.Diff(kind < after._buffers.Length ? after._buffers[kind] : null, true, tick, changes, changed);
+        }
+        for (int kind = 0; kind < after._buffers.Length; kind++) {
+            after._buffers[kind]?.Diff(kind < before._buffers.Length ? before._buffers[kind] : null, false, tick, changes, changed);
+        }
+    }
 
     internal void Add<T>(T value) where T : unmanaged, IEquatable<T> {
         EventKind<T>.Validate();
@@ -168,9 +192,10 @@ internal sealed class EventLog {
         _buffers[kind]!.CopyTo(at, destination);
     }
 
-    internal void Dispatch(int index, EventPhase phase, int tick, int ordinal, EventListeners listeners) {
+    /// Deliver one stored event. The ordinal is its index among events of its type on the tick.
+    internal void Dispatch(int index, EventPhase phase, int tick, EventListeners listeners, int? ordinal = null) {
         var (kind, at) = _order[index];
-        _buffers[kind]!.Dispatch(at, phase, tick, ordinal, listeners);
+        _buffers[kind]!.Dispatch(at, phase, tick, ordinal ?? at, listeners);
     }
 
     internal string Describe(int index) {

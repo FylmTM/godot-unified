@@ -26,7 +26,7 @@ internal static partial class NetworkChecks {
         using var server = new LocalServer<Tap>(host.Session, Rules, options: new() { MinimumPlayers = 1, Transport = udp, LateInput = Timeout.InfiniteTimeSpan });
         using var route = new ImpairedLink(server.Port);
         using var game = Loaded();
-        using var client = new LocalClient<Tap>(game.Session, Rules, transport: udp);
+        using var client = new LocalClient<Tap>(game.Session, Rules, transport: udp) { Entry = new Tap(3) };
         client.Connect(route.Port);
         int awards = 0;
         game.Session.Events<int>().Confirmed += _ => awards++;

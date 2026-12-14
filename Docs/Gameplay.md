@@ -58,19 +58,42 @@ back while a new one starts fresh.
 
 ```csharp
 var survivors = game.Edit(arena.Survivors);
-foreach (var player in game.Joined) {
-    ref var survivor = ref survivors.GetOrAdd(player, Survivor.Fresh);
-    survivor.Body = Spawn(game, player);
-}
 foreach (var player in game.Left) {
     Despawn(game, survivors.Edit(player).Body);
 }
+foreach (var player in game.Joined) {
+    ref var survivor = ref survivors.GetOrAdd(player, Survivor.Fresh, out bool added);
+    survivor.Body = Spawn(game, player);
+}
 ```
 
-Create it in the initializer with `game.CreateMembers<Survivor>(capacity)`.
-When it is full, the member who left longest ago is forgotten. Local
-couch play adds and removes players through the [host](Views.md).
-See the [presence checks](../Tests/Toy/PresenceChecks.cs).
+Handle `Left` before `Joined`: a newcomer can take the seat of someone
+leaving on the same tick. Create the table in the initializer with
+`game.CreateMembers<Survivor>(capacity)`. When it is full, the member who
+left longest ago is forgotten. `added` tells a newcomer from a returning
+player. Local couch play adds and removes players through the
+[host](Views.md). See the [presence checks](../Tests/Toy/PresenceChecks.cs).
+
+## Choose before joining
+
+A player picks a role or a color in a menu before they join. Put the
+choice in the input and give it as the player's entry: `LocalClient.Entry`
+online, or `game.AddPlayer(entry)` for couch play. On the tick a member
+joins, their input is the entry, even while they are still loading, so
+read it in the `Joined` loop and store it.
+
+```csharp
+foreach (var player in game.Joined) {
+    ref var survivor = ref survivors.GetOrAdd(player, Survivor.Fresh, out bool added);
+    if (added) {
+        survivor.Role = game.Input(player).Role;
+    }
+}
+```
+
+A choice for the whole session, such as difficulty or the map, is an
+argument to the initializer stored in state. Late joiners receive it with
+the rest of the state.
 
 ## Choose a prediction
 
@@ -128,6 +151,25 @@ and card choices into one input. Each player spends in recorded order.
 Slot zero spends first. The second player predicts a purchase, then loses
 it when the first player's four plays arrive. A fifth request survives
 a stalled tick and succeeds on the next one.
+
+## Test against the network
+
+[`Scenario`](../Packages/Unified/Source/Testing/Scenario.cs) drives a match
+with a scripted bot and checks what a game needs before it goes online.
+
+```csharp
+var arena = new Scenario<Arena, Controls>(Arena.Start, Arena.Protocol, Bot.Play) { Ticks = 600 };
+arena.Rollback();         // inputs up to a window late, rollback verified every tick
+arena.Online(players: 3); // a referee and three clients on a lossy simulated network
+arena.Churn(players: 3);  // one drops out and returns, a newcomer takes a free seat
+arena.LateJoin(players: 3, at: 300);
+arena.Replay("Checks/arena.replay"); // set UNIFIED_BLESS=1 to accept a changed outcome
+```
+
+Each throws a `ScenarioException` naming the first tick where peers
+disagree, and returns a report with replays, replaced inputs and the
+longest stall. Online runs take real time at the tick rate. See the
+[scenario checks](../Tests/Toy/ScenarioChecks.cs).
 
 ## Test a late input
 

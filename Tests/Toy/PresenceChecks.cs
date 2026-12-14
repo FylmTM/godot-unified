@@ -57,15 +57,16 @@ internal static class PresenceChecks {
     private static void Update(GameFrame<Yard, int> game) {
         ref var yard = ref game.State;
         var survivors = game.Edit(yard.Survivors);
+        // Leavers first: a joiner may take the place of someone who left on this tick.
+        foreach (var player in game.Left) {
+            survivors.Edit(player).Present = false;
+            game.Emit(new Departed(player));
+        }
         foreach (var player in game.Joined) {
             ref var survivor = ref survivors.GetOrAdd(player);
             survivor.Visits++;
             survivor.Present = true;
             game.Emit(new Arrived(player, survivor.Visits));
-        }
-        foreach (var player in game.Left) {
-            survivors.Edit(player).Present = false;
-            game.Emit(new Departed(player));
         }
         foreach (var player in game.Players) {
             int points = game.Input(player);
@@ -140,6 +141,33 @@ internal static class PresenceChecks {
         }
         Check(known.Count == 2 && known.Contains(Cedar));
 
+        // The member who left longest ago goes first, whoever joined first.
+        using var order = Start([Ash, Birch, default], capacity: 2);
+        void Seat(int tick, PlayerRef first, PlayerRef second, PlayerRef third) {
+            order.Session.Submit(tick, 0, first, 0);
+            order.Session.Submit(tick, 1, second, 0);
+            order.Session.Submit(tick, 2, third, 0);
+            Check(order.Session.Advance());
+        }
+        Seat(1, Ash, Birch, default);
+        Seat(2, Ash, default, default);
+        Seat(3, Ash, default, default);
+        Seat(4, default, default, default);
+        Seat(5, default, default, Cedar);
+        var kept = order.Session.Verified.Read(order.Verified.Survivors);
+        Check(kept.Contains(Ash) && !kept.Contains(Birch) && kept.Contains(Cedar));
+
+        // A newcomer takes the seat of someone leaving on the same tick while the table is full.
+        using var handover = Start([Ash, Birch], capacity: 2);
+        handover.Session.Submit(1, 0, Ash, 0);
+        handover.Session.Submit(1, 1, Birch, 0);
+        Check(handover.Session.Advance());
+        handover.Session.Submit(2, 0, Ash, 0);
+        handover.Session.Submit(2, 1, Cedar, 0);
+        Check(handover.Session.Advance());
+        var seated = handover.Session.Verified.Read(handover.Verified.Survivors);
+        Check(seated.Contains(Ash) && seated.Contains(Cedar) && !seated.Contains(Birch));
+
         // A full table of present members is a setup error the game should see.
         using var full = Start([Ash, Birch], capacity: 1);
         full.Session.Submit(1, 0, Ash, 0);
@@ -150,22 +178,27 @@ internal static class PresenceChecks {
     private static void TypedEventsReplay() {
         using var match = Start([Ash, Birch]);
         var session = match.Session;
-        var shown = new SortedDictionary<(int Tick, int Index), string>();
-        session.Events<Scored>().Emitted += notice => shown.Add((notice.Tick, notice.Index), $"scored {notice.Value.Total}");
-        session.Events<Scored>().Retracted += notice => Check(shown.Remove((notice.Tick, notice.Index)));
-        session.Events<Arrived>().Emitted += notice => shown.Add((notice.Tick, notice.Index), $"arrived {notice.Value.Player.Id}");
-        session.Events<Arrived>().Retracted += notice => Check(shown.Remove((notice.Tick, notice.Index)));
+        var shown = new SortedDictionary<(int Tick, string Kind, int Index), string>();
+        int arrivalsRetracted = 0;
+        session.Events<Scored>().Emitted += notice => shown.Add((notice.Tick, "scored", notice.Index), $"scored {notice.Value.Total}");
+        session.Events<Scored>().Retracted += notice => Check(shown.Remove((notice.Tick, "scored", notice.Index)));
+        session.Events<Arrived>().Emitted += notice => shown.Add((notice.Tick, "arrived", notice.Index), $"arrived {notice.Value.Player.Id}");
+        session.Events<Arrived>().Retracted += notice => {
+            arrivalsRetracted++;
+            Check(shown.Remove((notice.Tick, "arrived", notice.Index)));
+        };
         var observed = new List<EventNotice>();
         session.Observed += observed.Add;
 
-        // Birch's input for tick 1 arrives late and changes what happened.
+        // Birch's input for tick 1 arrives late and changes what happened. Each type counts its own events,
+        // so the arrivals shown on that tick stay put while the scores change.
         session.Submit(1, 0, Ash, 1);
         Check(session.Advance());
         Check(shown.Values.SequenceEqual(["arrived 1", "arrived 2", "scored 1"]));
         session.Submit(1, 1, Birch, 3);
         session.Reconcile();
         Check(shown.Values.SequenceEqual(["arrived 1", "arrived 2", "scored 1", "scored 3"]));
-        Check(shown.Keys.Select(key => key.Index).SequenceEqual([0, 1, 2, 3]));
+        Check(shown.Keys.Select(key => key.Index).SequenceEqual([0, 1, 0, 1]) && arrivalsRetracted == 0);
         Check(observed.Any(notice => notice.Phase == EventPhase.Confirmed && notice.Value is Scored { Total: 3 }));
     }
 

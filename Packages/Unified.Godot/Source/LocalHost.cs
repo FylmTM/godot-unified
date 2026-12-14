@@ -12,6 +12,8 @@ internal sealed class LocalHost<TState, TInput> : GameHost<TState, TInput>
     // The roster this host submits from the next tick on. Changes only through AddPlayer and RemovePlayer.
     private readonly PlayerRef[] _seats;
     private int _lastId;
+    // What a newly seated player chose before joining. Their first tick plays it instead of a sample.
+    private readonly TInput?[] _entries;
 
     internal LocalHost(
         Match<TState, TInput> match,
@@ -34,14 +36,16 @@ internal sealed class LocalHost<TState, TInput> : GameHost<TState, TInput>
         _delayWhen = delayWhen;
         _pending = new(delayTicks);
         _seats = new PlayerRef[Session.SlotCount];
+        _entries = new TInput?[Session.SlotCount];
         for (int slot = 0; slot < _seats.Length; slot++) {
             _seats[slot] = Session.Predicted.PlayerAt(slot);
             _lastId = Math.Max(_lastId, _seats[slot].Id);
         }
+        _lastId = Math.Max(_lastId, Session.HighestPlayer);
         Finished = _finished?.Invoke(Verified) == true;
     }
 
-    public override PlayerRef AddPlayer() {
+    public override PlayerRef AddPlayer(TInput entry = default) {
         RequireMembers();
         int slot = Array.IndexOf(_seats, default(PlayerRef));
         if (slot < 0) {
@@ -50,10 +54,11 @@ internal sealed class LocalHost<TState, TInput> : GameHost<TState, TInput>
         // A new member never reuses an earlier member's identity, so their kept data stays theirs.
         var player = new PlayerRef(++_lastId);
         _seats[slot] = player;
+        _entries[slot] = entry;
         return player;
     }
 
-    public override PlayerRef ReturnPlayer(PlayerRef player) {
+    public override PlayerRef ReturnPlayer(PlayerRef player, TInput entry = default) {
         RequireMembers();
         if (player == default || player.Id > _lastId || Array.IndexOf(_seats, player) >= 0) {
             throw new ArgumentException($"Player {player.Id} has not played here or is present.", nameof(player));
@@ -63,6 +68,7 @@ internal sealed class LocalHost<TState, TInput> : GameHost<TState, TInput>
             throw new InvalidOperationException($"All {_seats.Length} slots are taken.");
         }
         _seats[slot] = player;
+        _entries[slot] = entry;
         return player;
     }
 
@@ -121,7 +127,8 @@ internal sealed class LocalHost<TState, TInput> : GameHost<TState, TInput>
         int tick = checked(PredictedTick + 1);
         for (int slot = 0; slot < Session.SlotCount; slot++) {
             var player = _seats[slot];
-            var input = player == default ? default : _sample(tick, player);
+            var input = player == default ? default : _entries[slot] ?? _sample(tick, player);
+            _entries[slot] = null;
             if (_delay > 0 && slot == _slot && (_delayWhen?.Invoke(input) ?? true)) {
                 _pending.Enqueue((tick, player, input));
             } else {

@@ -126,8 +126,9 @@ An event is any unmanaged record struct. Emit named types such as
 subscribes by type, and a `byte` is not an `int`. Subscribe with
 `session.Events<Shattered>()`. Use `Confirmed` alone for effects that must
 happen once. For immediate feedback, handle `Emitted` and `Retracted`
-together. The key is the tick and zero-based ordinal across every event
-type on that tick. `Observed` receives every event, boxed, for diagnostics. Replay keeps equal payloads in the same slot,
+together. The key is the tick and the zero-based index among events of
+that type on that tick, so a correction that adds a hit never restarts a
+level-up shown on the same tick. `Observed` receives every event, boxed, for diagnostics. Replay keeps equal payloads in the same slot,
 retracts removed or changed effects and emits new ones. Inserting an earlier
 effect can therefore restart a later one. Treat events as values. Include
 the location of a destroyed pickup in its event if the view needs it.

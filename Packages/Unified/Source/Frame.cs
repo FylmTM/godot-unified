@@ -223,6 +223,7 @@ public abstract partial class Frame {
             destination.EnsureCapacity(Math.Max(_next, Math.Max(64, checked(destination._generations.Length * 2))));
         }
         destination.Tick = Tick;
+        destination.HighestPlayer = HighestPlayer;
         if (Roster != destination.Roster) {
             if (destination.Roster.Length != Roster.Length) {
                 destination.Roster = new PlayerRef[Roster.Length];
