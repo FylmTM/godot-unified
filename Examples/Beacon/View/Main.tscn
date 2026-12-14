@@ -1,0 +1,11 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://View/Main.cs" id="1"]
+[ext_resource type="Script" path="res://View/Encounter.cs" id="2"]
+
+[sub_resource type="Resource" id="rules"]
+script = ExtResource("2")
+
+[node name="Beacon" type="Node3D"]
+script = ExtResource("1")
+Encounter = SubResource("rules")

@@ -25,7 +25,11 @@ Build `dotnet build Examples/Minimal` and run the project with Godot 4.8
 stable .NET. Move with WASD and the arrow keys. Press R to restart.
 First to five shards wins. Both players are local. The [host](../Examples/Minimal/View/Main.cs)
 delays the second player's inputs by six ticks to demonstrate prediction.
-Movement follows predicted state. The reward and HUD wait for confirmation.
+Mint moves on prediction. Coral, the reward and the HUD wait for confirmation.
+
+Try [Beacon](Networking.md) for a 3D game that also runs in two processes
+with a local server. It uses typed tables, fixed-point movement, an animated
+companion, predicted attacks and a recorded replay.
 
 Build `dotnet build Examples/Playground` to try [physics](Physics.md).
 Select the stack or gates with 1 or 2. Space launches the ball, L toggles
@@ -61,7 +65,8 @@ repositories can import [Unified.props](../Unified.props) to use the same
 projects as the examples.
 
 Each Godot example keeps gameplay in `Simulation/`, scenes and presentation
-in `View/`, and headless checks in `Checks/`. Start with the [Minimal rules](../Examples/Minimal/Simulation/Game.cs),
+in `View/`, and headless checks in `Checks/` or the game's console host.
+Start with the [Minimal rules](../Examples/Minimal/Simulation/Game.cs),
 then follow a pickup through the [host](../Examples/Minimal/View/Main.cs)
 and the [late input check](../Examples/Minimal/Checks/CheckRace.cs).
 
@@ -74,6 +79,7 @@ and the [late input check](../Examples/Minimal/Checks/CheckRace.cs).
 | `Examples/Deckbuilder` | A UI-driven cooperative card encounter using commands without a physics world |
 | `Examples/Horde` | A 2D crowd game with a repeatable headless performance workload |
 | `Examples/Playground` | Two physics scenes with delayed input, pause and single stepping |
+| `Examples/Beacon` | A cooperative 3D defense game with a dedicated local server and replays |
 
 Keep the examples small, playable and easy to read. Add the other projects
 as their workloads become useful. Reuse headless test scenarios across games.
@@ -81,6 +87,10 @@ as their workloads become useful. Reuse headless test scenarios across games.
 ## Design notes
 
 - [Gameplay](Gameplay.md) covers components, systems, execution order and communication.
+- [Game-owned state](State.md) covers typed tables, lifetimes and handle reuse.
+- [Arithmetic](Arithmetic.md) explains fixed point, exact units and compiler checks.
+- [Networking](Networking.md) runs two clients and records their game.
+- [Drawing a corrected game](Views.md) covers timelines, smoothing and teleports.
 - [Frames and rollback](Frames.md) covers state, session behavior, testing and open storage decisions.
 - [Component storage](Storage.md) compares layouts and their consequences for gameplay and rollback.
 - [Physics](Physics.md) covers the optional solver, queries, rollback and build requirements.

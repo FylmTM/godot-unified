@@ -18,7 +18,7 @@ project/assembly_name="Minimal"
 
 [physics]
 
-common/physics_interpolation=true
+common/physics_ticks_per_second=64
 
 [rendering]
 

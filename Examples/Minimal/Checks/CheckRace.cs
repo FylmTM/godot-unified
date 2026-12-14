@@ -3,44 +3,46 @@ using Godot;
 namespace Minimal;
 
 public partial class Main {
+    private const double TickSeconds = 1d / Game.TickRate;
+
     // Run the same host loop with scripted input using --headless -- --check.
     private void CheckRace() {
-        try {
-            int revoked = 0;
-            int awarded = 0;
-            var first = _session.Verified.PlayerAt(0);
-            var second = _session.Verified.PlayerAt(1);
-            _session.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
-            _session.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
+        CheckMotion();
+        CheckPresentation();
+        int revoked = 0;
+        int awarded = 0;
+        var first = _session.Verified.PlayerAt(0);
+        var second = _session.Verified.PlayerAt(1);
+        _session.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
+        _session.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
 
-            // P2 stops just short of the shard. Prediction keeps moving and gives it to P2 on tick 42.
-            for (int tick = 1; tick <= 50; tick++) {
-                Step(tick >= 3 ? new Controls(1, 0) : default, tick <= 40 ? new Controls(-1, 0) : default);
-                if (tick == 42 && (_crystal.Position.Z != 0 || _pulse.Visible)) {
-                    throw new InvalidOperationException("The view celebrated an unverified pickup.");
-                }
+        // P2 stops just short of the shard. Prediction keeps moving and gives it to P2 on tick 42.
+        for (int tick = 1; tick <= 50; tick++) {
+            Step(tick >= 3 ? new Controls(1, 0) : default, tick <= 40 ? new Controls(-1, 0) : default);
+            Present(TickSeconds);
+            if (SecondPilot.Position.X < 0.7999f) {
+                throw new InvalidOperationException("The verified pilot moved past the real stop at 80 cm.");
             }
-
-            if (revoked != 1 || awarded != 1 || _session.ReplayedTicks == 0 || _crystal.Position.Z != -3 || !_pulse.Visible) {
-                throw new InvalidOperationException("The late stop should award P1 exactly one shard.");
+            if (tick == 42 && (_crystal.Position.Z != 0 || _pulse.Visible)) {
+                throw new InvalidOperationException("The view celebrated an unverified pickup.");
             }
-            StartRace();
-            if (_session.Predicted.Tick != 0 || _crystal.Position.Z != 0 || _pulse.Visible) {
-                throw new InvalidOperationException("The restart left stale state.");
-            }
-            CheckFinish(0);
-            StartRace();
-            CheckFinish(1);
-            StartRace();
-            if (!_crystal.Visible || _pulse.Visible || _remote.Count != 0 || _session.Verified.Tick != 0) {
-                throw new InvalidOperationException("Restart after a win left the race in progress.");
-            }
-            GD.Print("Shard Race passed. Corrected pickup, both winners, final score and restart agree.");
-            GetTree().Quit();
-        } catch (Exception error) {
-            GD.PushError(error.ToString());
-            GetTree().Quit(1);
         }
+
+        if (revoked != 1 || awarded != 1 || _session.ReplayedTicks == 0 || _crystal.Position.Z != -3 || !_pulse.Visible) {
+            throw new InvalidOperationException("The late stop should award P1 exactly one shard.");
+        }
+        StartRace();
+        if (_session.Predicted.Tick != 0 || _crystal.Position.Z != 0 || _pulse.Visible) {
+            throw new InvalidOperationException("The restart left stale state.");
+        }
+        CheckFinish(0);
+        StartRace();
+        CheckFinish(1);
+        StartRace();
+        if (!_crystal.Visible || _pulse.Visible || _remote.Count != 0 || _session.Verified.Tick != 0) {
+            throw new InvalidOperationException("Restart after a win left the race in progress.");
+        }
+        GD.Print("Shard Race passed. Timelines, smoothing, corrected pickup, both winners, final score and restart agree.");
     }
 
     private void CheckFinish(int slot) {
@@ -58,6 +60,7 @@ public partial class Main {
             var delta = _crystal.Position - _pilots[slot].Position;
             var move = new Controls(Math.Sign(delta.X), Math.Sign(delta.Z));
             Step(slot == 0 ? move : default, slot == 1 ? move : default);
+            Present(TickSeconds);
         }
 
         int end = _session.Verified.Tick;

@@ -18,7 +18,8 @@ restart. In solo play the second hero patrols automatically. The 3D models
 and animations come from [KayKit Adventurers](../Examples/Beacon/Assets/License.txt).
 
 To play a network match, start the following in three terminals. Choose a
-new recording name each run. Omit `--bot` to control the second player too.
+new recording name each run. Create `.out` first if needed. Omit `--bot` to
+control the second player too.
 
 ```powershell
 dotnet run --project Examples/Beacon/Server -c Release -- serve .out/battle.uni

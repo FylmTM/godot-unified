@@ -10,6 +10,7 @@ internal record struct Player(PlayerRef Owner, int Score);
 internal record struct Shard(int Index);
 
 internal static partial class Game {
+    public const int TickRate = 64;
     public const int Target = 5;
 
     // Distances in centimetres. Diagonal movement advances both axes each tick.

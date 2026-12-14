@@ -24,16 +24,15 @@ internal static class Arena {
         }
     }
 
-    public static Node3D Pilot(Node3D world, Color color) {
-        var pilot = new Node3D();
-        world.AddChild(pilot);
+    public static Vector3 World(Position position) => new(position.X / 100f, 0, position.Z / 100f);
+
+    public static void BuildPilot(Node3D pilot, Color color) {
         Part(pilot, new SphereMesh(), new(0, 0.56f, 0), color);
         Part(pilot, new SphereMesh(), new(0, 0.73f, 0.27f), new("121831")).Scale = new(0.84f, 0.62f, 0.61f);
         foreach (int side in new[] { -1, 1 }) {
             Part(pilot, new SphereMesh(), new(side * 0.14f, 0.86f, 0.49f), Colors.White).Scale = new(0.16f, 0.23f, 0.16f);
         }
         Ring(pilot, color);
-        return pilot;
     }
 
     public static Node3D Crystal(Node3D world) {

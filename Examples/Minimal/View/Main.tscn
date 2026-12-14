@@ -1,14 +1,24 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://View/Main.cs" id="1"]
+[ext_resource type="Script" path="res://View/PilotView.cs" id="2"]
 
 [sub_resource type="Environment" id="Sky"]
 ambient_light_source = 2
 ambient_light_color = Color(0.78, 0.84, 1, 1)
 ambient_light_energy = 0.65
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" node_paths=PackedStringArray("FirstPilot", "SecondPilot")]
 script = ExtResource("1")
+FirstPilot = NodePath("Mint")
+SecondPilot = NodePath("Coral")
+
+[node name="Mint" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="Coral" type="Node3D" parent="."]
+script = ExtResource("2")
+Timeline = 1
 
 [node name="Camera" type="Camera3D" parent="."]
 position = Vector3(0, 15, 10)

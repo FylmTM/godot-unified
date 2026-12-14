@@ -138,24 +138,11 @@ appropriate to the effect. The intended boundary prevents presentation code
 from mutating gameplay state. UI actions enter the simulation through inputs
 or commands.
 
-The host currently places the nodes. The agreed first version of the
-library's entity views gives each view two independent choices.
-
-- **Timeline.** Read the target pose from `Predicted` for responsive local
-  movement or `Verified` to avoid displaying guesses about a remote player.
-  Verified movement starts later. Check interactions across timelines. A
-  predicted projectile can appear to hit a remote player before the player
-  reaches the impact point on screen.
-- **Smoothing.** Use exponential decay by default or apply the target
-  directly. Each render update, blend the displayed position and rotation
-  toward the target with weight `1 - exp(-renderDelta / smoothTime)`.
-  Default to one simulation tick for `smoothTime` and allow a per-view
-  override. Snap on spawn, teleport or change of identity. Drive locomotion
-  from simulation movement so a settling view cannot keep running in place.
-
-These choices need only the displayed pose and the current target. They
-leave input prediction and rollback unchanged. Defer partial prediction
-and snapshot interpolation until a game needs transform history.
+[Drawing a corrected game](Views.md) follows both pilots in Minimal through
+the same late stop. A typed Godot node chooses its timeline and smoothing
+independently. The host passes borrowed frames to the node each render.
+Exponential smoothing needs only the displayed pose and current target.
+Partial prediction and snapshot interpolation remain open.
 
 Use individual nodes for a few animated actors. For a crowd of identical
 objects, the [2D example](../Examples/Horde/View/Display.cs) builds transforms

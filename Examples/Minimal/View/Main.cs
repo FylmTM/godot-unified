@@ -4,11 +4,19 @@ using Unified;
 namespace Minimal;
 
 public partial class Main : Node3D {
+    [Export] public PilotView FirstPilot { get; set; } = null!;
+    [Export] public PilotView SecondPilot { get; set; } = null!;
+
     private const int Delay = 6;
+    private const int PredictionWindow = 12;
+    private const float CrystalSpin = 2.4f;
+    private const float ShardHeight = 0.8f;
+    private const float PulseHeight = 0.06f;
+    private const float PulseSeconds = 0.35f;
 
     private readonly Queue<Controls> _remote = new();
     private Session<Controls, Pickup> _session = null!;
-    private Node3D[] _pilots = [];
+    private PilotView[] _pilots = [];
     private Node3D _crystal = null!;
     private MeshInstance3D _pulse = null!;
     private Tween? _celebration;
@@ -16,15 +24,34 @@ public partial class Main : Node3D {
     private bool _finished;
 
     public override void _Ready() {
+        try {
+            BuildScene();
+            StartRace();
+            if (OS.GetCmdlineUserArgs().Contains("--check")) {
+                CheckRace();
+                GetTree().Quit();
+            }
+        } catch (Exception error) {
+            GD.PushError(error.ToString());
+            ProcessMode = ProcessModeEnum.Disabled;
+            GetTree().Quit(1);
+        }
+    }
+
+    private void BuildScene() {
+        if (Engine.PhysicsTicksPerSecond != Game.TickRate) {
+            throw new InvalidOperationException($"Set Physics Ticks per Second to {Game.TickRate} in Project Settings.");
+        }
+        if (FirstPilot == null || SecondPilot == null || FirstPilot == SecondPilot) {
+            throw new InvalidOperationException("Assign different PilotView nodes to FirstPilot and SecondPilot on Main.");
+        }
         Arena.Build(this);
-        _pilots = [Arena.Pilot(this, Arena.Mint), Arena.Pilot(this, Arena.Coral)];
+        _pilots = [FirstPilot, SecondPilot];
+        Arena.BuildPilot(FirstPilot, Arena.Mint);
+        Arena.BuildPilot(SecondPilot, Arena.Coral);
         _crystal = Arena.Crystal(this);
         _pulse = Arena.Ring(this, Arena.Gold);
         _hud = new Hud(this, Delay);
-        StartRace();
-        if (OS.GetCmdlineUserArgs().Contains("--check")) {
-            CheckRace();
-        }
     }
 
     private void StartRace() {
@@ -32,14 +59,16 @@ public partial class Main : Node3D {
         _celebration?.Kill();
         _remote.Clear();
         _session?.Dispose();
-        _session = new Session<Controls, Pickup>(2, Game.Initialize, Game.Update, predictionWindow: 12);
+        _session = new Session<Controls, Pickup>(_pilots.Length, Game.Initialize, Game.Update, PredictionWindow);
         _session.Confirmed += notice => Celebrate(notice.Value);
         _pulse.Hide();
-        Present();
-        ResetPhysicsInterpolation();
+        foreach (var pilot in _pilots) {
+            pilot.Reset();
+        }
+        Present(0);
     }
 
-    public override void _ExitTree() => _session.Dispose();
+    public override void _ExitTree() => _session?.Dispose();
 
     public override void _UnhandledKeyInput(InputEvent input) {
         if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.R }) {
@@ -73,22 +102,19 @@ public partial class Main : Node3D {
             _finished = true;
             _remote.Clear();
         }
-        Present();
     }
 
-    private static Vector3 World(Position position) => new(position.X / 100f, 0, position.Z / 100f);
+    public override void _Process(double delta) => Present(delta);
 
-    private void Present() {
-        var predicted = _session.Predicted;
-        var verified = _session.Verified;
-        foreach (var entity in predicted.Query().With<Player>()) {
-            var owner = predicted.Read<Player>(entity).Owner;
-            var position = predicted.Read<Position>(entity);
-            _pilots[predicted.SlotOf(owner)].Position = World(position);
-        }
+    private void Present(double delta) {
+        var frames = new ViewFrames(_session.Predicted, _session.Verified, delta, Game.TickRate);
+        var verified = frames.Verified;
+        // Both pilots live for the entire race. Each scene node chooses which timeline to draw.
         foreach (var entity in verified.Query().With<Player>()) {
             var player = verified.Read<Player>(entity);
-            _hud.Score(verified.SlotOf(player.Owner), player.Score);
+            int slot = verified.SlotOf(player.Owner);
+            _pilots[slot].Present(frames, entity);
+            _hud.Score(slot, player.Score);
         }
         _hud.ReplayCount(_session.ReplayedTicks);
 
@@ -96,24 +122,20 @@ public partial class Main : Node3D {
         bool active = false;
         foreach (var entity in verified.Query().With<Shard>()) {
             active = true;
-            var target = World(verified.Read<Position>(entity)) + Vector3.Up * 0.8f;
-            if (_crystal.Position != target) {
-                _crystal.Position = target;
-                _crystal.ResetPhysicsInterpolation();
-            }
-            _crystal.RotateY(0.04f);
+            var position = verified.Read<Position>(entity);
+            _crystal.Position = Arena.World(position) + Vector3.Up * ShardHeight;
+            _crystal.RotateY(CrystalSpin * (float)delta);
         }
         _crystal.Visible = active;
     }
 
     private void Celebrate(Pickup pickup) {
         _celebration?.Kill();
-        _pulse.Position = World(pickup.Where) + Vector3.Up * 0.06f;
+        _pulse.Position = Arena.World(pickup.Where) + Vector3.Up * PulseHeight;
         _pulse.Scale = Vector3.One;
         _pulse.Show();
-        _pulse.ResetPhysicsInterpolation();
         _celebration = CreateTween().SetProcessMode(Tween.TweenProcessMode.Physics);
-        _celebration.TweenProperty(_pulse, "scale", new Vector3(3, 0.05f, 3), 0.35);
+        _celebration.TweenProperty(_pulse, "scale", new Vector3(3, 0.05f, 3), PulseSeconds);
         _celebration.TweenCallback(Callable.From(_pulse.Hide));
     }
 }
