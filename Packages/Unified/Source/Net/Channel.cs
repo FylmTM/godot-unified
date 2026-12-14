@@ -7,7 +7,8 @@ namespace Unified.Net;
 internal sealed class Channel : IDisposable {
     internal const int HelloSize = 72;
     internal const int WelcomeSize = 48;
-    internal const int MaxImage = 32 * 1024 * 1024;
+    // Checks lower it to exercise the journal fallback.
+    internal static int MaxImage { get; set; } = 32 * 1024 * 1024;
     internal const int History = -1;
     private readonly Socket? _socket;
     private readonly Datagram? _datagram;

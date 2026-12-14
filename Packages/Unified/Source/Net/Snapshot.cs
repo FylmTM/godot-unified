@@ -8,7 +8,8 @@ namespace Unified.Net;
 /// same code. The protocol identifies the game and rules. Streams remain open.
 /// </summary>
 public static class Snapshot {
-    private const uint Magic = 0x34534E55; // UNS4
+    private const uint Magic = 0x35534E55; // UNS5
+    private const int MaxBody = 1 << 30;
 
     public static void Save<TInput>(
         Stream stream,
@@ -24,13 +25,20 @@ public static class Snapshot {
         Span<byte> header = stackalloc byte[Protocol<TInput>.HeaderSize];
         protocol.Header(header);
         writer.Write(header);
-        Span<byte> row = stackalloc byte[protocol.RowSize];
-        protocol.EncodeRow(row, frame, session.LastInputs);
-        writer.Write(row);
-        writer.Write(Checksum(row));
-        frame.Save(writer);
-        writer.Write(session.VerifiedHighestPlayer);
-        writer.Write(StateHash.Match(frame));
+        // The body carries its length and checksum, so damaged bytes never reach the world's loaders.
+        using var body = new MemoryStream();
+        using (var content = new BinaryWriter(body, Encoding.UTF8, leaveOpen: true)) {
+            Span<byte> row = stackalloc byte[protocol.RowSize];
+            protocol.EncodeRow(row, frame, session.LastInputs);
+            content.Write(row);
+            frame.Save(content);
+            content.Write(session.VerifiedHighestPlayer);
+            content.Write(StateHash.Match(frame));
+        }
+        var bytes = body.GetBuffer().AsSpan(0, (int)body.Length);
+        writer.Write(bytes.Length);
+        writer.Write(Checksum(bytes));
+        writer.Write(bytes);
     }
 
     /// <summary>Validate in isolation, then install into a fresh matching game. Loading does not publish past effects.</summary>
@@ -42,19 +50,27 @@ public static class Snapshot {
         if (!session.IsFresh) {
             throw new InvalidOperationException("Load a snapshot into a fresh session.");
         }
-        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadUInt32() != Magic) {
+        using var outer = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        if (outer.ReadUInt32() != Magic) {
             throw new InvalidDataException("Unknown snapshot format.");
         }
         Span<byte> header = stackalloc byte[Protocol<TInput>.HeaderSize];
         stream.ReadExactly(header);
         protocol.ValidateHeader(header);
+        int length = outer.ReadInt32();
+        ulong checksum = outer.ReadUInt64();
+        if (length is < 0 or > MaxBody) {
+            throw new InvalidDataException("Invalid snapshot length.");
+        }
+        var bytes = outer.ReadBytes(length);
+        if (bytes.Length != length || Checksum(bytes) != checksum || stream.ReadByte() != -1) {
+            throw new InvalidDataException("Damaged snapshot.");
+        }
+        stream = new MemoryStream(bytes, writable: false);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
         using var scratch = session.Replica();
         Span<byte> row = stackalloc byte[protocol.RowSize];
         stream.ReadExactly(row);
-        if (reader.ReadUInt64() != Checksum(row)) {
-            throw new InvalidDataException("Invalid snapshot input row.");
-        }
         int tick = BinaryPrimitives.ReadInt32LittleEndian(row);
         row = row[4..];
         if (tick < 0 || tick > int.MaxValue - session.PredictionWindow || session.SlotCount != protocol.Slots) {
@@ -84,16 +100,23 @@ public static class Snapshot {
             }
         }
         scratch.Seed(tick, players, inputs, highest);
-        if (reader.ReadUInt64() != StateHash.Match(scratch.Verified) ||
-            stream.ReadByte() != -1 || protocol.Digest(scratch.Verified) != expected) {
+        if (reader.ReadUInt64() != StateHash.Match(scratch.Verified) || stream.ReadByte() != -1) {
             throw new InvalidDataException($"Invalid snapshot at tick {tick}.");
+        }
+        if (protocol.Digest(scratch.Verified) != expected) {
+            throw new InvalidDataException($"The room's state digest differs from this build's at tick {tick}.");
         }
         session.Restore(scratch);
     }
 
-    private static ulong Checksum(ReadOnlySpan<byte> row) {
+    private static ulong Checksum(ReadOnlySpan<byte> bytes) {
         StateHash key = default;
-        foreach (byte value in row) {
+        key.Add(bytes.Length);
+        var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ulong>(bytes);
+        foreach (ulong word in words) {
+            key.Add(BitConverter.IsLittleEndian ? word : BinaryPrimitives.ReverseEndianness(word));
+        }
+        foreach (byte value in bytes[(words.Length * sizeof(ulong))..]) {
             key.Add(value);
         }
         return key.Value;

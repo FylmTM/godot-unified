@@ -45,6 +45,7 @@ try {
         Invoke-UnifiedDotnet build Examples/Playground/Server -c Release -warnaserror --verbosity quiet
         Test-UnifiedTrace Tests/Physics
         $games.Playground = '^Playground controls passed\.'
+        $games.Survivor = '^Survivor checks passed'
     }
     if ($Godot) {
         foreach ($game in $games.Keys) {

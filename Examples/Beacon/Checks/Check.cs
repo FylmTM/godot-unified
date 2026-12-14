@@ -114,6 +114,15 @@ public partial class Main {
             if (cautious.Count != 1) {
                 throw new InvalidOperationException("A confirmed wisp should stay while it is predicted.");
             }
+            // Prediction removes a wisp the verified frame still holds: it stays until the removal is confirmed.
+            cautious.Present(verified, predicted);
+            if (cautious.Count != 1) {
+                throw new InvalidOperationException("A confirmed wisp should stay until its removal is confirmed.");
+            }
+            cautious.Present(verified, verified);
+            if (cautious.Count != 0) {
+                throw new InvalidOperationException("A confirmed removal should release the wisp.");
+            }
         } finally {
             root.Free();
         }

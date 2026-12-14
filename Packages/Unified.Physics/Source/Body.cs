@@ -81,8 +81,9 @@ public readonly ref struct Terrain(ReadOnlySpan<Vector3> vertices, ReadOnlySpan<
 
 [SolverData]
 /// <summary>
-/// A body's pose and motion. <paramref name="Warp"/> grows with every <c>SetPose</c>. Pass it to
-/// <c>ViewTrack.BlendWeight</c> as the teleport so a respawn snaps instead of gliding across the map.
+/// A body's pose and motion. <paramref name="Warp"/> is the tick the body was last placed, by <c>Add</c> or
+/// <c>SetPose</c>. Pass it to <c>ViewTrack.BlendWeight</c> as the teleport so a respawn snaps instead of gliding
+/// across the map, including when a correction moves the respawn to another tick or undoes it.
 /// </summary>
 public readonly record struct BodyState(
     Vector3 Position,

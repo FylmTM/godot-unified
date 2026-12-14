@@ -107,7 +107,20 @@ internal static class SnapshotChecks {
         Play(loaded, Saved + 1, Continued, actual);
         Check(actual.SequenceEqual(expected));
 
-        // A fresh process has its own solver allocations and has touched no component type yet.
+        // Damaged bytes are refused before they reach the solver, and the joiner's process survives.
+        var bytes = saved.ToArray();
+        var random = new Random(7);
+        for (int trial = 0; trial < 40; trial++) {
+            var damaged = (byte[])bytes.Clone();
+            for (int flips = 1 + trial % 3; flips > 0; flips--) {
+                int bit = random.Next(16 * 8, damaged.Length * 8);
+                damaged[bit / 8] ^= (byte)(1 << (bit % 8));
+            }
+            using var target = Start();
+            Throws<InvalidDataException>(() => Snapshot.Load(new MemoryStream(damaged), target, Rules));
+        }
+
+        // A fresh process has its own solver allocations.
         string file = Path.Combine(Path.GetTempPath(), $"unified-yard-{Environment.ProcessId}.snapshot");
         try {
             File.WriteAllBytes(file, saved.ToArray());
@@ -128,7 +141,7 @@ internal static class SnapshotChecks {
         Console.WriteLine($"Physics snapshot passed. {saved.Length} bytes continue in a fresh session and process, digest {expected[^1]:x16}.");
     }
 
-    // A respawn teleports. The view snaps when the count changes, including when a correction undoes the respawn.
+    // A respawn teleports. The view snaps when the placement tick changes, including when a correction undoes it.
     private static void Warps() {
         Entity ball = default;
         using var session = new Session<int>(
@@ -157,12 +170,12 @@ internal static class SnapshotChecks {
         session.Submit(2, 0, 1);
         session.Reconcile();
         var pose = session.Verified.Read<BodyState>(ball);
-        Check(pose.Warp == 1 && pose.Position.Y > 9);
+        Check(pose.Warp == 2 && pose.Position.Y > 9);
         // Tick 3 predicts another press, so another teleport. The final input undoes it.
-        Check(session.Predicted.Read<BodyState>(ball).Warp == 2);
+        Check(session.Predicted.Read<BodyState>(ball).Warp == 3);
         session.Submit(3, 0, 0);
         session.Reconcile();
-        Check(session.Verified.Read<BodyState>(ball).Warp == 1);
+        Check(session.Verified.Read<BodyState>(ball).Warp == 2);
     }
 
     // Run by the check above in a second process.

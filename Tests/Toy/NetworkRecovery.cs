@@ -79,7 +79,7 @@ internal static partial class NetworkChecks {
         int effects = 0;
         loaded.Session.Events<int>().Confirmed += _ => effects++;
         var bytes = save.ToArray();
-        Throws<EndOfStreamException>(() => Snapshot.Load(new MemoryStream(bytes[..^1]), loaded.Session, Rules));
+        Throws<InvalidDataException>(() => Snapshot.Load(new MemoryStream(bytes[..^1]), loaded.Session, Rules));
         foreach (int index in new[] { 0, 29, 38, 70, bytes.Length - 1 }) {
             var damaged = (byte[])bytes.Clone();
             damaged[index] ^= 1;

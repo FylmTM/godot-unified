@@ -154,7 +154,10 @@ including entities, tables and physics, into a scratch game, so joining ten
 minutes in costs the same as joining after ten seconds. Native pointers
 never cross processes. Transfers are checked against the referee's digest
 before replacement and are capped at 32 MiB. `RoomOptions.HistoryBytes`
-keeps final inputs from the start so a recording can begin mid-match.
+keeps final inputs from the start so a recording can begin mid-match. The
+same journal sends a joiner the rows played during a long download, and
+replays a world too large to send to a joiner with the same setup, so a
+room with large worlds or slow joiners keeps the default.
 Check `CanJoin` and `CanWatch` before offering the actions.
 
 ## Recording and diagnosis

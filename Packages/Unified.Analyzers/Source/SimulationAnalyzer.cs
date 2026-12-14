@@ -131,7 +131,8 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
         if (copy == null || copy.RefKind != RefKind.None || value == null) {
             return;
         }
-        // A field of a stored row or of the game state is a copy too: var clock = game.State.Clock.
+        // A field of a stored row or of the game state is a copy too: var clock = game.State.Clock. Arithmetic on such a
+        // copy, such as an offset from a stored spawn point, is ordinary, so only a method that changes it counts.
         var root = value;
         while (root is IFieldReferenceOperation { Instance: { } instance, Field.ContainingType.IsValueType: true }) {
             root = instance;
@@ -156,14 +157,17 @@ public sealed class SimulationAnalyzer : DiagnosticAnalyzer {
                 // A deliberate copy written back through the reference.
                 return;
             }
-            changed |= Changes(operation, copy);
+            changed |= Changes(operation, copy, methodsOnly: !ReferenceEquals(root, value));
         }
         if (changed) {
             context.ReportDiagnostic(Diagnostic.Create(CopiedReference, context.Operation.Syntax.GetLocation(), member.Name, copy.Name));
         }
     }
 
-    private static bool Changes(IOperation operation, ILocalSymbol copy) {
+    private static bool Changes(IOperation operation, ILocalSymbol copy, bool methodsOnly) {
+        if (methodsOnly && operation is not IInvocationOperation) {
+            return false;
+        }
         switch (operation) {
             case IAssignmentOperation assignment:
                 // A field of the copy, or the whole copy replaced by an edited version of itself.

@@ -191,8 +191,10 @@ public sealed class LocalClient<TInput> : IDisposable
                     throw new InvalidDataException("Local member replaced without a new assignment.");
                 }
                 ahead = (sbyte)row[^1];
-                // The join tick carries the entry, not a sample, so it is never a replaced input.
-                bool joined = _session.TracksMembers && next == _joinTick + 1;
+                // The join tick carries the entry, not a sample, so it is never a replaced input. A member who
+                // reconnects to the seat they still hold has no join tick.
+                bool joined = _session.TracksMembers && next == _joinTick + 1 &&
+                    !(_session.Verified.Tick == _joinTick && _session.Verified.PlayerAt(_slot) == Player);
                 _authority.Queue(_session, row[..^1], joined ? -1 : _slot, _local[next % _local.Length]);
             }
             Commit();
@@ -261,7 +263,7 @@ public sealed class LocalClient<TInput> : IDisposable
             _joinDigest = BinaryPrimitives.ReadUInt64LittleEndian(welcome[40..]);
             bool invalidSeat = _watch ? slot != -1 || member != 0 : (uint)slot >= _protocol.Slots || member <= 0;
             if ((_recovering && bytes == 0) || invalidSeat || (_slot >= 0 && (slot != _slot || member != Player.Id)) || _joinTick < _session.Verified.Tick ||
-                bytes is < Channel.History or > Channel.MaxImage || (bytes == 0 && _joinTick > (_watch ? _session.Predicted.Tick : InputTick))) {
+                bytes < Channel.History || bytes > Channel.MaxImage || (bytes == 0 && _joinTick > (_watch ? _session.Predicted.Tick : InputTick))) {
                 throw new InvalidDataException("Invalid room assignment.");
             }
             _slot = slot;

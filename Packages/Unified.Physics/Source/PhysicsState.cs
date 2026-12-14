@@ -121,7 +121,13 @@ internal sealed class PhysicsState : IFrameExtension {
             throw new InvalidDataException("Invalid physics snapshot.");
         }
         _world ??= Native.Open(Vector3.Zero, 1);
-        Restore(snapshot);
+        if (Native.Restore(_world, snapshot) == 0) {
+            // A failed restore can leave the solver half rebuilt, and destroying it could crash. Leak this world.
+            _world.SetHandleAsInvalid();
+            _world = null;
+            throw new InvalidDataException("The physics snapshot could not be restored.");
+        }
+        _pendingRestore = false;
         _snapshotCurrent = false;
         _eventCount = 0;
     }

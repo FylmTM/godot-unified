@@ -139,9 +139,12 @@ _wisps = new TableViews<Wisp, MeshInstance3D>(root, () => wisp.Instantiate<MeshI
 _wisps.Present(views.Predicted.Read(state.Wisps));
 ```
 
-A wrong prediction can spawn a boss that a correction then removes. For
-rows that must never flash in and out, pass the verified rows as well. A
-new row then waits for confirmation and stays while it is predicted.
+A wrong prediction can spawn a boss that a correction then removes, or
+remove one that a correction restores. For rows that must never flash in
+and out, pass the verified rows as well. A new row then waits for
+confirmation, and a removed row keeps its node at its last drawn state
+until the removal is confirmed. Play a death effect from a confirmed
+event rather than from the node's release.
 
 ```csharp
 _bosses.Present(views.Predicted.Read(state.Bosses), views.Verified.Read(state.Bosses));
@@ -169,8 +172,10 @@ spawn identity if replay can reuse the same handle for a different actor.
 Increment a teleport counter in simulation state for an instant move.
 A changed counter snaps even when a render skipped the teleport tick or
 rollback undid the teleport. A physics body counts its own:
-`physics.SetPose` increases `BodyState.Warp`, so pass the mirrored pose's
-`Warp` as the teleport. Keep the counter unchanged during a dash that
+`BodyState.Warp` is the tick the body was last placed by `Add` or
+`SetPose`, so pass the mirrored pose's `Warp` as the teleport. A body
+removed and added again snaps too. Move a body that should travel with
+velocity rather than `SetPose`, which snaps the view every time. Keep the counter unchanged during a dash that
 should travel over several ticks. Call `Reset()` when pooling a node or
 restarting a session that can reuse keys.
 
@@ -196,9 +201,9 @@ _game.AttachDiagnostics(this, state => $"Integrity {state.Integrity}");
 #endif
 ```
 
-To save a table game at its last verified tick, call
-`_game.Save(stream, protocol)`. Load with
+To save a game at its last verified tick, including entities and physics,
+call `_game.Save(stream, protocol)`. Load with
 `Snapshot.Load(stream, match.Session, protocol)` into a fresh matching
 game before calling `match.Local(...)`. The caller owns the stream.
-Pending inputs and unconfirmed effects stay behind. For a world with
-solver state, use an [input recording](Networking.md) instead.
+Pending inputs and unconfirmed effects stay behind. A damaged file fails
+to load and leaves the fresh game untouched.

@@ -112,7 +112,7 @@ public static class Bodies {
         return entity;
     }
 
-    /// <summary>Teleport a body back into play. Its pose's Warp grows, so its view snaps instead of gliding.</summary>
+    /// <summary>Teleport a body back into play. Its pose's Warp becomes this tick, so its view snaps instead of gliding.</summary>
     public static void Warp(Frame frame, Entity body, Fix3 spot) {
         var physics = frame.Physics();
         // The solver refuses velocity for a disabled body, so enable it first.

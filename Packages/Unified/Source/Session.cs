@@ -80,7 +80,8 @@ public sealed partial class Session<TInput> : IDisposable
         ValidateEquality<TInput>();
         _initial = fixedPlayers ? players : (PlayerRef[])players.Clone();
         _initialize = initialize;
-        _live = new Frame<TInput>(players);
+        // The starting players' IDs are taken before tick 1, so a snapshot of tick 0 already reserves them.
+        _live = new Frame<TInput>(players) { HighestPlayer = players.Length == 0 ? 0 : players.Max(static player => player.Id) };
         _update = update;
         _predict = predict ?? InputPrediction<TInput>.Default;
         // The last verified state must survive even when the prediction window is full.

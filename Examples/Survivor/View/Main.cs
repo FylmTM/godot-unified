@@ -61,7 +61,7 @@ public partial class Main : Node3D {
             var difficulty = args.Contains("--hard") ? Difficulty.Hard : Difficulty.Normal;
             int best = Value(args, "--best") is { } text ? int.Parse(text) : _record.Best(difficulty);
             var play = new GameLaunch(PlayMode.Local, "127.0.0.1", Port).WithArguments(args);
-            _menu.Show(_record, _role, difficulty, play);
+            _menu.Show(_role, difficulty, play);
             Launch(play, new Setup(difficulty, best), _role, seated: play.Mode != PlayMode.Local || _bot);
             if (play.Mode == PlayMode.Local && !_bot) {
                 _menu.Toggle();
@@ -102,7 +102,7 @@ public partial class Main : Node3D {
         string difficulty = setup.Difficulty == Difficulty.Hard ? "Hard" : "Normal";
         _caption = _game.Mode switch {
             PlayMode.Listen => $"Hosting on port {_game.ListeningPort}  ·  {difficulty}, record {setup.BestWave}",
-            PlayMode.Online => $"Joined port {play.Port}  ·  {difficulty}, record {setup.BestWave}",
+            PlayMode.Online => $"Joined port {play.Port}",
             PlayMode.Watch => $"Watching port {play.Port}",
             PlayMode.Replay => "Replay",
             _ => $"Local  ·  {difficulty}"
@@ -145,7 +145,8 @@ public partial class Main : Node3D {
                     return;
                 }
             }
-            var setup = new Setup(choice.Difficulty, choice.Mode == PlayMode.Online ? choice.Record : _record.Best(choice.Difficulty));
+            // A guest starts from the defaults and takes the host's setup with the room's state.
+            var setup = choice.Mode == PlayMode.Online ? default : new Setup(choice.Difficulty, _record.Best(choice.Difficulty));
             Launch(new GameLaunch(choice.Mode, choice.Host, choice.Port, choice.Transport), setup, choice.Role, seated: true);
         } catch (Exception error) when (error is System.Net.Sockets.SocketException or ArgumentException or FormatException) {
             _menu.Error(error.Message);

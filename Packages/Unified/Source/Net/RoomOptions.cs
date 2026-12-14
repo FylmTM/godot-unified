@@ -23,7 +23,7 @@ public sealed record RoomOptions {
     /// <summary>
     /// How long a tick waits for a connected player's input after it is due. The room then predicts
     /// that player's input from their last one, as their own client would, and moves on.
-    /// A joining player counts as late until their transfer completes. Use an infinite span to wait.
+    /// A joining player is not waited for until their transfer completes. Use an infinite span to wait for everyone.
     /// </summary>
     public TimeSpan LateInput { get; init; } = TimeSpan.FromMilliseconds(100);
     public int MinimumPlayers { get; init; }
@@ -40,8 +40,8 @@ public sealed record RoomOptions {
     }
 }
 
-// Physics has process-local solver state. Send final inputs from tick zero instead of native memory.
-// Grow in bounded pages. Running out of journal space disables cold recovery, never live play.
+// Final inputs from tick zero. They catch up a joiner after a long download, start a recording mid-match and replay a
+// world too large to send. Grow in bounded pages. Running out of journal space limits joins, never live play.
 internal sealed class InputJournal(int size, int limit) {
     private readonly List<byte[]> _pages = [];
     private readonly int _perPage = Math.Max(1, 65536 / size);

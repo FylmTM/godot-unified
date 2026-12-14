@@ -85,6 +85,9 @@ internal static class ScenarioChecks {
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4).Rules);
         Check(Rules.Rules != new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(OtherYard)).Rules);
         Check(Rules.Rules == new Protocol<Stroll>("Toy yard", "1", Hz, 4, state: typeof(Yard)).Rules);
+        HostSetup(joinAt: 0);
+        HostSetup(joinAt: 20);
+        HostSetup(joinAt: 20, large: true);
         LatePlayer(RoomTransport.Tcp, silent: false);
         LatePlayer(RoomTransport.Datagram, silent: false);
         LatePlayer(RoomTransport.Datagram, silent: true);
@@ -156,6 +159,48 @@ internal static class ScenarioChecks {
         new([new PlayerRef(1), new PlayerRef(2), default, default], frame => {
             frame.State.Walkers = frame.CreateMembers<Walker>(8);
         }, update);
+
+    // The host picks the setup. A guest who starts from the defaults receives it with the state, before and after play.
+    // A world too large to send reaches a guest with the same setup as a replay of the journal.
+    private static void HostSetup(int joinAt, bool large = false) {
+        int shouts = large ? 0 : 7;
+        using var referee = new Match<Yard, Stroll>([new PlayerRef(1), new PlayerRef(2), default, default], frame => {
+            frame.State.Walkers = frame.CreateMembers<Walker>(8);
+            frame.State.Shouts = shouts;
+        }, Update);
+        int limit = Channel.MaxImage;
+        using var room = new LocalServer<Stroll>(referee.Session, Rules, options: new() { MinimumPlayers = 1 });
+        using var host = Start(Update);
+        using var guest = Start(Update);
+        using var a = new LocalClient<Stroll>(host.Session, Rules);
+        using var b = new LocalClient<Stroll>(guest.Session, Rules);
+        var timeout = Stopwatch.StartNew();
+        a.Connect(room.Port);
+        const int ticks = 60;
+        bool joined = false;
+        while (referee.Session.Verified.Tick < ticks || guest.Session.Verified.Tick < ticks) {
+            Check(timeout.Elapsed < TimeSpan.FromSeconds(20), $"host setup stalled at {room.Tick}");
+            if (room.Tick == joinAt && !joined) {
+                Channel.MaxImage = large ? 64 : limit;
+                b.Connect(room.Port);
+                joined = true;
+            }
+            room.Pump();
+            if (room.Tick < ticks) {
+                room.Step();
+            }
+            foreach (var client in joined ? new[] { a, b } : [a]) {
+                client.Pump();
+                if (client.Connected && client.CanAdvance && client.InputTick < ticks && client.InputTick <= room.Tick + 2) {
+                    client.Advance(Play(client.InputTick + 1, client.Player));
+                }
+            }
+            Thread.Sleep(1);
+        }
+        Channel.MaxImage = limit;
+        Check(guest.Verified.Shouts >= shouts, $"guest saw {guest.Verified.Shouts} shouts");
+        Check(Rules.Digest(guest.Session.Verified) == Rules.Digest(referee.Session.Verified));
+    }
 
     private static Match<Yard, Stroll> StartEmpty() => new(new PlayerRef[4], frame => {
         frame.State.Walkers = frame.CreateMembers<Walker>(8);

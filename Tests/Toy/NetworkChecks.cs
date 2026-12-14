@@ -181,10 +181,12 @@ internal static partial class NetworkChecks {
         stream.Write(garbage.AsSpan(3));
         Until(() => server.Rejected == 1, server.Pump);
         using var game = Start();
+        // A build whose digest differs takes the room's state and then fails to verify it.
         using var mismatched = new LocalClient<Tap>(game, new(42, 64, 2, _ => 99));
         mismatched.Connect(server.Port);
-        Throws<RoomRejectedException>(() => Until(() => mismatched.Connected, () => { server.Pump(); mismatched.Pump(); }));
-        Check(server.Connected == 0);
+        Throws<InvalidDataException>(() => Until(() => mismatched.Connected, () => { server.Pump(); mismatched.Pump(); }));
+        mismatched.Dispose();
+        Until(() => server.Connected == 0, server.Pump);
     }
 
     private static void Until(Func<bool> done, Action drive) {

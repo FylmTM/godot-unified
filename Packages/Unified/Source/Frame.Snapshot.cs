@@ -89,6 +89,21 @@ public partial class Frame {
         if (words > 0 && (_alive[words - 1] & ~(ulong.MaxValue >> (63 - ((next - 1) & 63)))) != 0) {
             throw new InvalidDataException("Invalid snapshot entity set.");
         }
+        // Every free index must be dead and listed once, or Create would hand out a live entity.
+        int living = 0;
+        for (int i = 0; i < words; i++) {
+            living += System.Numerics.BitOperations.PopCount(_alive[i]);
+        }
+        var listed = new HashSet<int>(free);
+        for (int i = 0; i < free; i++) {
+            int index = _free[i];
+            if ((_alive[index >> 6] & (1UL << (index & 63))) != 0 || !listed.Add(index)) {
+                throw new InvalidDataException("Invalid snapshot free entity.");
+            }
+        }
+        if (living + free != next) {
+            throw new InvalidDataException("Invalid snapshot entity set.");
+        }
         foreach (var pool in _pools) {
             pool?.Clear();
         }

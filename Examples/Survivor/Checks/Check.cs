@@ -350,7 +350,8 @@ public partial class Main {
             options: new RoomOptions { MinimumPlayers = 2 },
             entry: new Controls(Role: Role.Bruiser)
         );
-        using var guest = Game.Start(_level, setup).Join(
+        // The guest starts from the defaults, as the menu does, and takes the host's setup with the state.
+        using var guest = Game.Start(_level).Join(
             _protocol,
             Idle,
             "127.0.0.1",
@@ -373,11 +374,11 @@ public partial class Main {
             var characters = frame.Read(frame.State<ArenaState>().Characters);
             Expect(
                 Seated(peer) && characters.Read(host.LocalPlayer).Role == Role.Bruiser &&
-                characters.Read(guest.LocalPlayer).Role == Role.Runner && frame.State<ArenaState>().BestWave == 3,
+                characters.Read(guest.LocalPlayer).Role == Role.Runner && frame.State<ArenaState>().Setup == setup,
                 $"A peer at tick {frame.Tick} did not see both chosen roles. {peer.DisconnectReason}"
             );
         }
-        GD.Print("Online entries passed. The host's and the guest's roles reached both peers.");
+        GD.Print("Online entries passed. The host's setup and both chosen roles reached both peers.");
     }
 
     /// <summary>

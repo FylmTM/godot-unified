@@ -29,7 +29,7 @@ public struct ArenaState {
 /// <summary>A player's body and progress. Kept while they are away, so a returning player keeps their level.</summary>
 public struct Character {
     public Entity Body;
-    /// <summary>The solver's pose after the last step, for views. Warp grows on every respawn.</summary>
+    /// <summary>The solver's pose after the last step, for views. Warp is the tick of the last respawn.</summary>
     public BodyState Pose;
     public Fix3 Position;
     public bool Alive;

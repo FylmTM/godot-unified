@@ -166,7 +166,10 @@ public sealed class LocalServer<TInput> : IDisposable
         for (int slot = 0; slot < _seats.Length; slot++) {
             var seat = _seats[slot];
             // A joining player's first tick plays their entry, so it never waits for their input.
-            late |= seat.Peer != null && seat.Received < tick && !Joining(slot, tick);
+            // A joiner still downloading the world cannot send yet. A room that tolerates late input plays their
+            // predicted input without waiting.
+            bool downloading = seat.Peer is { Transferring: true } && _options.LateInput != Timeout.InfiniteTimeSpan;
+            late |= seat.Peer != null && !downloading && seat.Received < tick && !Joining(slot, tick);
         }
         if (!late) {
             // Start the clock afresh at the next late tick, so a hitch after smooth play waits in full.
@@ -476,7 +479,10 @@ public sealed class LocalServer<TInput> : IDisposable
             predicted < tick || predicted - tick > _seats[0].Inputs.Length || mode is < 0 or > 3) {
             throw new InvalidDataException("Incompatible prediction history.");
         }
-        if (tick == 0 && digest != _initial) {
+        // A joiner who started from different setup, such as the host's difficulty, takes the room's state from a
+        // snapshot. Without one, their history cannot be replayed onto the room's.
+        bool foreign = tick == 0 && digest != _initial;
+        if (foreign && !_session.Verified.CanSave) {
             throw new InvalidDataException("Different initial state.");
         }
         int slot = -1;
@@ -510,17 +516,22 @@ public sealed class LocalServer<TInput> : IDisposable
             }
         }
 
-        bool restore = mode == 2 || Tick > predicted || (watch || _options.OnDisconnect != Disconnected.Wait) && Tick != tick || (tick > 0 &&
+        bool restore = foreign || mode == 2 || Tick > predicted || (watch || _options.OnDisconnect != Disconnected.Wait) && Tick != tick || (tick > 0 &&
             (Tick - tick >= _rows.Length || BinaryPrimitives.ReadUInt64LittleEndian(_rows[tick % _rows.Length].AsSpan(^8)) != digest));
         var peer = new Peer(link, restore ? Tick : tick);
         if (restore) {
+            byte[]? image = null;
             if (_session.Verified.CanSave) {
                 using var buffer = new MemoryStream();
                 Snapshot.Save(buffer, _session, _protocol);
-                if (buffer.Length > Channel.MaxImage) {
+                // A world too large to send is replayed from the journal, which needs the same starting state.
+                image = buffer.Length <= Channel.MaxImage ? buffer.ToArray() : null;
+                if (image == null && (foreign || _journal.Count != Tick)) {
                     throw new InvalidDataException("Snapshot exceeds transfer limit.");
                 }
-                peer.Image = buffer.ToArray();
+            }
+            if (image != null) {
+                peer.Image = image;
             } else if (_journal.Count == Tick) {
                 peer.JournalEnd = Tick;
             } else {

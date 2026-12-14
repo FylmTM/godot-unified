@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -36,7 +37,10 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     private bool _ack;
     private int _end;
     private bool _disposed;
-    private long _lastReceive = Environment.TickCount64;
+    // Milliseconds from a high-resolution clock, so round trips are not measured in 15.6 ms steps on Windows.
+    private static long Now => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+
+    private long _lastReceive = Now;
     private long _lastSend;
 
     internal bool Drained => _first == _next;
@@ -48,7 +52,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         if (destination == null) {
             owner.Receive();
         }
-        long now = Environment.TickCount64;
+        long now = Now;
         if (now - _lastReceive > TimeoutMs || _end != 0 && _read >= _end) {
             throw new EndOfStreamException("Datagram peer disconnected.");
         }
@@ -73,7 +77,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
     internal void Acknowledge() {
         if (_ack) {
             Span<byte> ack = stackalloc byte[Header];
-            Transmit(ack, 0, Environment.TickCount64);
+            Transmit(ack, 0, Now);
         }
     }
 
@@ -114,7 +118,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
             source.Slice(sent, count).CopyTo(_outgoing.AsSpan(index * MaxPacket + Header));
             _outSizes[index] = Header + count;
             _resent[index] = false;
-            SendPacket(_next, Environment.TickCount64);
+            SendPacket(_next, Now);
             _next = checked(_next + 1);
             sent += count;
         }
@@ -128,7 +132,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         if (first < 1 || first > _next || (sequence > 0) != (packet.Length > Header)) {
             return;
         }
-        _lastReceive = Environment.TickCount64;
+        _lastReceive = Now;
         if (sequence == -1) {
             _end = (int)seen;
             return;
@@ -196,7 +200,7 @@ internal sealed class Datagram(DatagramSocket owner, Guid id, SocketAddress? des
         _disposed = true;
         Span<byte> goodbye = stackalloc byte[Header];
         try {
-            Transmit(goodbye, -1, Environment.TickCount64);
+            Transmit(goodbye, -1, Now);
         } catch (SocketException) {
             // The peer can already be gone.
         } finally {

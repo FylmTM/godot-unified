@@ -129,7 +129,7 @@ public readonly partial struct PhysicsWorld {
         if (id == 0) {
             throw new InvalidOperationException($"Failed to create a physics body for {entity}.");
         }
-        _frame.Add(entity, new BodyHandle(id));
+        _frame.Add(entity, new BodyHandle(id, (uint)_frame.Tick));
     }
 
     public void Add(Entity entity, Terrain terrain) {
@@ -160,7 +160,7 @@ public readonly partial struct PhysicsWorld {
             }
             throw new ArgumentException("Expected finite vertices and valid indices forming nondegenerate triangles.", nameof(terrain));
         }
-        _frame.Add(entity, new BodyHandle(id));
+        _frame.Add(entity, new BodyHandle(id, (uint)_frame.Tick));
     }
 
     public bool Remove(Entity entity) {
@@ -185,13 +185,13 @@ public readonly partial struct PhysicsWorld {
         );
     }
 
-    /// <summary>Teleport a body. Its <see cref="BodyState.Warp"/> grows so views snap to the new pose.</summary>
+    /// <summary>Teleport a body. Its <see cref="BodyState.Warp"/> becomes this tick so views snap to the new pose.</summary>
     public void SetPose(Entity entity, Vector3 position, Quaternion rotation) {
         Validate(position);
         Validate(rotation);
         var handle = Handle(entity);
         Check(Native.Pose(State.Edit(), handle.Id, position, rotation), entity);
-        _frame.Set(entity, handle with { Warp = unchecked(handle.Warp + 1) });
+        _frame.Set(entity, handle with { Warp = (uint)_frame.Tick });
     }
 
     public void SetVelocity(Entity entity, Vector3 linear, Vector3 angular = default) {

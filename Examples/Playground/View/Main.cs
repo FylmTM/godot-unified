@@ -7,6 +7,8 @@ namespace Playground;
 public partial class Main : Node3D {
     private const int Delay = 8;
     private readonly Dictionary<Entity, MeshInstance3D> _views = [];
+    // The placement tick each view last showed. A new one means a teleport, so the view snaps.
+    private readonly Dictionary<Entity, uint> _warps = [];
     private GameHost<PlaygroundState, Shot> _game = null!;
     private Scene _scene;
     private bool _delay = true;
@@ -51,6 +53,7 @@ public partial class Main : Node3D {
             view.QueueFree();
         }
         _views.Clear();
+        _warps.Clear();
         _game?.Dispose();
         _scene = scene;
         _game = Open(scene);
@@ -194,10 +197,10 @@ public partial class Main : Node3D {
             var pose = frame.Read<BodyState>(entity);
             var p = pose.Position;
             var q = pose.Rotation;
-            var previous = view.Position;
             view.Position = new Vector3(p.X, p.Y, p.Z);
             view.Quaternion = new Quaternion(q.X, q.Y, q.Z, q.W).Normalized();
-            if (previous.DistanceSquaredTo(view.Position) > 4) {
+            if (!_warps.TryGetValue(entity, out uint warp) || warp != pose.Warp) {
+                _warps[entity] = pose.Warp;
                 view.ResetPhysicsInterpolation();
             }
 

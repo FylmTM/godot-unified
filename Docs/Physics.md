@@ -13,6 +13,18 @@ Enable physics once in initialization. Each entity can own one body with a spher
 capsule, static convex hull or static triangle mesh. Positions and velocities use System.Numerics.
 Box dimensions are half extents. A capsule's half length excludes both caps.
 
+The solver's API takes floats, and the gameplay analyzer reports floats in a
+`Simulation` folder as UNI002. A rules project that calls the solver turns
+that one rule off for its folder and keeps the others, as the playground does
+in the repository's `.editorconfig`:
+
+```ini
+[Simulation/**.cs]
+dotnet_diagnostic.UNI002.severity = none
+```
+
+Keep gameplay arithmetic that does not feed the solver in `Fix` values.
+
 ```csharp
 var physics = frame.EnablePhysics(new Vector3(0, -9.81f, 0));
 var crate = frame.Create();
@@ -196,11 +208,15 @@ gameplay and reserve visual interpolation for the view.
 A late join or cold reconnect loads a snapshot of the solver along with
 the entities and installs it without publishing past effects. Its size
 follows the world, not the match length: the yard in the
-[snapshot check](../Tests/Physics/SnapshotChecks.cs), with terrain, a hull,
-crates and two joints, is about 22 KB. The check continues a snapshot in a
-second process and compares every digest. Peers must run the same build of
-the native library. The game's initializer must enable physics as the saved
-game did.
+[snapshot check](../Tests/Physics/SnapshotChecks.cs), with a small terrain,
+a hull, crates and two joints, is about 22 KB, and stacked crates add about
+1.6 KB each. Static terrain travels in every snapshot at about 43 bytes per
+triangle, so a level of more than about 750,000 triangles exceeds the 32 MiB
+transfer limit, and the room then falls back to replaying its input journal.
+The check continues a snapshot in a second process, compares every digest
+and refuses damaged copies. A joiner trusts the room's referee: the solver
+does not validate mesh contents. Peers must run the same build of the native
+library. The game's initializer must enable physics as the saved game did.
 
 ## Building and distributing
 
@@ -232,7 +248,8 @@ joints and the broad phase. Checkpoints retain serialized solver state.
 The adapter preserves additional state needed by gameplay, including
 joint generations, active pair owners and queued exits. Only the live
 world needs workers. Fresh checkpoints are data until a world is requested.
-Treat the format as private to the pinned solver revision and process.
+Treat the format as private to the pinned solver revision. Snapshots carry
+it between processes of the same build.
 
 Each save also records a [digest](../Packages/Unified.Physics/Native/digest.c)
 of the live solver. This includes the pinned source fingerprint, queued

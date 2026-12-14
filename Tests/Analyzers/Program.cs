@@ -87,9 +87,11 @@ internal static class Program {
         const string source = """
             using Unified;
             struct Hero { public int Health; public Countdown Rest; public void Hurt() => Health--; }
-            struct Arena { public Table<Hero> Heroes; public Handle<Hero> Lead; public Clock Clock; }
+            struct Spot { public int X; }
+            struct Arena { public Table<Hero> Heroes; public Handle<Hero> Lead; public Clock Clock; public Spot Spawn; }
             static class Rules {
                 static void Heal(ref Hero hero) => hero.Health++;
+                static void Aim(Spot spot) { }
                 static void Update(GameFrame<Arena, int> game) {
                     var heroes = game.Edit(game.State.Heroes);
                     var resting = heroes.Edit(game.State.Lead);
@@ -117,6 +119,9 @@ internal static class Program {
                     game.State.Clock = restored;
                     var glance = heroes.Edit(game.State.Lead).Rest;
                     bool waiting = glance.Running(3);
+                    var aim = game.State.Spawn;
+                    aim.X += 2;
+                    Aim(aim);
                 }
             }
             """;

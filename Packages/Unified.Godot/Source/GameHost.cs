@@ -127,7 +127,7 @@ public abstract class GameHost<TState, TInput> : IDisposable
 
 /// <summary>Each method takes ownership of the supplied match, including on startup failure.</summary>
 public static class Hosting {
-    /// <summary>Save the last verified tick of a table game. The caller owns the stream.</summary>
+    /// <summary>Save the last verified tick of the game. The caller owns the stream.</summary>
     public static void Save<TState, TInput>(
         this GameHost<TState, TInput> game,
         Stream stream,
