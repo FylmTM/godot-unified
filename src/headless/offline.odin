@@ -353,8 +353,9 @@ Synctest_Result :: struct {
 	first_at:       u32, // the tick whose rollback re-simulated it differently
 	// What the first mismatch computed differently ("": no mismatch; temp-allocated): the first State field (in field
 	// order) the re-simulated block differs in from the forward run's, "path forward vs re-simulated"
-	// ("heroes[2].warp 0 vs 1", then how many more fields differ), else why there is none (the block agreed: the
-	// Extra or the tick's events differed; the tick could not be restored).
+	// ("heroes[2].warp 0 vs 1", then how many more fields differ); when the block agreed, the Extra's report (physics:
+	// "the State agrees; the Extra: body 7 (crates[3].body, tag 0x2a): position.y 1.25 vs 1.2500001", sim.Extra.diff),
+	// else that the tick's events differed; or that the tick could not be restored.
 	first_diff:     string,
 	check:          string, // the first problem sim.block_violation or sim.check_extra found after a restore ("": none; temp-allocated)
 	check_tick:     u32, // the tick it was restored to
@@ -599,8 +600,13 @@ run_step_inputs :: proc(run: ^Run($G), inputs: ^sim.Inputs(G)) {
 		if sim.checksum(simulation) != run.forward[resim - run.start] || events != "" {
 			if run.mismatches == 0 {
 				run.first_tick, run.first_at = resim, tick
-				forward := &simulation.ring[sim.ring_slot(simulation, resim)].state
+				ring_slot := sim.ring_slot(simulation, resim)
+				forward := &simulation.ring[ring_slot].state
 				run.first_diff = block_diff(type_info_of(sim.part(G, sim.GAME_STATE)), forward, &simulation.state)
+				if run.first_diff == "" {
+					checksum_differs := sim.checksum(simulation) != run.forward[resim - run.start]
+					run.first_diff = extra_diff(simulation, ring_slot, checksum_differs, events != "")
+				}
 			}
 			run.mismatches += 1
 		}
@@ -609,17 +615,40 @@ run_step_inputs :: proc(run: ^Run($G), inputs: ^sim.Inputs(G)) {
 }
 
 // The first leaf field (in field order) of a State that differs between the forward block and the re-simulated one,
-// "path forward vs re-simulated", and how many more do; else that they agree (temp-allocated).
+// "path forward vs re-simulated", and how many more do; "" when they agree (temp-allocated).
 @(private)
 block_diff :: proc(state: ^runtime.Type_Info, forward, resimulated: rawptr) -> string {
 	lines, total := sim.state_changes(state, forward, resimulated, 1)
 	switch total {
 	case 0:
-		return "the State agrees: the Extra or the tick's events differ"
+		return ""
 	case 1:
 		return lines[0]
 	}
 	return fmt.tprintf("%s (and %d more fields)", lines[0], total - 1)
+}
+
+// What a re-simulated tick whose State agrees with the forward run's computed differently (temp-allocated): when its
+// checksum differs, the Extra's own report against ring slot `ring_slot` (the forward run's save, before the
+// re-simulation saves over it: physics names the body, the field and both values, sim.Extra.diff); then whether the
+// tick's events differ.
+@(private)
+extra_diff :: proc(simulation: ^sim.Sim($G), ring_slot: int, checksum_differs, events_differ: bool) -> string {
+	extra := &simulation.extra
+	report := ""
+	if checksum_differs {
+		switch {
+		case extra.diff == nil:
+			report = "the State agrees: the Extra differs"
+		case:
+			report = extra.diff(extra.data, &simulation.state, ring_slot)
+			report =
+				report == "" ? "the State and the Extra's report agree, but the checksum differs" : fmt.tprintf("the State agrees; the Extra: %s", report)
+		}
+	}
+	if !events_differ do return report
+	if report == "" do return "the State and the Extra agree: the tick's events differ"
+	return fmt.tprintf("%s; the tick's events differ too", report)
 }
 
 // `member` (the relay's id; 0: nobody) holds `slot` from the next step on: run_inputs makes it present, with its join

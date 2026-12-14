@@ -169,6 +169,10 @@ Extra :: struct {
 	// Optional: "" when the extra agrees with the block (`state`), else why (physics: a broken ref, an orphaned body).
 	// sim.check_extra runs it; the sync-tests run it after every restore.
 	check:      proc(data: rawptr, state: rawptr) -> string,
+	// Optional, diagnostic: what the live state differs in from ring slot `slot`'s save, in the Extra's words, down to
+	// the value ("" when nothing it can name differs; temp-allocated); `state` is the live block, to name the field
+	// that refers to what differs. Called only on a mismatch (the sync-test's), it leaves the live state as it found it.
+	diff:       proc(data: rawptr, state: rawptr, slot: int) -> string,
 }
 
 // The game's Extra's check on the current state: "" when it agrees with the block (or the game has none), else why.

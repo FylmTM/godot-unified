@@ -64,7 +64,7 @@ the_sync_test_catches_state_written_while_drawing :: proc(t: ^testing.T) {
 }
 
 // A first mismatch in several fields names the first in field order and counts the rest; one the block doesn't show
-// (the tick's events, here) says the State agrees.
+// (the tick's events, here) says the State and the Extra agree.
 @(test)
 the_sync_test_names_the_first_differing_field :: proc(t: ^testing.T) {
 	several := PEEK
@@ -85,7 +85,7 @@ the_sync_test_names_the_first_differing_field :: proc(t: ^testing.T) {
 	}
 	quiet := headless.run_synctest(&evented, 16, 8, 3, 1)
 	testing.expect_value(t, quiet.first_tick, 1)
-	testing.expect_value(t, quiet.first_diff, "the State agrees: the Extra or the tick's events differ")
+	testing.expect_value(t, quiet.first_diff, "the State and the Extra agree: the tick's events differ")
 	testing.expect(t, quiet.problem != "", "the events are the problem")
 	clean := headless.run_synctest(&toy.GAME, 64, 8, 3, 2)
 	testing.expect_value(t, clean.mismatches, 0)

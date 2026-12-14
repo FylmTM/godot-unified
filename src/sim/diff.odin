@@ -96,6 +96,14 @@ state_changes :: proc(type: ^runtime.Type_Info, before, after: rawptr, limit := 
 	return out[:], diff.count
 }
 
+// The path of the leaf field at byte `offset` of a value of `type` (`value`: its bytes), named as the diffs name it
+// ("crates[3].body.index1": a table's and a List's items by index, a Queue's oldest first). Temp-allocated. Physics
+// names the block's ref to a body that differs with it.
+leaf_path :: proc(type: ^runtime.Type_Info, value: []u8, offset: int) -> string {
+	if offset < 0 || offset >= len(value) || len(value) < type.size do return ""
+	return field_path(type, value, offset)
+}
+
 // What differs between two lists of one tick's events ("" when nothing does; temp-allocated): their count, an event's
 // kind, or its fields, padding aside ("event 2 of 3, hit: damage 3 vs 4"). The sync-test compares a re-simulated
 // tick's events with the first run's: a tick emits the same events every time it is computed.
@@ -195,7 +203,19 @@ diff_value :: proc(diff: ^Diff, path: string, type: ^runtime.Type_Info, a, b: []
 		}
 		return
 	}
+	if runtime.type_info_base(type).id == f32 {
+		diff_note(diff, "%s %s", path, floats_text((^f32)(raw_data(a))^, (^f32)(raw_data(b))^))
+		return
+	}
 	diff_note(diff, "%s %v vs %v", path, any{raw_data(a), type.id}, any{raw_data(b), type.id})
+}
+
+// Two f32s that differ as a diff shows them, "a vs b", each with its bits when the two print the same (NaNs with other
+// payloads, or values the shortest form can't tell apart): "nan (0x7fc00001) vs nan (0x7fc00000)". Temp-allocated.
+floats_text :: proc(a, b: f32) -> string {
+	text_a, text_b := fmt.tprintf("%v", a), fmt.tprintf("%v", b)
+	if text_a != text_b do return fmt.tprintf("%s vs %s", text_a, text_b)
+	return fmt.tprintf("%s (0x%08x) vs %s (0x%08x)", text_a, transmute(u32)a, text_b, transmute(u32)b)
 }
 
 // Which of the inline collections (collections.odin) a type is, by its RTTI name: tools read them by their live items.

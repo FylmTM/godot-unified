@@ -5,6 +5,7 @@
 // worlds of one process and across machines. Games reach Box3D only through this package.
 package physics
 
+import "base:runtime"
 import "core:sync"
 
 import box3d "box3d:bindings"
@@ -61,6 +62,7 @@ World :: struct {
 	sealed:         bool, // `extra` was made: bodies created from now on are the block's
 	level_entered:  bool, // level_change ran (a world with levels steps only after one: step)
 	refs:           Ref_Layout, // the State's (extra)
+	state_type:     ^runtime.Type_Info, // the State's (extra): slot_diff names a body by the block's ref to it
 	layouts:        [dynamic]Type_Layout, // destroy_refs' cache (a few types: a list, no map in tick code)
 	owned:          [dynamic]bool, // check_refs' scratch
 	visitors:       [dynamic]box3d.ShapeId, // shape_sensor_data's scratch
@@ -182,6 +184,7 @@ step :: proc(world: ^World) {
 extra :: proc(world: ^World, $State: typeid) -> sim.Extra {
 	delete_layout(world.refs)
 	world.refs = layout_of(type_info_of(State))
+	world.state_type = type_info_of(State)
 	world.sealed = true
 	return {
 		data = world,
@@ -284,6 +287,9 @@ extra :: proc(world: ^World, $State: typeid) -> sim.Extra {
 		},
 		check = proc(data: rawptr, state: rawptr) -> string {
 			return check_refs((^World)(data), state)
+		},
+		diff = proc(data: rawptr, state: rawptr, slot: int) -> string {
+			return slot_diff((^World)(data), state, slot)
 		},
 	}
 }
