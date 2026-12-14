@@ -1,0 +1,5 @@
+root = true
+
+[Simulation/**.cs]
+dotnet_diagnostic.UNI002.severity = error
+dotnet_diagnostic.UNI003.severity = error

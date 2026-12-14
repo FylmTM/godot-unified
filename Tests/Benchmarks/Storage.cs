@@ -14,12 +14,6 @@ internal static partial class Program {
         private int _first;
     }
 
-    [Filter]
-    private ref partial struct Mover {
-        public ref Position Position;
-        public ref readonly Velocity Velocity;
-    }
-
     private static void Spawn(Frame frame, int count) {
         frame.Reserve(count);
         for (int i = 0; i < count; i++) {
@@ -33,9 +27,11 @@ internal static partial class Program {
     }
 
     private static void Move(Frame frame, int boost) {
-        foreach (var mover in frame.Query<Mover>().Without<Frozen>()) {
-            mover.Position.X += mover.Velocity.X + boost;
-            mover.Position.Y += mover.Velocity.Y;
+        foreach (var e in frame.Query().With<Position, Velocity>().Without<Frozen>()) {
+            ref var position = ref frame.Edit<Position>(e);
+            ref readonly var velocity = ref frame.Read<Velocity>(e);
+            position.X += velocity.X + boost;
+            position.Y += velocity.Y;
         }
     }
 
@@ -44,15 +40,7 @@ internal static partial class Program {
         using var copy = new OwnedFrame();
         Spawn(frame, count);
         int batch = 262144 / count;
-        int named = Measure("named movement", batch, () => Move(frame, 0));
-        int ids = Measure("entity movement", batch, () => {
-            foreach (var e in frame.Query().With<Position, Velocity>().Without<Frozen>()) {
-                ref var position = ref frame.Edit<Position>(e);
-                ref readonly var velocity = ref frame.Read<Velocity>(e);
-                position.X += velocity.X;
-                position.Y += velocity.Y;
-            }
-        });
+        int moves = Measure("entity movement", batch, () => Move(frame, 0));
         int hits = 0;
         int rare = Measure("1 in 64 query", batch * 16, () => {
             foreach (var e in frame.Query().With<Frozen>()) {
@@ -67,12 +55,12 @@ internal static partial class Program {
             }
         });
         Measure("save positions + velocity", batch, () => frame.CopyTo(copy));
-        Verify(copy, count, named + ids);
+        Verify(copy, count, moves);
         foreach (var e in frame.Query().With<Frozen>()) {
             frame.Add<Bag>(e)[63] = e.Index + 1;
         }
         Measure("save with sparse 256 B bags", batch, () => frame.CopyTo(copy));
-        Verify(copy, count, named + ids);
+        Verify(copy, count, moves);
         foreach (var e in frame.Query().With<Frozen>()) {
             Check(copy.Read<Bag>(e)[63] == e.Index + 1);
         }

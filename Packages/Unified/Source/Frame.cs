@@ -3,10 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace Unified;
 
-public readonly record struct Entity(int Index, uint Generation) : IQueryResult<Entity> {
-    static Query<Entity> IQueryResult<Entity>.Select(Query<Entity> query) => query;
-    static Entity IQueryResult<Entity>.Bind(Frame frame, Entity entity) => entity;
-}
+public readonly record struct Entity(int Index, uint Generation);
 
 /// <summary>Gameplay access to the current simulation tick. The session owns the frame.</summary>
 public abstract partial class Frame {
@@ -57,6 +54,9 @@ public abstract partial class Frame {
         }
         if (_pools[index] is Components<T> pool) {
             return pool;
+        }
+        if (TryGetExtension<IGameStorage>(out _)) {
+            StateLayout<T>.Validate();
         }
         _digestPools = null;
         var created = new Components<T>();

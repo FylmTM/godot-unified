@@ -1,5 +1,5 @@
 using Godot;
-using Unified;
+using Unified.Godot;
 
 namespace Horde;
 
@@ -7,37 +7,60 @@ public partial class Main : Node2D {
     [Export] public SwarmSettings Settings { get; set; } = null!;
 
     private const int Delay = 6;
-    private readonly Queue<Move> _remote = new();
     private Rules _rules;
-    private Session<Move, Volley> _session = null!;
+    private GameHost<SwarmState, Move, Volley> _game = null!;
     private Volley _last;
+    private Move _pulse;
+    private Move _cross;
     private bool _started;
+#if DEBUG
+    private CanvasLayer _diagnostics = null!;
+#endif
 
     public override void _Ready() {
-        _rules = Settings.Freeze();
-        CreateCrowd();
-        Restart();
-        var args = OS.GetCmdlineUserArgs();
-        if (args.Contains("--check") || args.Contains("--bench")) {
-            Check(args.Contains("--bench"));
+        try {
+            _rules = Settings.Freeze(chase: false);
+            CreateCrowd();
+            Restart();
+            var args = OS.GetCmdlineUserArgs();
+            if (args.Contains("--check") || args.Contains("--bench")) {
+                Check(args.Contains("--bench"));
+                GetTree().Quit();
+            }
+        } catch (Exception error) {
+            GD.PushError(error.ToString());
+            ProcessMode = ProcessModeEnum.Disabled;
+            GetTree().Quit(1);
         }
     }
 
-    public override void _ExitTree() => _session?.Dispose();
+    public override void _ExitTree() => _game?.Dispose();
 
     private void Restart() {
-        _session?.Dispose();
-        _session = Swarm.Start(_rules);
-        _session.Confirmed += notice => _last = notice.Value;
-        _remote.Clear();
+        _game?.Dispose();
+        _game = Swarm.Start(_rules).Local(
+            Swarm.TicksPerSecond,
+            (_, player) => player.Id == 1 ? _pulse : _cross,
+            delayTicks: Delay,
+            delayedSlot: 1
+        );
+        _game.Confirmed += notice => _last = notice.Value;
+#if DEBUG
+        _diagnostics = _game.AttachDiagnostics(this, state => $"Hits {state.Total} / {_rules.Goal}    Drones {_rules.Count}");
+#endif
         _last = default;
         _started = false;
         Present();
     }
 
     public override void _UnhandledKeyInput(InputEvent input) {
-        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.R }) {
-            Restart();
+        if (input is InputEventKey { Pressed: true, Echo: false } key) {
+            if (key.Keycode == Key.R) {
+                Restart();
+            } else if (key.Keycode == Key.Tab) {
+                _rules = Settings.Freeze(chase: _rules.Maze == null);
+                Restart();
+            }
         }
     }
 
@@ -45,7 +68,7 @@ public partial class Main : Node2D {
         (Input.IsPhysicalKeyPressed(positive) ? 1 : 0) - (Input.IsPhysicalKeyPressed(negative) ? 1 : 0);
 
     public override void _PhysicsProcess(double delta) {
-        if (_session.Verified.Tick >= _rules.Ticks) {
+        if (_game.VerifiedTick >= _rules.Ticks) {
             return;
         }
         var pulse = new Move(Axis(Key.A, Key.D), Axis(Key.W, Key.S));
@@ -59,21 +82,14 @@ public partial class Main : Node2D {
     }
 
     private void Step(Move pulse, Move cross) {
-        if (_session.Predicted.Tick == _rules.Ticks) {
-            // The clock has stopped. Deliver the remaining inputs without predicting another tick.
-            if (_remote.TryDequeue(out var pending)) {
-                _session.Submit(_session.Verified.Tick + 1, 1, pending);
-                _session.Reconcile();
-            }
+        if (_game.PredictedTick == _rules.Ticks) {
+            // Deliver the final delayed inputs without predicting another tick.
+            _game.Drain();
             return;
         }
 
-        int tick = _session.Predicted.Tick + 1;
-        _session.Submit(tick, 0, pulse);
-        _remote.Enqueue(cross);
-        if (_remote.Count > Delay) {
-            _session.Submit(tick - Delay, 1, _remote.Dequeue());
-        }
-        _session.Advance();
+        _pulse = pulse;
+        _cross = cross;
+        _game.Tick();
     }
 }

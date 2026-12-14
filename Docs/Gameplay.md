@@ -1,184 +1,239 @@
 # Gameplay
 
-For homogeneous collections start with [game-owned tables](State.md).
-This page covers actors with changing combinations of components.
+Start with the change a player can see. In [Shard Race](../Tests/Toy/ShardRace.cs),
+two runners can reach a shard together. The lower player ID wins, even if
+the other runner spawned first. A late dash can change the winner.
 
-## Component model
+## Write the rule
 
-An entity has a stable reference and a set of typed components. Mutable
-gameplay state lives in components, including singletons for global state.
-The frame gives gameplay access to state, player input, tick and optional
-services such as physics.
-
-Use ordinary C# structs for components. A feature groups its components,
-logic and tests. Systems are ordinary static methods. The game calls them
-directly, so a reader can follow execution order, conditions and module
-boundaries through normal C# calls. Systems retain no mutable gameplay state.
-
-Start with the feature's update method and keep related helpers together.
-Split out a rule when it needs a second caller, a focused test or a clearer
-home. A feature can grow without acquiring a separate system for every step.
-
-An illustrative game could look like this. The names and signatures are open.
+Declare one [state](State.md) struct, an input and a presentation event.
+Use fields for individual values, inline arrays for small fixed sets
+and tables for objects with their own lifetimes. A shard can disappear,
+so an event names it with a typed handle.
 
 ```csharp
-public static void Initialize(Frame f) {
-    Match.Initialize(f);
-    Players.Spawn(f);
+internal struct Race {
+    public Table<Runner> Runners;
+    public Table<Shard> Shards;
 }
 
-public static void Update(Frame f) {
-    Movement.Update(f);
-    f.Physics().Step();
-    Pickups.Collect(f);
-    Match.Update(f);
+internal record struct Runner(PlayerRef Player, int X, int Points = 0);
+internal readonly record struct Shard(int X);
+internal readonly record struct Input(int Move, bool Dash = false);
+internal readonly record struct Collected(Handle<Shard> Shard, PlayerRef Winner);
+```
+
+Create a `Match<Race, Input, Collected>`. Its two methods receive a
+`GameFrame<Race, Input, Collected>`. Use a file-level C# alias to shorten
+that name. Initialization reserves the tables and spawns the runners
+and shards. Each update moves **all** runners before awarding a pickup.
+
+```csharp
+var runners = frame.Edit(frame.State.Runners);
+foreach (var id in runners) {
+    ref var runner = ref runners.Edit(id);
+    var input = frame.Input(runner.Player);
+    int distance = input.Dash ? DashDistance : WalkDistance;
+    runner.X += Math.Sign(input.Move) * distance;
 }
 ```
 
-Initialization establishes a new game's state once. Restoring a saved tick
-resumes from that state. A card game can omit the physics step entirely.
-The [mutation rules](Storage.md#agreed-gameplay-semantics) apply across
-ordinary calls, including helpers inside a query.
+In the pickup loop, find the winning runner first. Then increment their
+score, remove the shard and emit the effect together. A second pickup
+attempt in this tick sees the removal immediately. Keep calls in the
+order the rules require. Pass the frame to a helper when the rule grows.
 
-Start with sequential execution. If profiling justifies parallelism, split a
-specific workload inside a system. Preserve deterministic results, including
-the order of effects. Automatic scheduling across systems is outside the
-initial design.
+## Choose a prediction
 
-## Agreed query model
+Predict held movement and clear the dash with
+`predict: last => new Input(last.Move)`. Read by `PlayerRef` when a
+character belongs to a member. For fixed roles such as two hands at a
+table, `frame.Input(0)` reads the first input slot directly.
 
-Start with a named filter for loops that work directly with components.
-Each component in the filter is required. For example, `Mover` exposes
-the entity, a writable `ref Position` and a `ref readonly Velocity`.
-Read-only access applies through that field. Gameplay can still edit the
-component through the mutable frame.
+[Deckbuilder](../Examples/Deckbuilder/Simulation/Encounter.cs) needs no
+object tables. A command names a round and a hand slot. Each player
+chooses one card or passes. A missing command predicts a pass. The
+encounter rejects stale plays, checks shared focus in turn order and
+draws only after spending it. To preview, resolve a copy of the verified
+encounter, including both inline decks.
+
+## Send several commands in order
+
+Use a button flag when repeated presses in one tick have the same effect
+as a single press. If two purchases must both count, a
+[`CommandBatch<T>`](../Packages/Unified/Source/State/CommandBatch.cs)
+carries up to four requests in order, including duplicates. A command
+implements `IGameInput<T>` and uses 1–63 encoded bytes. The batch is
+itself a valid input. A game with held controls can include it as a
+field and clear just that field during prediction.
 
 ```csharp
-foreach (var mover in frame.Query<Mover>().With<Player>().Without<Dead>()) {
-    int bonus = frame.TryRead<Haste>(mover.Entity, out var haste) ? haste.Bonus : 0;
-    mover.Position.X += mover.Velocity.X + bonus;
+predict: last => last with { Plays = default }
+```
+
+Append with `Add` when the game guarantees space. Otherwise use `TryAdd`.
+A false result leaves the batch unchanged. Keep excess requests for the
+next tick in a host queue or explicitly refuse the action. Remove only
+the accepted requests when the host raises `Accepted`. A full prediction
+window can stall even a connected client.
+
+The [two-client shop](../Tests/Toy/CommandChecks.cs) packs held movement
+and card choices into one input. Each player spends in recorded order.
+Slot zero spends first. The second player predicts a purchase, then loses
+it when the first player's four plays arrive. A fifth request survives
+a stalled tick and succeeds on the next one.
+
+## Test a late input
+
+Run `dotnet run --project Tests/Toy -c Release`. The [pickup test](../Tests/Toy/Program.cs)
+runs the same inputs twice. One run withholds a dash until the wrong
+player has collected the shard. After correction it checks the actual
+winner, the retraction, the ordered rewards and the state digest against
+uninterrupted play. Test the expected outcome separately because both
+runs can agree on the same mistake.
+
+Use [confirmed events](Frames.md#events) for rewards that play once.
+For immediate feedback, handle removal of a predicted effect as well.
+Keep audio, animations and UI outside the update so a replay can run
+headlessly.
+
+## Give a crowd a destination
+
+Press Tab in [Horde](../Examples/Horde/Simulation/Swarm.cs) to switch from
+open lanes to a chase. Edit `MazeRows` in [Swarm.tres](../Examples/Horde/View/Swarm.tres).
+Each string is one row of 50-pixel cells. The [level](../Examples/Horde/Simulation/Maze.cs)
+requires one P at least a pulse radius from the edge and one C.
+It checks that every floor cell can reach C and
+uses the same walls for drawing and movement. A volley can cross a wall.
+
+For a grid game, build a `WalkGrid` from equal-length rows. The origin
+is top left. Only `#` blocks movement. Other characters can name spawn
+points or objectives. Include `grid.ContentHash` in the game's rules
+fingerprint when exchanging recordings or playing over the network.
+
+```csharp
+var grid = new WalkGrid("P#C", "...");
+var routes = new GridRoutes(grid);
+routes.SetGoal(grid.Marker('C'));
+GridCell next = routes.Next(grid.Marker('P')); // Down to (0, 1).
+```
+
+Give each match its own `GridRoutes` and set the goal from the current
+state every update, including replays. A changed destination rebuilds
+a four-way breadth-first search in preallocated storage. Every drone
+can then look up its next step. Equal paths use first discovery from
+the goal, visiting up, left, right and down in order. `Distance` returns
+-1 when the destination is unreachable and 0 on arrival. In either
+case `Next` returns the starting cell.
+
+This handles static tiles. The game controls speed, body clearance and
+collisions between walkers. Test corners, disconnected cells and changed
+destinations with [RouteChecks](../Tests/Toy/RouteChecks.cs). Horde's
+headless check compares every verified tick under delayed steering and
+checks that the crowd stays on the floor.
+
+## Walk on ramps and stacked floors
+
+Use [`WalkMesh`](../Packages/Unified/Source/State/WalkMesh.cs) for a
+static 3D floor. Pass fixed-point vertices and a flat list of triangle
+indices. Neighboring faces must share both vertex IDs on a common edge.
+Either winding works. Keep coordinates within ±32,767 units. A vertical
+triangle has no floor area and fails at construction. Distribute the same
+baked data to every peer and include the level hash in the rules ID.
+
+Use `TryLocate(point, maxHeight, out location)` at spawn to find the
+nearest floor above or below the point. Ties go to the lower triangle
+index. To accept a player just outside a boundary, `TryNearest` finds
+each candidate floor's closest point in XZ and compares those projections
+in 3D within the given radius. Check the return value before spawning.
+Successful projections pass a zero-height-tolerance floor lookup. Avoid
+sub-resolution slivers. If a rounded edge has no nearby representable
+floor point, projection falls back to a vertex and a route can stall.
+
+Store a `MeshLocation` per walker in gameplay state. Create one
+[`MeshRoutes`](../Packages/Unified/Source/State/MeshRoutes.cs) per
+simultaneous target outside the state. Update it from the current target
+position each tick, including during replay.
+
+```csharp
+routes.SetGoal(frame.State.Destination);
+var walkers = frame.Edit(frame.State.Walkers);
+foreach (var id in walkers) {
+    ref var walker = ref walkers.Edit(id);
+    walker.Location = routes.Advance(walker.Location, stride);
 }
 ```
 
-Use `frame.Query()` to get entity handles. This also covers one-off
-queries where a helper needs an entity or a component is only needed
-conditionally. A player casting an aura reads each enemy's position.
-Only enemies in range need their health resolved.
+A new goal triangle triggers one reverse Dijkstra search. Costs estimate
+travel from center to center via shared edges. A walker heads through
+the next edge toward the target when possible, otherwise through its
+midpoint. One step can cross several edges. Disconnected walkers stay
+put. This is a point walker. Bake clearance for its radius and handle
+dynamic obstacles or separation in gameplay. Use strides large enough
+to move after fixed-point rounding. See the [stacked floor and rollback
+checks](../Tests/Toy/MeshChecks.cs) and [crowd benchmark](../Tests/Benchmarks/Navigation.cs).
+
+## Knockback and nearby walkers
+
+For direct movement use `mesh.Move(location, new Fix2(dx, dz))`. The
+offset is in the ground plane. The walker follows connected faces,
+gains or loses height on ramps and slides along boundaries. A shove
+cannot cross a gap to a disconnected floor. Limit each axis to 65,534
+units per step. A step continues past up to two wall turns before
+stopping at a corner.
+
+Use a [spatial grid](../Packages/Unified/Source/State/SpatialGrid.cs) to
+find neighbors for separation or an area effect. Allocate it once per
+match, outside rollback state. Here `walkers` edits a table of
+`MeshLocation` and `grid` holds `Handle<MeshLocation>` values.
 
 ```csharp
-foreach (var caster in frame.Query<Caster>().With<Player>()) {
-    foreach (var enemy in frame.Query().With<Enemy, Position, Health>().Without<Dead>()) {
-        if (InRange(caster, frame.Read<Position>(enemy))) {
-            Damage.Apply(frame, enemy, caster.Aura.Damage);
-        }
+grid.Clear();
+foreach (var id in walkers) {
+    var p = walkers.Read(id).Position;
+    grid.Add(id, new(p.X, p.Z));
+}
+foreach (var hit in grid.Within(impact, radius)) {
+    if (walkers.Contains(hit.Value)) {
+        ref var at = ref walkers.Edit(hit.Value);
+        at = mesh.Move(at, (hit.Position - impact).Normalized() * push);
     }
 }
 ```
 
-Both forms apply all conditions together. `With<T>()` requires a component
-without binding its data. Multiple type arguments require all of them.
-`Without<T>()` excludes entities that have it.
-Use `frame.Has<T>(entity)` for a check at the moment of action. Suppose
-one player revives another during the loop. With `Without<Dead>()`, the
-revived player [was never a candidate](Storage.md#agreed-query-behavior).
-With a check inside the loop instead, they can act if their turn is still ahead.
+Rebuild from the current frame at the start of each movement pass,
+including on replay. Queries see the positions inserted, so moving one
+walker leaves its neighbor's starting pose intact. Rebuild again for a
+strike that needs final positions. Queries include the circumference
+and return every insertion, row by row, in insertion order within each
+cell. They ignore height. Filter by floor in a multilevel game.
 
-On the frame, `Read<T>(entity)` returns a read-only reference and
-`Edit<T>(entity)` returns a writable reference. For optional data,
-`TryRead<T>(entity, out var value)` copies the value when present.
-The movement loop includes players with and without haste.
+Start with a cell size near the common query radius. Points outside the
+grid share border cells and keep their real coordinates. Adding past
+capacity or changing the grid during enumeration throws. See the
+[crowd replay example](../Tests/Toy/CrowdChecks.cs).
 
-For an optional write, check `Has` and take a named reference with `Edit`.
-Keep the two calls together so nothing can remove the component in between.
-For example, a hit can halve horizontal speed for targets with velocity.
+## Inspect a running game
 
-```csharp
-if (frame.Has<Velocity>(target)) {
-    ref var velocity = ref frame.Edit<Velocity>(target);
-    velocity.X /= 2;
-}
-```
+In a debug build of Horde, press F1 to see both timelines. Lead is the
+number of predicted ticks still waiting for inputs. Online, Pending counts
+accepted local controls waiting to enter prediction. Last and Peak are
+the most recent nonzero replay count and the largest one seen during a
+host update or input drain. Compare the verified digest on the same tick
+with matching rules. The example's hit count follows prediction.
 
-Use `Add` when a component must be new. A duplicate throws. If two players
-can mark the same target, check `Has<Marked>` before adding the mark and
-awarding the first player. Both actions belong inside the same guard.
-
-Use `GetOrAdd` to keep an existing component or supply its starting value
-on first use. Like `Add`, it returns a writable reference. For example,
-a new combo starts with a multiplier of one.
+To add the [panel](../Packages/Unified.Godot/Source/Diagnostics.cs) to a
+Godot host, import `Unified.Godot` and attach it once in `_Ready` after
+starting the game.
 
 ```csharp
-ref var combo = ref frame.GetOrAdd(player, new Combo { Multiplier = 1 });
-combo.Hits++;
+#if DEBUG
+_game.AttachDiagnostics(this, state => $"Hits {state.Total}");
+#endif
 ```
 
-Omitting the value uses `default(T)`, which skips a struct's parameterless
-constructor. Pass `new Combo()` to run it. C# evaluates arguments on every
-call. If initialization draws a random number, guard it with `Has` and
-call `Add` only when the component is missing.
-
-Use `Set` when a new value should replace the entire component. For example,
-`frame.Set(target, new Poison(damage))` applies poison on the first hit and
-replaces its strength on later hits. Replacement updates the stored value
-in place, so a filter already bound to that component sees the change.
-
-If a game expects exactly one instance, add it as an ordinary component.
-Use `ref var state = ref frame.Singleton<Encounter>();` to update it.
-Missing or duplicate instances throw. A session view returns a read-only
-reference. Taking a value copy, as in `var preview = session.Verified.Singleton<Encounter>();`,
-lets the [card game](../Examples/Deckbuilder/Simulation/Encounter.cs) preview a turn
-without changing the original deck.
-
-**Deferred.** Revisit anonymous typed matches and deconstruction if a
-game frequently needs a third way to express a query. Keep the two forms
-above independent of pointer support and component storage.
-
-### Declaring a filter
-
-Declare each component once. Fields can reference unmanaged structs or
-enums, such as a unit's stance. Include an entity field when the loop needs
-the handle. A compiler source generator derives the required types and
-binds each field using the frame's read or edit operation.
-
-```csharp
-[Filter]
-internal ref partial struct Mover {
-    public readonly Entity Entity;
-    public ref Position Position;
-    public ref readonly Velocity Velocity;
-}
-```
-
-The compiler reports component copies and duplicate bindings at the
-declaration. Private filters can live inside a partial feature class.
-Keep filters and enclosing types non-generic. A read-only field rejects
-assignment, but invoking a mutating struct method through it can modify
-a defensive copy. Call mutating methods through writable fields.
-The [reference lifetime rules](Storage.md#agreed-gameplay-semantics)
-apply to filter fields. Reacquire references after a helper removes and
-replaces a component.
-
-## Communication
-
-Use explicit calls for gameplay actions. A damage operation can invoke death
-handling, which can award experience and drop loot in a visible order.
-Keep that order in the calling code whenever one step depends on another.
-Consider a signal only when independent listeners have a concrete reason to
-subscribe. The initial design has no general signal bus. Typed events carry effects to
-presentation. Their behavior under correction is covered in [Authoring](Authoring.md).
-
-Consider exposing the same read-only frame access to gameplay predicates
-and views. For example, a station can decide whether to accept an item and
-its indicator can show the answer using the same function. The action must
-check again when it executes because another player may have acted first.
-
-The proposed default for physics is to expose ordered contact and trigger
-results after the step. See [Physics](Physics.md) for when a callback might
-be necessary and how to test changes made during a step.
-
-## Player actions
-
-Start with [typed tick inputs](Frames.md#input-and-commands). Shard Race
-predicts continued movement and requires an explicit dash. An action's
-consequences, including which player wins a contested pickup, are determined
-inside gameplay.
+The panel starts hidden. While open it refreshes up to eight times per
+second and keeps the last six events by tick and ordinal. A retracted
+effect followed by an emitted effect at the same ordinal shows a revised
+prediction. Hiding the panel stops capture and digest work. Disposing
+the host removes the panel, so attach a new one on restart.

@@ -5,15 +5,15 @@ namespace Minimal;
 
 public partial class Main {
     private void CheckMotion() {
-        var frames = new ViewFrames(_session.Predicted, _session.Verified, TickSeconds, Game.TickRate);
-        var motion = new ViewTrack<Entity>();
-        var a = new Entity(0, 1);
-        var replacement = new Entity(0, 2);
+        var frames = _game.Frames(TickSeconds);
+        var motion = new ViewTrack<PlayerRef>();
+        var a = new PlayerRef(1);
+        var replacement = new PlayerRef(2);
         if (motion.BlendWeight(frames, a) != 1 || !Mathf.IsEqualApprox(motion.BlendWeight(frames, a, smoothTicks: 2), 0.39346934f)) {
             throw new InvalidOperationException("The first pose must snap and the second should use the configured decay time.");
         }
         if (motion.BlendWeight(frames, replacement) != 1 || motion.BlendWeight(frames, replacement, teleport: 2) != 1) {
-            throw new InvalidOperationException("A recycled entity or skipped teleport must reset decay.");
+            throw new InvalidOperationException("A different player or skipped teleport must reset decay.");
         }
         if (motion.BlendWeight(frames, replacement, teleport: 2) >= 1 || motion.BlendWeight(frames, replacement) != 1) {
             throw new InvalidOperationException("Decay must resume after teleport and reset if rollback undoes it.");
@@ -58,7 +58,7 @@ public partial class Main {
         SecondPilot.SmoothTicks = 1;
         FirstPilot.SmoothTicks = 0;
         Present(0);
-        if (!Mathf.IsEqualApprox(FirstPilot.Position.X, -4.1f) || _session.Predicted.Tick != Delay + 1) {
+        if (!Mathf.IsEqualApprox(FirstPilot.Position.X, -4.1f) || _game.PredictedTick != Delay + 1) {
             throw new InvalidOperationException("Direct presentation must show the current pose without advancing the session.");
         }
         FirstPilot.SmoothTicks = 1;

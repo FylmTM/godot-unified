@@ -305,6 +305,10 @@ internal static class StateChecks {
 
     private static void InvalidData() {
         Throws<InvalidOperationException>(() => new Match<UnsafeData, int, int>(1, _ => { }, _ => { }));
+        Throws<InvalidOperationException>(() => new Match<int, int, int>(1, frame => {
+            var entity = frame.Frame.Create();
+            frame.Frame.Add(entity, new UnsafeData());
+        }, _ => { }));
         Throws<InvalidOperationException>(() => new Match<int, double, int>(1, _ => { }, _ => { }));
         Throws<InvalidOperationException>(() => new Match<int, int, nint>(1, _ => { }, _ => { }));
         Throws<InvalidOperationException>(() => new Match<int, int, int>(1, frame => frame.CreateTable<UnsafeData>(1), _ => { }));

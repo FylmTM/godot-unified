@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Optimize Condition="'$(Configuration)' == 'ExportRelease'">true</Optimize>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Host Unified matches and present their corrected state in Godot 4.8 .NET.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Unified/Unified.csproj" />
+    <PackageReference Include="GodotSharp" Version="4.8.0" />
+  </ItemGroup>
+</Project>

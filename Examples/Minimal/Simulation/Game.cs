@@ -1,15 +1,21 @@
 using Unified;
-using GameFrame = Unified.Frame<Minimal.Controls, Minimal.Pickup>;
+using Tick = Unified.GameFrame<Minimal.Race, Minimal.Controls, Minimal.Pickup>;
 
 namespace Minimal;
 
 internal readonly record struct Controls(int X, int Z);
 internal readonly record struct Pickup(PlayerRef Winner, Position Where);
 internal readonly record struct Position(int X, int Z);
-internal record struct Player(PlayerRef Owner, int Score);
-internal record struct Shard(int Index);
+internal record struct Player(PlayerRef Owner, Position Position, int Score = 0);
 
-internal static partial class Game {
+internal struct Race {
+    public Table<Player> Players;
+    public Position Shard;
+    public int RouteIndex;
+    public PlayerRef Winner;
+}
+
+internal static class Game {
     public const int TickRate = 64;
     public const int Target = 5;
 
@@ -27,75 +33,53 @@ internal static partial class Game {
         new(510, -240), new(0, 300), new(-630, 0), new(0, 0)
     ];
 
-    [Filter]
-    private ref partial struct Runner {
-        public readonly Entity Entity;
-        public ref readonly Player Player;
-        public ref Position Position;
+    public static Match<Race, Controls, Pickup> Start() => new(2, Initialize, Update);
+
+    private static void Initialize(Tick frame) {
+        ref var race = ref frame.State;
+        race.Shard = Route[0];
+        race.Players = frame.CreateTable<Player>(frame.SlotCount);
+        var players = frame.Edit(race.Players);
+        players.Add(new Player(frame.PlayerAt(0), new Position(-SpawnOffset, 0)));
+        players.Add(new Player(frame.PlayerAt(1), new Position(SpawnOffset, 0)));
     }
 
-    public static void Initialize(GameFrame frame) {
-        for (int slot = 0; slot < frame.SlotCount; slot++) {
-            var runner = frame.Create();
-            frame.Add(runner, new Player(frame.PlayerAt(slot), 0));
-            frame.Add(runner, new Position(slot == 0 ? -SpawnOffset : SpawnOffset, 0));
+    private static void Update(Tick frame) {
+        ref var race = ref frame.State;
+        if (race.Winner != default) {
+            return;
         }
 
-        var shard = frame.Create();
-        frame.Add<Shard>(shard);
-        frame.Add(shard, Route[0]);
-    }
+        var players = frame.Edit(race.Players);
+        Handle<Player> closest = default;
+        int best = PickupRadius * PickupRadius;
+        foreach (var id in players) {
+            ref var player = ref players.Edit(id);
+            var input = frame.Input(player.Owner);
+            var position = player.Position;
+            int step = input.X != 0 && input.Z != 0 ? DiagonalStep : WalkStep;
+            int x = Math.Clamp(position.X + Math.Sign(input.X) * step, -HalfWidth, HalfWidth);
+            int z = Math.Clamp(position.Z + Math.Sign(input.Z) * step, -HalfDepth, HalfDepth);
+            player.Position = new Position(x, z);
 
-    public static bool Finished(ReadOnlyFrame frame) {
-        foreach (var runner in frame.Query().With<Player>()) {
-            if (frame.Read<Player>(runner).Score == Target) {
-                return true;
+            int dx = x - race.Shard.X;
+            int dz = z - race.Shard.Z;
+            int distance = dx * dx + dz * dz;
+            bool winsTie = distance == best && (closest == default || player.Owner.Id < players.Read(closest).Owner.Id);
+            if (distance < best || winsTie) {
+                closest = id;
+                best = distance;
             }
         }
-        return false;
-    }
 
-    public static void Update(GameFrame frame) {
-        foreach (var shard in frame.Query().With<Shard>()) {
-            ref var target = ref frame.Edit<Position>(shard);
-            Entity winner = default;
-            int bestDistanceSquared = PickupRadius * PickupRadius;
-            PlayerRef collector = default;
-
-            foreach (var runner in frame.Query<Runner>()) {
-                var owner = runner.Player.Owner;
-                var input = frame.Input(owner);
-                ref var position = ref runner.Position;
-
-                int step = input.X != 0 && input.Z != 0 ? DiagonalStep : WalkStep;
-                int x = Math.Clamp(position.X + Math.Sign(input.X) * step, -HalfWidth, HalfWidth);
-                int z = Math.Clamp(position.Z + Math.Sign(input.Z) * step, -HalfDepth, HalfDepth);
-                position = new Position(x, z);
-
-                int dx = x - target.X;
-                int dz = z - target.Z;
-                int distanceSquared = dx * dx + dz * dz;
-                bool winsTie = distanceSquared == bestDistanceSquared && (collector == default || owner.Id < collector.Id);
-                if (distanceSquared < bestDistanceSquared || winsTie) {
-                    winner = runner.Entity;
-                    bestDistanceSquared = distanceSquared;
-                    collector = owner;
-                }
-            }
-
-            if (winner == default) {
-                continue;
-            }
-
-            ref var player = ref frame.Edit<Player>(winner);
-            frame.Emit(new Pickup(collector, target));
-            player.Score++;
-            if (player.Score == Target) {
-                frame.Destroy(shard);
+        if (closest != default) {
+            ref var winner = ref players.Edit(closest);
+            frame.Emit(new Pickup(winner.Owner, race.Shard));
+            winner.Score++;
+            if (winner.Score == Target) {
+                race.Winner = winner.Owner;
             } else {
-                ref var route = ref frame.Edit<Shard>(shard);
-                route.Index++;
-                target = Route[route.Index];
+                race.Shard = Route[++race.RouteIndex];
             }
         }
     }

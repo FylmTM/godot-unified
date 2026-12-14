@@ -4,6 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UnifiedGodot>true</UnifiedGodot>
   </PropertyGroup>
   <Import Project="../../Unified.props" />
 </Project>

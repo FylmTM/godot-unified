@@ -13,7 +13,7 @@ internal static class OwnershipChecks {
     private static void CallbackLifetime() {
         Frame saved = null!;
         Entity player = default;
-        Query<Entity> savedQuery = default;
+        Query savedQuery = default;
         using var session = new Session<int, int>(
             1,
             frame => {

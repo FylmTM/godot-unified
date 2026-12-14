@@ -6,6 +6,9 @@
   </Configurations>
   <Project Path="Playground.csproj" />
   <Project Path="../../Packages/Unified/Unified.csproj" />
-  <Project Path="../../Packages/Unified.Generators/Unified.Generators.csproj" />
+  <Project Path="../../Packages/Unified.Analyzers/Unified.Analyzers.csproj" />
   <Project Path="../../Packages/Unified.Physics/Unified.Physics.csproj" />
+  <Project Path="../../Packages/Unified.Physics.Godot/Unified.Physics.Godot.csproj" />
+  <Project Path="Simulation/Playground.Simulation.csproj" />
+  <Project Path="../../Packages/Unified.Godot/Unified.Godot.csproj" />
 </Solution>

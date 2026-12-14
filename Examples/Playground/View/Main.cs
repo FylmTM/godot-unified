@@ -1,47 +1,77 @@
 using Godot;
 using Unified;
+using Unified.Godot;
 
 namespace Playground;
 
 public partial class Main : Node3D {
     private const int Delay = 8;
-    private readonly Queue<int> _lateShots = new();
     private readonly Dictionary<Entity, MeshInstance3D> _views = [];
-    private Session<Shot, Hit> _session = null!;
+    private GameHost<PlaygroundState, Shot, Hit> _game = null!;
     private Scene _scene;
     private bool _delay = true;
     private bool _paused;
     private bool _launch;
-    private int _hits;
     private Label _title = null!;
     private Label _stats = null!;
 
     public override void _Ready() {
-        _title = GetNode<Label>("HUD/Title");
-        _stats = GetNode<Label>("HUD/Stats");
-        if (OS.GetCmdlineUserArgs().Contains("--check")) {
-            Check();
-            return;
+        try {
+            _title = GetNode<Label>("HUD/Title");
+            _stats = GetNode<Label>("HUD/Stats");
+            var args = OS.GetCmdlineUserArgs();
+            if (args is ["--bake", var output]) {
+                var level = Bake();
+                File.WriteAllBytes(output, level.Encode());
+                GD.Print($"Baked {level.Colliders.Length} bumpers. Level {level.ContentHash:x16}.");
+                SetPhysicsProcess(false);
+                GetTree().Quit();
+                return;
+            }
+            _level = Simulation.LoadLevel(ref args);
+            if (_level != null) {
+                foreach (var shape in _level.Colliders) {
+                    AddChild(Bumper(shape));
+                }
+            }
+            if (args.Contains("--check")) {
+                Check();
+                return;
+            }
+            Start(args.Contains("--course") ? Scene.Course : args.Contains("--gates") ? Scene.Gates : Scene.Stack);
+        } catch (Exception error) {
+            Fail(error);
         }
-        Start(Scene.Stack);
     }
 
-    public override void _ExitTree() => _session?.Dispose();
+    public override void _ExitTree() => _game?.Dispose();
 
     private void Start(Scene scene) {
         foreach (var view in _views.Values) {
             view.QueueFree();
         }
         _views.Clear();
-        _lateShots.Clear();
-        _session?.Dispose();
+        _game?.Dispose();
         _scene = scene;
-        _session = Simulation.Create(scene);
-        _session.Confirmed += _ => _hits++;
-        _hits = 0;
+        _game = Open(scene);
+#if DEBUG
+        _game.AttachDiagnostics(this, state => $"Hits {state.Hits}");
+#endif
+        _game.Accepted += () => _launch = false;
+        _game.Resynchronized += _ => ResetPhysicsInterpolation();
+        if (_game.Mode == PlayMode.Listen) {
+            GD.Print($"Playground listening on port {_game.ListeningPort}.");
+        }
+        string controls = scene == Scene.Course ? "WASD  Move     SPACE  Jump" : "SPACE  Launch";
+        GetNode<Label>("HUD/Controls").Text = _game.Mode switch {
+            PlayMode.Local => $"1  Stack     2  Gates     3  Course     {controls}     L  Delay     P  Pause     .  Step     R  Reset",
+            PlayMode.Online => $"{controls}     /     R  Reconnect",
+            PlayMode.Listen => $"{controls}     /     Port {_game.ListeningPort}",
+            _ => "Following both players"
+        };
         _launch = false;
         _paused = false;
-        var frame = _session.Predicted;
+        var frame = _game.Frames(0).Predicted;
         foreach (var entity in frame.Query().With<Piece>()) {
             var view = CreateView(frame.Read<Piece>(entity));
             AddChild(view);
@@ -55,12 +85,23 @@ public partial class Main : Node3D {
         if (input is not InputEventKey { Pressed: true, Echo: false } key) {
             return;
         }
+        if (_game.Mode != PlayMode.Local) {
+            if (_game.Disconnected && key.Keycode == Key.R) {
+                _game.Reconnect();
+            } else if (key.Keycode == Key.Space && _game.Mode is PlayMode.Online or PlayMode.Listen) {
+                _launch = true;
+            }
+            return;
+        }
         switch (key.Keycode) {
             case Key.Key1:
                 Start(Scene.Stack);
                 return;
             case Key.Key2:
                 Start(Scene.Gates);
+                return;
+            case Key.Key3:
+                Start(Scene.Course);
                 return;
             case Key.R:
                 Start(_scene);
@@ -70,6 +111,9 @@ public partial class Main : Node3D {
                 break;
             case Key.L:
                 _delay = !_delay;
+                if (!_delay) {
+                    _game.Flush();
+                }
                 break;
             case Key.P:
                 _paused = !_paused;
@@ -83,37 +127,48 @@ public partial class Main : Node3D {
     }
 
     public override void _PhysicsProcess(double delta) {
-        if (!_paused) {
+        if (_paused) {
+            return;
+        }
+        try {
             Step();
             Present();
+            if (_game.Finished) {
+                SetPhysicsProcess(false);
+                var frame = _game.Frames(0).Verified;
+                GD.Print($"{_scene} tick={frame.Tick} hits={_game.Verified.Hits} digest={StateHash.Match(frame):x16}");
+                if (_bot) {
+                    GetTree().Quit();
+                }
+            } else if (_game.Disconnected && _bot) {
+                throw new IOException($"Bot lost connection to the playground. {_game.DisconnectReason}");
+            }
+        } catch (Exception error) {
+            Fail(error);
         }
     }
 
-    private void Step() {
-        int tick = _session.Predicted.Tick + 1;
-        // Delay only the launch. The session predicts no action and corrects once the shot arrives.
-        while (_lateShots.TryPeek(out int sent) && (!_delay || tick - sent >= Delay)) {
-            _session.Submit(_lateShots.Dequeue(), 0, new Shot(true));
-        }
-        if (_delay && _launch) {
-            _lateShots.Enqueue(tick);
-        } else {
-            _session.Submit(tick, 0, new Shot(_launch));
-        }
-        _launch = false;
-        _session.Advance();
-    }
+    private void Step() => _game.Tick();
 
     private static MeshInstance3D CreateView(Piece piece) {
         // Leave a narrow seam between adjacent crates.
         var size = piece.Shape == Shape.Crate ? piece.Size * 0.97f : piece.Size;
-        Mesh mesh = piece.Shape == Shape.Ball ? new SphereMesh() : new BoxMesh { Size = new(size.X, size.Y, size.Z) };
+        Mesh mesh = piece.Shape switch {
+            Shape.Ball => new SphereMesh(),
+            Shape.Runner or Shape.Partner => new CapsuleMesh { Radius = Course.Motor.Radius, Height = Course.Motor.Height },
+            _ => new BoxMesh { Size = new(size.X, size.Y, size.Z) }
+        };
         var material = new StandardMaterial3D {
             AlbedoColor = new Color(piece.Shape switch {
                 Shape.Floor => "263452",
                 Shape.Wall => "5c71ae",
                 Shape.Gate => "38d9ef66",
                 Shape.Crate => "46ceb6",
+                Shape.Partner => "ec6c91",
+                Shape.Shuttle => "3bc7dc",
+                Shape.Landing => "43538e",
+                Shape.Door => "e4754b",
+                Shape.Finish => "71f398",
                 _ => "ffb437"
             }),
             EmissionEnabled = true
@@ -121,11 +176,20 @@ public partial class Main : Node3D {
         if (piece.Shape == Shape.Gate) {
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
         }
-        return new MeshInstance3D { Mesh = mesh, MaterialOverride = material };
+        var view = new MeshInstance3D { Mesh = mesh, MaterialOverride = material };
+        if (piece.Shape is Shape.Runner or Shape.Partner) {
+            view.AddChild(new MeshInstance3D {
+                Position = new Vector3(0, 0.39f, 0.23f),
+                Mesh = new BoxMesh { Size = new Vector3(0.48f, 0.16f, 0.26f) },
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("192449") }
+            });
+        }
+        return view;
     }
 
     private void Present() {
-        var frame = _session.Predicted;
+        var frames = _game.Frames(0);
+        var frame = _game.Finished ? frames.Verified : frames.Predicted;
         foreach (var (entity, view) in _views) {
             var pose = frame.Read<BodyState>(entity);
             var p = pose.Position;
@@ -142,10 +206,24 @@ public partial class Main : Node3D {
             material.Emission = new Color(flash, flash * 0.6f, flash * 0.25f);
         }
 
-        string title = _scene == Scene.Stack ? "Box stack" : "Sensor gates";
+        string title = _scene switch {
+            Scene.Stack => "Box stack",
+            Scene.Gates => "Sensor gates",
+            _ => "Jump to the green pad"
+        };
         string delay = _delay ? $"{Delay} ticks" : "off";
-        _title.Text = $"{title}     /     Delay {delay}" + (_paused ? "     /     Paused" : "");
-        _stats.Text = $"Predicted {frame.Tick}     Verified {_session.Verified.Tick}     " +
-            $"Replayed {_session.ReplayedTicks}     Confirmed hits {_hits}";
+        string mode = _game.Mode == PlayMode.Local ? $"Delay {delay}" : _game.Mode.ToString();
+        string status = _paused ? "Paused" : _game.DisconnectReason ?? (_game.Finished ? "Finished" : "");
+        _title.Text = $"{title}     /     {mode}     {status}";
+        string result = $"Confirmed hits {_game.Verified.Hits}";
+        if (_scene == Scene.Course) {
+            result = $"Finished {_game.Verified.Hits}";
+            foreach (var entity in frame.Query().With<Runner>()) {
+                var runner = frame.Read<Runner>(entity);
+                string state = runner.Motion.Grounded ? "grounded" : "airborne";
+                result += $"     P{runner.Slot + 1} {state}";
+            }
+        }
+        _stats.Text = $"Predicted {frames.Predicted.Tick}     Verified {_game.VerifiedTick}     Replayed {_game.ReplayedTicks}     {result}";
     }
 }

@@ -11,10 +11,10 @@ public partial class Main {
         CheckPresentation();
         int revoked = 0;
         int awarded = 0;
-        var first = _session.Verified.PlayerAt(0);
-        var second = _session.Verified.PlayerAt(1);
-        _session.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
-        _session.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
+        var first = _game.Frames(0).Verified.PlayerAt(0);
+        var second = _game.Frames(0).Verified.PlayerAt(1);
+        _game.Retracted += notice => revoked += notice.Value.Winner == second ? 1 : 0;
+        _game.Confirmed += notice => awarded += notice.Value.Winner == first ? 1 : 0;
 
         // P2 stops just short of the shard. Prediction keeps moving and gives it to P2 on tick 42.
         for (int tick = 1; tick <= 50; tick++) {
@@ -28,27 +28,27 @@ public partial class Main {
             }
         }
 
-        if (revoked != 1 || awarded != 1 || _session.ReplayedTicks == 0 || _crystal.Position.Z != -3 || !_pulse.Visible) {
+        if (revoked != 1 || awarded != 1 || _game.ReplayedTicks == 0 || _crystal.Position.Z != -3 || !_pulse.Visible) {
             throw new InvalidOperationException("The late stop should award P1 exactly one shard.");
         }
         StartRace();
-        if (_session.Predicted.Tick != 0 || _crystal.Position.Z != 0 || _pulse.Visible) {
+        if (_game.PredictedTick != 0 || _crystal.Position.Z != 0 || _pulse.Visible) {
             throw new InvalidOperationException("The restart left stale state.");
         }
         CheckFinish(0);
         StartRace();
         CheckFinish(1);
         StartRace();
-        if (!_crystal.Visible || _pulse.Visible || _remote.Count != 0 || _session.Verified.Tick != 0) {
+        if (!_crystal.Visible || _pulse.Visible || _game.Finished || _game.VerifiedTick != 0) {
             throw new InvalidOperationException("Restart after a win left the race in progress.");
         }
         GD.Print("Shard Race passed. Timelines, smoothing, corrected pickup, both winners, final score and restart agree.");
     }
 
     private void CheckFinish(int slot) {
-        var owner = _session.Verified.PlayerAt(slot);
+        var owner = _game.Frames(0).Verified.PlayerAt(slot);
         int pickups = 0;
-        _session.Confirmed += notice => {
+        _game.Confirmed += notice => {
             if (notice.Value.Winner != owner) {
                 throw new InvalidOperationException("The stationary runner won a shard.");
             }
@@ -63,14 +63,14 @@ public partial class Main {
             Present(TickSeconds);
         }
 
-        int end = _session.Verified.Tick;
+        int end = _game.VerifiedTick;
         Step(new Controls(1, 0), new Controls(-1, 0));
-        if (_crystal.Visible || pickups != Game.Target || _session.Verified.Tick != end || _remote.Count != 0) {
+        if (_crystal.Visible || pickups != Game.Target || _game.VerifiedTick != end || !_game.Finished) {
             throw new InvalidOperationException($"P{slot + 1} should finish the race once and stop taking inputs.");
         }
-        var verified = _session.Verified;
-        foreach (var entity in verified.Query().With<Player>()) {
-            var player = verified.Read<Player>(entity);
+        var players = _game.Frames(0).Verified.Read(_game.Verified.Players);
+        foreach (var id in players) {
+            var player = players.Read(id);
             if (player.Score != (player.Owner == owner ? Game.Target : 0)) {
                 throw new InvalidOperationException("The final scoreboard disagrees with confirmed pickups.");
             }

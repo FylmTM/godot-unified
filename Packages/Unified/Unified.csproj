@@ -4,13 +4,13 @@
     <Optimize Condition="'$(Configuration)' == 'ExportRelease'">true</Optimize>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Description>Deterministic gameplay in C# with named component filters.</Description>
+    <Description>Deterministic gameplay, prediction, rollback and verified multiplayer for .NET games.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Unified.Physics;Unified.Tests.Toy;Unified.Tests.Physics;Unified.Tests.Benchmarks" />
-    <ProjectReference Include="../Unified.Generators/Unified.Generators.csproj"
+    <InternalsVisibleTo Include="Unified.Godot;Unified.Physics;Unified.Tests.Toy;Unified.Tests.Physics;Unified.Tests.Benchmarks" />
+    <ProjectReference Include="../Unified.Analyzers/Unified.Analyzers.csproj"
                       ReferenceOutputAssembly="false" PrivateAssets="all" />
-    <None Include="../Unified.Generators/bin/$(Configuration)/netstandard2.0/Unified.Generators.dll"
+    <None Include="../Unified.Analyzers/bin/$(Configuration)/netstandard2.0/Unified.Analyzers.dll"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 </Project>

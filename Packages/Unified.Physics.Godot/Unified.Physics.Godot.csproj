@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Optimize Condition="'$(Configuration)' == 'ExportRelease'">true</Optimize>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Bake 3D Godot scenes into shared Unified level data.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Unified.Physics/Unified.Physics.csproj" />
+    <ProjectReference Include="../Unified.Godot/Unified.Godot.csproj" />
+  </ItemGroup>
+</Project>

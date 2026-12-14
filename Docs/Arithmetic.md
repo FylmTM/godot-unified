@@ -2,7 +2,7 @@
 
 Use integers for ticks, counts and exact units. Use `Fix`, `Fix2` and
 `Fix3` for fractional simulation values. These types work in match state,
-tables, inputs and events. Their public API is a candidate for review.
+tables, inputs and events.
 
 ## Catch mistakes at build time
 
@@ -112,6 +112,7 @@ on each target, then repeat in a fresh process with
 exercises managed instruction selection only. Compare native builds and
 architectures separately.
 
-The match schema checks stored types. It cannot catch a floating-point
+A typed match checks state, table rows, inputs, events and component types.
+The low-level session checks component layouts when hashing them. It cannot catch a floating-point
 intermediate, a platform-specific helper or an unordered collection used
 inside an update. Check real gameplay traces across peers too.

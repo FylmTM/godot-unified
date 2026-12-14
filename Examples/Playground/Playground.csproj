@@ -5,6 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UnifiedPhysics>true</UnifiedPhysics>
+    <UnifiedGodot>true</UnifiedGodot>
   </PropertyGroup>
   <Import Project="../../Unified.props" />
+  <ItemGroup>
+    <Compile Remove="Simulation/**/*.cs;Server/**/*.cs" />
+    <ProjectReference Include="Simulation/Playground.Simulation.csproj" />
+  </ItemGroup>
 </Project>

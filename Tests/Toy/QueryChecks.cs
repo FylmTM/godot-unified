@@ -3,22 +3,10 @@ using static Unified.Tests.Assertions;
 
 namespace Toy;
 
-internal static partial class QueryChecks {
+internal static class QueryChecks {
     private readonly struct Blocked;
     private readonly record struct Poison(int Damage);
     private enum Status : byte { Healthy, Poisoned }
-
-    [Filter]
-    private ref partial struct Target {
-        public readonly Entity Entity;
-        public ref readonly Poison Effect;
-        public ref Score Health;
-    }
-
-    [Filter]
-    private ref partial struct CureTarget {
-        public ref Status Status;
-    }
 
     public static void Run() {
         Membership();
@@ -35,9 +23,10 @@ internal static partial class QueryChecks {
         var target = frame.Create();
         frame.Add(target, Status.Poisoned);
         frame.Create();
-        foreach (var match in frame.Query<CureTarget>()) {
-            Check(match.Status == Status.Poisoned);
-            match.Status = Status.Healthy;
+        foreach (var id in frame.Query().With<Status>()) {
+            ref var status = ref frame.Edit<Status>(id);
+            Check(status == Status.Poisoned);
+            status = Status.Healthy;
         }
         Check(frame.Read<Status>(target) == Status.Healthy);
     }
@@ -60,10 +49,12 @@ internal static partial class QueryChecks {
         var added = Spawn(f);
         f.Remove<Poison>(added);
         f.Add<Blocked>(revived);
-        var query = f.Query<Target>().With<Score>().Without<Blocked>();
+        var query = f.Query().With<Score, Poison>().With<Score>().Without<Blocked>();
         var seen = new List<Entity>();
         foreach (var target in query) {
-            var e = target.Entity;
+            var e = target;
+            ref readonly var effect = ref f.Read<Poison>(e);
+            ref var health = ref f.Edit<Score>(e);
             seen.Add(e);
             if (e == a) {
                 f.Remove<Poison>(c);
@@ -71,7 +62,7 @@ internal static partial class QueryChecks {
                 f.Add<Blocked>(blocked);
                 f.Set(added, new Poison(2));
                 f.Set(a, new Poison(4));
-                Check(target.Effect.Damage == 4);
+                Check(effect.Damage == 4);
                 foreach (var nested in f.Query().With<Score, Poison>()) {
                     if (nested == a) {
                         f.Destroy(d);
@@ -85,7 +76,7 @@ internal static partial class QueryChecks {
                 f.Remove<Poison>(c);
                 f.Add(c, new Poison(6));
             }
-            target.Health.Points -= target.Effect.Damage;
+            health.Points -= effect.Damage;
             f.Remove<Poison>(e);
         }
         Check(seen.SequenceEqual([a, b, c]));
@@ -93,10 +84,10 @@ internal static partial class QueryChecks {
         Check(f.Read<Score>(c).Points == 4);
         seen.Clear();
         foreach (var target in query) {
-            seen.Add(target.Entity);
+            seen.Add(target);
         }
         Check(seen.Count == 3 && seen[0].Index == d.Index && seen[1] == revived && seen[2] == added);
-        Throws<ArgumentException>(() => f.Query<Target>().Without<Score>());
+        Throws<ArgumentException>(() => f.Query().With<Score, Poison>().Without<Score>());
         Throws<ArgumentException>(() => f.Query().Without<Score>().With<Score>());
         foreach (bool reverse in new[] { false, true }) {
             var plan = reverse ? f.Query().With<Poison, Score>() : f.Query().With<Score, Poison>();
@@ -164,7 +155,7 @@ internal static partial class QueryChecks {
             break;
         }
         Throws<OperationCanceledException>(() => {
-            foreach (var _ in frame.Query<Target>()) {
+            foreach (var _ in frame.Query().With<Score, Poison>()) {
                 throw new OperationCanceledException();
             }
         });
@@ -201,7 +192,7 @@ internal static partial class QueryChecks {
         f.Destroy(c);
         using var saved = new OwnedFrame();
         f.CopyTo(saved);
-        var plan = f.Query<Target>();
+        var plan = f.Query().With<Score, Poison>();
         int visits = 0;
         foreach (var target in plan) {
             visits++;
@@ -209,7 +200,8 @@ internal static partial class QueryChecks {
                 Spawn(f);
             }
             f.Add<Blocked>(a);
-            target.Health.Points++;
+            ref var health = ref f.Edit<Score>(target);
+            health.Points++;
             int count = 0;
             foreach (var _ in plan) {
                 count++;
@@ -224,7 +216,7 @@ internal static partial class QueryChecks {
         Check(f.Create() == saved.Create());
         visits = 0;
         foreach (var e in plan) {
-            Check(e.Entity == a);
+            Check(e == a);
             visits++;
         }
         Check(visits == 1);
@@ -240,11 +232,11 @@ internal static partial class QueryChecks {
         for (int pass = 0; pass < 100; pass++) {
             var expected = entities.Where(Matches).ToArray();
             int next = 0;
-            foreach (var target in frame.Query<Target>().Without<Blocked>()) {
+            foreach (var target in frame.Query().With<Score, Poison>().Without<Blocked>()) {
                 while (next < expected.Length && !Matches(expected[next])) {
                     next++;
                 }
-                Check(next < expected.Length && target.Entity == expected[next++]);
+                Check(next < expected.Length && target == expected[next++]);
                 int i = random.Next(entities.Length);
                 var e = entities[i];
                 switch (random.Next(5)) {

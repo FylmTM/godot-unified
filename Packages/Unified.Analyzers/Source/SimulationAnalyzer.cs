@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace Unified.Generators;
+namespace Unified.Analyzers;
 
 // Opt in per simulation folder. A Godot project can contain both rules and views.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]

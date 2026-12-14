@@ -8,7 +8,7 @@ public partial class Main : Control {
     private const double DelaySeconds = 0.65;
     private readonly CardButton[] _cards = new CardButton[2 * Deck.HandSize];
     private readonly Play[] _plays = new Play[2];
-    private Session<Play, Outcome> _session = null!;
+    private Match<Encounter, Play, Outcome> _match = null!;
     private readonly Button _resolve = new() { Position = new(485, 602), Size = new(310, 54) };
     private readonly CheckButton _delay = new() { Position = new(65, 607), Text = "Delay P2", ButtonPressed = true };
     private double _waiting;
@@ -39,11 +39,14 @@ public partial class Main : Control {
         }
     }
 
-    public override void _ExitTree() => _session.Dispose();
+    public override void _ExitTree() => _match.Dispose();
 
-    private void Restart() {
-        _session?.Dispose();
-        _session = Encounter.Start();
+    private void Restart() => Begin(Encounter.Start());
+
+    private void Begin(Match<Encounter, Play, Outcome> match) {
+        _match?.Dispose();
+        _match = match;
+        _saveStatus = "";
         _waiting = 0;
         Array.Clear(_plays);
         ShowTurn();
@@ -55,6 +58,8 @@ public partial class Main : Control {
         }
         if (key.Keycode == Key.R) {
             Restart();
+        } else if (key.Keycode is Key.F5 or Key.F9) {
+            Bookmark(key.Keycode, ProjectSettings.GlobalizePath("user://emberwatch.sav"));
         } else if (key.Keycode == Key.Enter) {
             Resolve();
         } else {
@@ -73,7 +78,7 @@ public partial class Main : Control {
         }
         ref var choice = ref _plays[index / Deck.HandSize];
         int slot = index % Deck.HandSize + 1;
-        var state = _session.Verified.Singleton<Encounter>();
+        var state = _match.Verified;
         choice = choice.Slot == slot ? default : new Play(state.Round, slot);
         ShowTurn();
     }
@@ -82,14 +87,15 @@ public partial class Main : Control {
         if (_resolve.Disabled) {
             return;
         }
-        int tick = _session.Verified.Tick + 1;
-        _session.Submit(tick, 0, _plays[0]);
+        _saveStatus = "";
+        int tick = _match.Session.Verified.Tick + 1;
+        _match.Session.Submit(tick, 0, _plays[0]);
         if (_delay.ButtonPressed) {
             _waiting = DelaySeconds;
         } else {
-            _session.Submit(tick, 1, _plays[1]);
+            _match.Session.Submit(tick, 1, _plays[1]);
         }
-        _session.Advance();
+        _match.Session.Advance();
         if (_waiting == 0) {
             Array.Clear(_plays);
         }
@@ -102,15 +108,15 @@ public partial class Main : Control {
         }
         _waiting = Math.Max(0, _waiting - delta);
         if (_waiting == 0) {
-            _session.Submit(_session.Predicted.Tick, 1, _plays[1]);
-            _session.Reconcile();
+            _match.Session.Submit(_match.Session.Predicted.Tick, 1, _plays[1]);
+            _match.Session.Reconcile();
             Array.Clear(_plays);
             ShowTurn();
         }
     }
 
     private void ShowTurn() {
-        var state = _session.Verified.Singleton<Encounter>();
+        var state = _match.Verified;
         bool pending = _waiting > 0;
         _resolve.Disabled = pending || state.Finished;
         _delay.Disabled = pending;

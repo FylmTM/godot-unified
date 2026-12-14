@@ -5,9 +5,10 @@ heroes, wisps and bolts. The game declares its state in one struct and
 reserves three tables during initialization. A bolt keeps a `Handle<Wisp>`.
 If its target dies and another wisp takes the slot, the bolt expires.
 
-Use tables for collections whose members have the same fields. The
-[component API](Gameplay.md) also supports actors that acquire different
-sets of components at runtime. Both use the same [session](Frames.md).
+The [gameplay guide](Gameplay.md) shows when to use a field, an inline
+array or a table. Keep each value that changes a future tick in this
+state, including timers, random streams and the active level ID. Share
+immutable rules and levels between checkpoints.
 
 ## Authoring
 
@@ -87,9 +88,9 @@ needs separate storage.
   The automatic digest includes these details.
 - State, table rows, inputs and events must be unmanaged. At startup the
   match checks nested fields and rejects floating point, decimal, native-sized
-  integers, pointers and auto layout. Use integer-backed values. This check
-  does not inspect arithmetic inside methods, captured configuration or
-  components added separately via `frame.Frame`.
+  integers, pointers and auto layout in gameplay data. Use integer-backed
+  values. The [solver](Physics.md) owns its own numeric types. The layout
+  check cannot inspect arithmetic inside methods or captured configuration.
 
 [Toy checks](../Tests/Toy/StateChecks.cs) cover reuse during nested loops,
 replacement players and replay after a discarded population spike.
@@ -102,20 +103,53 @@ ulong digest = StateHash.Match(session.Verified);
 
 [Beacon](../Examples/Beacon/Simulation/Network.cs) passes this method to
 the network protocol. It includes the tick, player assignments, match
-fields, tables, entity allocation state and active components. An empty
-component pool left by a discarded prediction has no effect. Component
-types are ordered by name across processes. Private fields and inline
+fields, tables and their allocation state. Private fields and inline
 arrays count. Padding, property getters, pending inputs and emitted
 events are outside the digest. Check ordered events separately in tests.
 
 Field readers compile on first use. Call the digest once during setup to
-prepare the current types. A new component type can still incur this
-cost mid-game. This path targets untrimmed .NET 11 desktop builds with
+prepare the current types. This path targets untrimmed .NET 11 desktop builds with
 matching game schemas. Change the protocol version when the schema changes.
 The hash detects accidental disagreements and has no authentication role.
 
-Unsupported frame extensions, including native physics, require a custom
-digest. Include all state affecting future ticks. For a table, combine
+For a custom digest, include all state affecting future ticks. For a table, combine
 `AppendLayout`, each live handle and its fields in iteration order.
 Use `StateHash.AddValue` to include an integer-backed struct in a custom
 digest or rules identifier. Use inline arrays for fixed collections.
+
+## Saving a verified turn
+
+In [Deckbuilder](../Examples/Deckbuilder/View/Bookmark.cs), press F5 to
+save the last completed round to `user://emberwatch.sav`. Press F9 to
+resume it. Saving while the second card is in transit keeps the previous
+round. Loading clears both selections and cancels any pending delivery.
+A failed load leaves the current match running.
+
+Use `Unified.Net.Snapshot` with the game's `Protocol<TInput>`. Deckbuilder
+counts one tick per round. Its [input codec](../Examples/Deckbuilder/Simulation/Encounter.cs)
+writes the round and hand slot. Change the rules ID when the costs,
+resolution order, starting decks or input format change.
+
+```csharp
+using (var output = File.Create(path)) {
+    Snapshot.Save(output, match.Session, protocol);
+}
+
+using var resumed = Encounter.Start();
+using (var input = File.OpenRead(path)) {
+    Snapshot.Load(input, resumed.Session, protocol);
+}
+```
+
+The streams belong to the caller. Write to a temporary file before
+replacing the last good save. Load into a fresh match with the same
+initializer and protocol, then replace the live match only on success.
+The save includes player assignments, the previous verified inputs for
+prediction, private fields, inline arrays and table allocation order.
+Past events stay silent. A recording is still useful to watch the turns
+that led to the save or restore a game with native physics.
+
+The [headless check](../Examples/Deckbuilder/Checks/Check.cs) saves during
+a prediction, resolves another round, reloads during a later prediction
+and repeats the same choices. It compares both draw piles and the state
+digest after continuing, then tries a truncated file.

@@ -7,7 +7,7 @@ the preceding state, replays the affected ticks and corrects the winner.
 
 ## Ownership
 
-Gameplay accesses [game-owned tables](State.md) and [components](Gameplay.md)
+Gameplay accesses [game-owned tables](State.md) and [components](Storage.md)
 through the current frame. Both use the same session and checkpoints.
 
 The session owns the live frame and rollback checkpoints. Test gameplay by
@@ -21,17 +21,18 @@ the next callback, and C# cannot revoke a component reference already in
 use. Keep entity handles and resolve them again instead.
 
 The host drives the session. In [Minimal](../Examples/Minimal/View/Main.cs),
-`Step` submits input and advances the session. `Present` reads the result.
+`Step` supplies controls and calls the host’s `Tick`. `Present` reads the result.
 An entity view or HUD needs only the current read-only frame or values
 copied from it. Keep values such as a displayed pose between render updates
 and reacquire the frame when reading simulation state again.
 
 ## Driving a session
 
-1. Construct `Session<TInput, TEvent>` with a fixed slot count and two game
-   methods. Initialization runs once at tick zero. Each update sees a
-   `Frame<TInput, TEvent>` for one tick, starting at one. Use zero-based
-   player slots. The host chooses how often to advance.
+1. Construct `Match<TState, TInput, TEvent>` with a slot count, an initializer
+   and an update. Initialization runs once at tick zero. Each update sees a
+   `GameFrame<TState, TInput, TEvent>` for one tick, starting at one.
+   In a headless test, drive `match.Session` directly. In Godot, let
+   [the host](Views.md) manage it.
 2. Submit final values with `Submit(tick, slot, input)`. Batch deliveries
    in any order within the prediction window. Duplicates and already verified
    ticks return false. Conflicting final values for an unverified tick throw.
@@ -71,7 +72,8 @@ slot. Submit the occupant and controls together for every slot and tick.
 
 ```csharp
 PlayerRef[] players = [alice, default];
-using var session = new Session<Input, Reward>(players, Initialize, Update);
+using var match = new Match<GameState, Input, Reward>(players, Initialize, Update);
+var session = match.Session;
 session.Submit(1, 0, bob, input);
 session.Submit(1, 1, default, default);
 session.Advance();
@@ -98,11 +100,10 @@ replay. A player can request a dash even when it is on cooldown.
 
 The session checks that default inputs and events compare equal to themselves
 before initialization. This catches records containing inline arrays without
-custom equality. For two plays in a tick, try
-`readonly record struct Play(int First, int Second)` and resolve them in order.
-Inline arrays are fine for ordinary components. Prefer quantized integer axes
-for inputs. Float equality treats positive and negative zero as equal even
-when a gameplay calculation could distinguish them.
+custom equality. Use `CommandBatch<T>` to put up to four ordered requests
+in an input. [The shop test](../Tests/Toy/CommandChecks.cs) delivers
+duplicates, handles a full batch and corrects who paid for a purchase.
+The host can defer a fifth request or reject it explicitly.
 
 The default predictor repeats the last value, starting from `default`.
 For a mix of continuous and edge-triggered actions, explicitly clear the
@@ -112,7 +113,7 @@ keeps moving without repeating Dash. A turn-based game can predict
 a play names a round and a hand slot. A stale selection cannot spend a
 newly drawn card. Players share a pool of focus, so gameplay defines which
 player gets first pick. Preview runs the same rule on a copy of the encounter.
-Consider a separate command queue if actions need independent delivery.
+Keep one-shot requests pending in the host until it accepts the input.
 
 ## Events
 
@@ -127,7 +128,8 @@ the location of a destroyed pickup in its event if the view needs it.
 After a batch, corrections are delivered in tick order before confirmations.
 The predicted view then represents the end of replay. During each confirmation
 the verified view is at the event's tick. Only the contiguous prefix with
-all inputs known becomes verified. A confirmed event cannot be retracted.
+all inputs known becomes verified. A confirmed event cannot be retracted. On a verified finish the Godot host
+retracts speculative events beyond the final tick and discards later poses.
 
 ## What survives correction
 
@@ -136,7 +138,7 @@ checkpoint and up to eight predicted ticks by default. Saving every tick
 costs time and memory but lets a correction start immediately before the
 first mismatch. A matching input needs no replay.
 
-The session saves the tick, [component values](Storage.md), membership,
+The session saves the tick, typed state and tables, [component values](Storage.md), membership,
 generations, free slot order and frame extensions. Each destination reuses
 its own capacity. The copies are for use within a process.
 

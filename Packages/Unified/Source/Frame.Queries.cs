@@ -26,11 +26,7 @@ public partial class Frame {
     private long _compositionVersion;
     private int WordCount => ((_next - 1) >> 6) + 1;
 
-    public Query<Entity> Query() => new(this, null);
-    public Query<T> Query<T>() where T : IQueryResult<T>, allows ref struct {
-        RequireWrite();
-        return T.Select(new Query<T>(this, null));
-    }
+    public Query Query() => new(this, null);
 
     internal void EnsureNoQueries() {
         if (_depth != 0) {

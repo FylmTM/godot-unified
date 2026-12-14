@@ -1,0 +1,36 @@
+{
+  "identity": "Unified.Godot.Game",
+  "name": "Unified Godot game",
+  "shortName": "unified-game",
+  "author": "Unified",
+  "classifications": [ "Godot", "Game" ],
+  "sourceName": "Minimal",
+  "preferNameDirectory": true,
+  "tags": { "language": "C#", "type": "project" },
+  "symbols": {
+    "checkout": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "Path from the new game directory to the Unified checkout.",
+      "defaultValue": "../godot-unified",
+      "replaces": "../.."
+    },
+    "packageVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "description": "Pin Unified.Godot from a configured NuGet feed instead of using a checkout.",
+      "defaultValue": "",
+      "replaces": "PACKAGE_VERSION"
+    }
+  },
+  "sources": [
+    { "include": [ "Checks/*.cs", "Simulation/*.cs", "View/*.cs", "View/*.tscn", "project.godot" ] },
+    { "source": "./.template.config/common", "rename": { "gitignore": ".gitignore", "editorconfig": ".editorconfig" } },
+    { "condition": "(packageVersion == \"\")", "include": [ "Minimal.csproj", "Minimal.slnx" ] },
+    {
+      "condition": "(packageVersion != \"\")",
+      "source": "./.template.config/package",
+      "rename": { "project": "Minimal.csproj", "solution": "Minimal.slnx" }
+    }
+  ]
+}

@@ -84,7 +84,7 @@ public readonly partial struct ReadOnlyFrame {
     public ref readonly T Read<T>(Entity entity) where T : unmanaged => ref Source.Read<T>(entity);
     public ref readonly T Singleton<T>() where T : unmanaged => ref Source.ResolveSingleton<T>();
     public bool TryRead<T>(Entity entity, out T value) where T : unmanaged => Source.TryRead(entity, out value);
-    public Query<Entity> Query() => Source.Query();
+    public Query Query() => Source.Query();
 }
 
 public readonly record struct TickEvent<T>(int Tick, int Index, T Value) where T : unmanaged;

@@ -1,9 +1,13 @@
 <Project>
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified/Unified.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Godot/Unified.Godot.csproj"
+                      Condition="'$(UnifiedGodot)' == 'true' and '$(MSBuildProjectName)' != 'Unified.Godot'" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Physics/Unified.Physics.csproj"
                       Condition="'$(UnifiedPhysics)' == 'true' and '$(MSBuildProjectName)' != 'Unified.Physics'" />
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Generators/Unified.Generators.csproj"
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Physics.Godot/Unified.Physics.Godot.csproj"
+                      Condition="'$(UnifiedPhysics)' == 'true' and '$(UnifiedGodot)' == 'true' and '$(MSBuildProjectName)' != 'Unified.Physics'" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Packages/Unified.Analyzers/Unified.Analyzers.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

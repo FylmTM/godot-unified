@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using Unified;
+using Unified.Net;
+using Tick = Unified.GameFrame<Deckbuilder.Encounter, Deckbuilder.Play, Deckbuilder.Outcome>;
 
 namespace Deckbuilder;
 
@@ -7,7 +10,24 @@ internal enum Card { Ember, Ward, Flare, Forge, Inferno }
 internal enum ActionResult { Pass, Played, OutOfFocus, Invalid }
 
 // Zero means pass, including the default input. Hand slots in commands are one-based.
-internal readonly record struct Play(int Round, int Slot);
+internal readonly record struct Play(int Round, int Slot) : IGameInput<Play> {
+    public static int Size => sizeof(int) + sizeof(byte);
+
+    public void Encode(Span<byte> destination) {
+        BinaryPrimitives.WriteInt32LittleEndian(destination, Round);
+        destination[sizeof(int)] = checked((byte)Slot);
+    }
+
+    public static Play Decode(ReadOnlySpan<byte> source) {
+        int round = BinaryPrimitives.ReadInt32LittleEndian(source);
+        int slot = source[sizeof(int)];
+        if (round < 0 || slot > Deck.HandSize || (round == 0) != (slot == 0)) {
+            throw new InvalidDataException("Invalid saved play.");
+        }
+        return new Play(round, slot);
+    }
+}
+
 internal readonly record struct Outcome(ActionResult Left, ActionResult Right, int Focus, int Strike, int Guard, int Lost);
 
 [InlineArray(Deck.Size)]
@@ -95,20 +115,20 @@ internal struct Encounter {
         return new Outcome(a, b, focus, strike, guard, lost);
     }
 
-    public static Session<Play, Outcome> Start() => new(2, Initialize, Update, predict: static _ => default);
+    public static Match<Encounter, Play, Outcome> Start() => new(2, Initialize, Update, predict: static _ => default);
 
-    private static void Initialize(Frame frame) {
-        frame.Add(frame.Create(), new Encounter {
+    private static void Initialize(Tick frame) {
+        frame.State = new Encounter {
             Round = 1,
             Keep = MaxKeep,
             Frost = MaxFrost,
             Left = new Deck(Card.Flare, Card.Ward, Card.Inferno, Card.Forge, Card.Ember, Card.Ward),
             Right = new Deck(Card.Ember, Card.Forge, Card.Ward, Card.Flare, Card.Inferno, Card.Ember)
-        });
+        };
     }
 
-    private static void Update(Frame<Play, Outcome> frame) {
-        ref var state = ref frame.Singleton<Encounter>();
+    private static void Update(Tick frame) {
+        ref var state = ref frame.State;
         if (!state.Finished) {
             frame.Emit(state.Resolve(frame.Input(0), frame.Input(1)));
         }

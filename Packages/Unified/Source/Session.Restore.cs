@@ -53,6 +53,35 @@ public sealed partial class Session<TInput, TEvent> {
         Run(false, validate);
     }
 
+    // The referee ended the game. A fast client may already have shown later actions.
+    internal void DiscardPredictions() {
+        EnsureIdle();
+        int last = _live.Tick;
+        if (last == _verified) {
+            return;
+        }
+        _executing = true;
+        try {
+            _live.InvalidateBorrows();
+            At(_verified).State.CopyTo(_live);
+            _dirty = 0;
+            for (int tick = _verified; tick < last;) {
+                var slot = At(++tick);
+                if (Retracted != null) {
+                    for (int i = 0; i < slot.Events.Count; i++) {
+                        Retracted(new TickEvent<TEvent>(tick, i, slot.Events[i]));
+                    }
+                }
+                slot.Retire();
+            }
+        } catch {
+            _faulted = true;
+            throw;
+        } finally {
+            _executing = false;
+        }
+    }
+
     internal void Seed(int tick, ReadOnlySpan<PlayerRef> roster, ReadOnlySpan<TInput> inputs) {
         _verified = _live.Tick = tick;
         roster.CopyTo(_live.Roster);

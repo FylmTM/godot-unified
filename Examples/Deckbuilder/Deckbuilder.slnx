@@ -6,5 +6,5 @@
   </Configurations>
   <Project Path="Deckbuilder.csproj" />
   <Project Path="../../Packages/Unified/Unified.csproj" />
-  <Project Path="../../Packages/Unified.Generators/Unified.Generators.csproj" />
+  <Project Path="../../Packages/Unified.Analyzers/Unified.Analyzers.csproj" />
 </Solution>

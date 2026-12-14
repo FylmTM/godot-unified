@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[sub_resource type="PhysicsMaterial" id="rubber"]
+friction = 0.25
+bounce = 0.9
+
+[sub_resource type="CylinderShape3D" id="post"]
+radius = 0.48
+height = 1.6
+
+[sub_resource type="BoxShape3D" id="rail"]
+size = Vector3(1.6, 1, 0.3)
+
+[sub_resource type="CapsuleShape3D" id="pin"]
+radius = 0.35
+height = 1.8
+
+[sub_resource type="SphereShape3D" id="orb"]
+radius = 0.6
+
+[sub_resource type="NavigationMesh" id="lane"]
+vertices = PackedVector3Array(-6, 0, -0.75, -6, 0, 0.75, 0, 0, 0.75, 0, 0, -0.75, 0, 0, -0.75, 0, 0, 0.75, 6, 0, 0.75, 6, 0, -0.75)
+polygons = [PackedInt32Array(0, 1, 2, 3), PackedInt32Array(4, 5, 6, 7)]
+
+[node name="Bumpers" type="Node3D"]
+
+[node name="Launcher" type="Marker3D" parent="."]
+position = Vector3(-5.6, 0.65, 0.35)
+metadata/unified_kind = "launcher"
+metadata/unified_impulse = Vector3(36, 0, 0)
+
+[node name="Bank" type="StaticBody3D" parent="."]
+position = Vector3(0, 0.8, 0)
+physics_material_override = SubResource("rubber")
+
+[node name="Post" type="CollisionShape3D" parent="Bank"]
+position = Vector3(-2, 0, -1.6)
+shape = SubResource("post")
+
+[node name="Rail" type="CollisionShape3D" parent="Bank"]
+position = Vector3(4.5, -0.3, 1.65)
+rotation = Vector3(0, -0.55, 0)
+scale = Vector3(1.25, 1, 1)
+shape = SubResource("rail")
+
+[node name="Pin" type="CollisionShape3D" parent="Bank"]
+position = Vector3(-2, 0.1, 1.6)
+shape = SubResource("pin")
+
+[node name="Orb" type="CollisionShape3D" parent="Bank"]
+position = Vector3(4.5, -0.2, -1.6)
+shape = SubResource("orb")
+
+[node name="Lane" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("lane")

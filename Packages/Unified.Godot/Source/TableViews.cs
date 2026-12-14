@@ -1,0 +1,83 @@
+using Godot;
+
+namespace Unified.Godot;
+
+/// <summary>One scene-owned node per live handle. Rebind pooled nodes on spawn, despawn or prediction changes.</summary>
+public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node {
+    public delegate void Draw(TNode node, Handle<T> id, in T row, bool spawned);
+
+    private readonly Node _parent;
+    private readonly Func<TNode> _create;
+    private readonly Draw _draw;
+    private readonly Dictionary<Handle<T>, TNode> _active = [];
+    private readonly Stack<(TNode Node, Node.ProcessModeEnum Mode)> _pool = [];
+
+    public TableViews(Node parent, Func<TNode> create, Draw draw) {
+        _parent = parent;
+        _create = create;
+        _draw = draw;
+    }
+
+    public int Count => _active.Count;
+    public event Action<TNode, Handle<T>>? Released;
+
+    /// <summary>Call once each render with the latest rows from the chosen timeline. Keep no borrowed rows.</summary>
+    public void Present(TableReader<T> rows) {
+        foreach (var (id, node) in _active) {
+            if (!rows.Contains(id)) {
+                Release(id, node);
+            }
+        }
+        foreach (var id in rows) {
+            bool spawned = !_active.TryGetValue(id, out var node);
+            if (spawned) {
+                node = Acquire();
+                _active.Add(id, node);
+            }
+            _draw(node!, id, rows.Read(id), spawned);
+            if (spawned) {
+                node!.ResetPhysicsInterpolation();
+            }
+        }
+    }
+
+    /// <summary>Forget identities on restart or snapshot recovery, even when the new match reuses handles.</summary>
+    public void Reset() {
+        foreach (var (id, node) in _active) {
+            Release(id, node);
+        }
+    }
+
+    private TNode Acquire() {
+        if (_pool.TryPop(out var entry)) {
+            entry.Node.ProcessMode = entry.Mode;
+            SetVisible(entry.Node, true);
+            return entry.Node;
+        }
+        var node = _create();
+        _parent.AddChild(node);
+        SetVisible(node, true);
+        return node;
+    }
+
+    private void Release(Handle<T> id, TNode node) {
+        _active.Remove(id);
+        Released?.Invoke(node, id);
+        _pool.Push((node, node.ProcessMode));
+        node.ProcessMode = Node.ProcessModeEnum.Disabled;
+        SetVisible(node, false);
+    }
+
+    private static void SetVisible(TNode node, bool visible) {
+        switch (node) {
+            case Node3D model:
+                model.Visible = visible;
+                break;
+            case CanvasItem sprite:
+                sprite.Visible = visible;
+                break;
+            default:
+                throw new InvalidOperationException("Use a Node3D or CanvasItem as the view root.");
+        }
+    }
+}

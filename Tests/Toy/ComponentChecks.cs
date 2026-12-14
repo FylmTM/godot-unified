@@ -4,6 +4,9 @@ using static Unified.Tests.Assertions;
 
 namespace Toy;
 
+internal record struct Position(int X);
+internal record struct Score(int Points);
+
 internal static class ComponentChecks {
     private readonly record struct Poison(int Damage);
 
