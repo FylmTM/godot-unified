@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+config/name="Drift"
+run/main_scene="res://View/Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[dotnet]
+project/assembly_name="Drift"
+
+[physics]
+common/physics_ticks_per_second=64
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+anti_aliasing/quality/msaa_2d=2
+environment/defaults/default_clear_color=Color(0.035, 0.043, 0.086, 1)
