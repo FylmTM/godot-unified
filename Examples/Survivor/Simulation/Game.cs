@@ -16,13 +16,8 @@ public static class Game {
     private const ulong SpawnKey = 1;
 
     /// <summary>The game's name, version, input format, state layout and the arena's content.</summary>
-    public static Protocol<Controls> Protocol(ArenaLevel level) {
-        var named = new Protocol<Controls>("Survivor", Version, Hz, Slots, state: typeof(ArenaState));
-        StateHash key = default;
-        key.Add(named.Rules);
-        key.Add(level.ContentHash);
-        return new Protocol<Controls>(key.Value, Hz, Slots, StateHash.Match);
-    }
+    public static Protocol<Controls> Protocol(ArenaLevel level) =>
+        new("Survivor", Version, Hz, Slots, state: typeof(ArenaState), content: level.ContentHash);
 
     /// <summary>
     /// A match with a changing roster. Pass the starting players, or none for a game that players join. The tuning

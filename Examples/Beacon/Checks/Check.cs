@@ -27,6 +27,7 @@ public partial class Main {
         CheckRooms();
         CheckReplayControls();
         CheckViews();
+        CheckEntityViews();
         CheckStalledInput();
         CheckListen(RoomTransport.Tcp);
         CheckListen(RoomTransport.Datagram);
@@ -125,6 +126,62 @@ public partial class Main {
             }
         } finally {
             root.Free();
+        }
+    }
+
+    private readonly record struct Foe(int Health);
+
+    // A predictor that spawns and then destroys foes the verified frames do not have yet.
+    private void CheckEntityViews() {
+        const int Hold = 0;
+        const int Spawn = 1;
+        const int Clear = 2;
+        int guess = Hold;
+        using var session = new Session<int>(
+            1,
+            frame => frame.Add(frame.Create(), new Foe(3)),
+            frame => {
+                if (frame.Input(new PlayerRef(1)) == Spawn) {
+                    frame.Add(frame.Create(), new Foe(1));
+                } else if (frame.Input(new PlayerRef(1)) == Clear) {
+                    foreach (var foe in frame.Query().With<Foe>()) {
+                        frame.Destroy(foe);
+                    }
+                }
+            },
+            predict: _ => guess
+        );
+        var root = new Node3D();
+        AddChild(root);
+        try {
+            var plain = new EntityViews<Foe, MeshInstance3D>(root, () => new MeshInstance3D(), Ignore);
+            var cautious = new EntityViews<Foe, MeshInstance3D>(root, () => new MeshInstance3D(), Ignore);
+            void Present() {
+                plain.Present(session.Predicted);
+                cautious.Present(session.Predicted, session.Verified);
+            }
+            guess = Spawn;
+            session.Advance();
+            Present();
+            Expect(plain.Count == 2 && cautious.Count == 1, "A predicted foe should wait for confirmation.");
+            guess = Clear;
+            session.Submit(1, 0, Hold);
+            session.Reconcile();
+            session.Advance();
+            Present();
+            Expect(plain.Count == 0 && cautious.Count == 1, "A confirmed foe should stay until its removal is confirmed.");
+            session.Submit(2, 0, Clear);
+            session.Reconcile();
+            Present();
+            Expect(cautious.Count == 0, "A confirmed removal should release the foe.");
+        } finally {
+            root.Free();
+        }
+        static void Ignore(MeshInstance3D node, Entity entity, in Foe foe, bool spawned) { }
+        static void Expect(bool condition, string failure) {
+            if (!condition) {
+                throw new InvalidOperationException(failure);
+            }
         }
     }
 

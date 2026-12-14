@@ -52,7 +52,7 @@ public sealed class ArenaLevel {
                 throw new InvalidDataException($"{marker.Path} needs a free slot below {Game.Slots}.");
             }
             placed[slot] = true;
-            Spawns[slot] = Fix3Of(marker.Position);
+            Spawns[slot] = Fix3.FromVector3(marker.Position);
         }
         if (Array.IndexOf(placed, false) >= 0) {
             throw new InvalidDataException("The arena needs one spawn marker per slot.");
@@ -66,9 +66,7 @@ public sealed class ArenaLevel {
     public ItemKind KindAt(int spot) => _items[spot].Kind == "barrel" ? ItemKind.Barrel : ItemKind.Crate;
     internal LevelMarker ItemAt(int spot) => _items[spot];
 
-    private static Fix Quantize(float value) => Fix.FromRaw((long)MathF.Round(value * Fix.Scale));
-    internal static Fix2 Fix2Of(float x, float z) => new(Quantize(x), Quantize(z));
-    internal static Fix3 Fix3Of(Vector3 value) => new(Quantize(value.X), Quantize(value.Y), Quantize(value.Z));
+    internal static Fix2 Fix2Of(float x, float z) => new(Fix.FromSingle(x), Fix.FromSingle(z));
 }
 
 /// <summary>
@@ -99,7 +97,7 @@ public static class Bodies {
 
     public static void Step(Frame frame) => frame.Physics().Step(StepTime);
 
-    public static Fix3 Position(in BodyState pose) => ArenaLevel.Fix3Of(pose.Position);
+    public static Fix3 Position(in BodyState pose) => Fix3.FromVector3(pose.Position);
 
     /// <summary>An upright capsule that never tips over, standing at the spot.</summary>
     public static Entity AddPlayer(Frame frame, Fix3 spot) {

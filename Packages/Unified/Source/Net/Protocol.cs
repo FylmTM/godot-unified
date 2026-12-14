@@ -43,9 +43,17 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
     /// <summary>
     /// Fingerprint the game by name, version, input format and, when given, the layout of its state type including
     /// table rows. Change the version whenever the rules change, so an old build refuses a new room instead of diverging.
+    /// Pass a hash of content the rules read, such as a baked level, so peers with a different level refuse each other.
     /// </summary>
-    public Protocol(string game, string version, int tickRate, int slots, Func<ReadOnlyFrame, ulong>? digest = null, Type? state = null)
-        : this(Fingerprint(game, version, state), tickRate, slots, digest ?? StateHash.Match) { }
+    public Protocol(
+        string game,
+        string version,
+        int tickRate,
+        int slots,
+        Func<ReadOnlyFrame, ulong>? digest = null,
+        Type? state = null,
+        ulong content = 0
+    ) : this(Fingerprint(game, version, state, content), tickRate, slots, digest ?? StateHash.Match) { }
 
     public Protocol(ulong rules, int tickRate, int slots, Func<ReadOnlyFrame, ulong> digest) {
         ArgumentNullException.ThrowIfNull(digest);
@@ -58,7 +66,7 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         Digest = digest;
     }
 
-    private static ulong Fingerprint(string game, string version, Type? state) {
+    private static ulong Fingerprint(string game, string version, Type? state, ulong content) {
         ArgumentException.ThrowIfNullOrWhiteSpace(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         StateHash key = default;
@@ -67,6 +75,9 @@ public sealed class Protocol<TInput> where TInput : unmanaged, IEquatable<TInput
         key.Add(TInput.Layout);
         if (state != null) {
             key.Add(TypeLayout.Describe(state));
+        }
+        if (content != 0) {
+            key.Add(content);
         }
         return key.Value;
     }

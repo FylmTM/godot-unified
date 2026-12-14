@@ -150,6 +150,17 @@ event rather than from the node's release.
 _bosses.Present(views.Predicted.Read(state.Bosses), views.Verified.Read(state.Bosses));
 ```
 
+Entities work the same way with
+[EntityViews](../Packages/Unified.Godot/Source/EntityViews.cs), one node per
+entity with a component:
+
+```csharp
+_foes = new EntityViews<Foe, Node3D>(root, () => foe.Instantiate<Node3D>(), ShowFoe);
+
+// In the render pass, cautious like the bosses above
+_foes.Present(views.Predicted, views.Verified);
+```
+
 Nodes keep their binding while the same handle exists. When a row
 disappears, `Released` runs before the node is hidden and processing
 is disabled. Stop any independent tweens there. The next spawn can

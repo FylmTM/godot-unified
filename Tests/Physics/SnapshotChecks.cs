@@ -92,6 +92,7 @@ internal static class SnapshotChecks {
 
     public static void Run() {
         Warps();
+        DisabledVelocity();
         using var original = Start();
         Play(original, 1, Saved);
         using var saved = new MemoryStream();
@@ -139,6 +140,23 @@ internal static class SnapshotChecks {
             File.Delete(file);
         }
         Console.WriteLine($"Physics snapshot passed. {saved.Length} bytes continue in a fresh session and process, digest {expected[^1]:x16}.");
+    }
+
+    // A respawn that sets velocity before enabling its body learns why it failed.
+    private static void DisabledVelocity() {
+        string? message = null;
+        using var session = new Session<int>(1, frame => {
+            var world = frame.EnablePhysics(Vector3.Zero);
+            var ball = frame.Create();
+            world.Add(ball, Body.Sphere(Vector3.Zero, 0.5f));
+            world.SetEnabled(ball, false);
+            try {
+                world.SetVelocity(ball, Vector3.UnitX);
+            } catch (InvalidOperationException error) {
+                message = error.Message;
+            }
+        }, _ => { });
+        Check(message?.Contains("SetEnabled(entity, true)") == true, message ?? "SetVelocity on a disabled body succeeded");
     }
 
     // A respawn teleports. The view snaps when the placement tick changes, including when a correction undoes it.

@@ -34,6 +34,10 @@ public readonly record struct Fix2(Fix X, Fix Y) {
 public readonly record struct Fix3(Fix X, Fix Y, Fix Z) {
     public static Fix3 Zero => default;
 
+    /// <summary>Round a solver or level position to fixed point, component by component, as <see cref="Fix.FromSingle"/>.</summary>
+    public static Fix3 FromVector3(System.Numerics.Vector3 value) =>
+        new(Fix.FromSingle(value.X), Fix.FromSingle(value.Y), Fix.FromSingle(value.Z));
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Fix3 operator +(Fix3 a, Fix3 b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 

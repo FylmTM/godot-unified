@@ -197,7 +197,10 @@ public readonly partial struct PhysicsWorld {
     public void SetVelocity(Entity entity, Vector3 linear, Vector3 angular = default) {
         Validate(linear);
         Validate(angular);
-        Check(Native.Velocity(State.Edit(), Id(entity), linear, angular), entity);
+        if (Native.Velocity(State.Edit(), Id(entity), linear, angular) == 0) {
+            string reason = Read(entity).Enabled ? "" : " The body is disabled. Call SetEnabled(entity, true) first.";
+            throw new InvalidOperationException($"Physics SetVelocity failed for {entity}.{reason}");
+        }
     }
 
     public void SetEnabled(Entity entity, bool enabled) =>

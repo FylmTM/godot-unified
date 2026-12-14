@@ -6,15 +6,12 @@ namespace Unified.Godot;
 public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node {
     public delegate void Draw(TNode node, Handle<T> id, in T row, bool spawned);
 
-    private readonly Node _parent;
-    private readonly Func<TNode> _create;
+    private readonly NodePool<TNode> _pool;
     private readonly Draw _draw;
     private readonly Dictionary<Handle<T>, TNode> _active = [];
-    private readonly Stack<(TNode Node, Node.ProcessModeEnum Mode)> _pool = [];
 
     public TableViews(Node parent, Func<TNode> create, Draw draw) {
-        _parent = parent;
-        _create = create;
+        _pool = new(parent, create);
         _draw = draw;
     }
 
@@ -44,7 +41,7 @@ public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node 
                 continue;
             }
             if (spawned) {
-                node = Acquire();
+                node = _pool.Acquire();
                 _active.Add(id, node);
             }
             _draw(node!, id, rows.Read(id), spawned);
@@ -61,21 +58,30 @@ public sealed class TableViews<T, TNode> where T : unmanaged where TNode : Node 
         }
     }
 
-    private TNode Acquire() {
+    private void Release(Handle<T> id, TNode node) {
+        _active.Remove(id);
+        Released?.Invoke(node, id);
+        _pool.Release(node);
+    }
+}
+
+// Pooled view nodes: a released node is hidden and stops processing until a later spawn reuses it.
+internal sealed class NodePool<TNode>(Node parent, Func<TNode> create) where TNode : Node {
+    private readonly Stack<(TNode Node, Node.ProcessModeEnum Mode)> _pool = [];
+
+    internal TNode Acquire() {
         if (_pool.TryPop(out var entry)) {
             entry.Node.ProcessMode = entry.Mode;
             SetVisible(entry.Node, true);
             return entry.Node;
         }
-        var node = _create();
-        _parent.AddChild(node);
+        var node = create();
+        parent.AddChild(node);
         SetVisible(node, true);
         return node;
     }
 
-    private void Release(Handle<T> id, TNode node) {
-        _active.Remove(id);
-        Released?.Invoke(node, id);
+    internal void Release(TNode node) {
         _pool.Push((node, node.ProcessMode));
         node.ProcessMode = Node.ProcessModeEnum.Disabled;
         SetVisible(node, false);

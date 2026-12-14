@@ -18,6 +18,18 @@ public readonly record struct Fix : IComparable<Fix> {
     public static Fix FromRatio(long numerator, long denominator) => Divide((Int128)numerator << FractionBits, denominator);
     public static implicit operator Fix(int value) => new((long)value << FractionBits);
 
+    /// <summary>
+    /// Round a float from the native solver or a level file to the nearest fixed-point value. The same float bits give
+    /// the same result on every peer. Throws for a value that is not finite or does not fit.
+    /// </summary>
+    public static Fix FromSingle(float value) {
+        double scaled = Math.Round((double)value * Scale, MidpointRounding.ToEven);
+        if (!double.IsFinite(scaled) || Math.Abs(scaled) >= long.MaxValue) {
+            throw new ArgumentOutOfRangeException(nameof(value), value, "Expected a finite value that fits a Fix.");
+        }
+        return new((long)scaled);
+    }
+
     /// <summary>Discard the fractional part toward zero. Throws when the whole part won't fit.</summary>
     public int ToInt32() => checked((int)(Raw / Scale));
 
@@ -48,6 +60,8 @@ public readonly record struct Fix : IComparable<Fix> {
     public static Fix operator /(Fix a, Fix b) => FromRatio(a.Raw, b.Raw);
 
     public static Fix Abs(Fix value) => new(Math.Abs(value.Raw));
+    public static Fix Min(Fix a, Fix b) => a.Raw <= b.Raw ? a : b;
+    public static Fix Max(Fix a, Fix b) => a.Raw >= b.Raw ? a : b;
     public static Fix Clamp(Fix value, Fix min, Fix max) => new(Math.Clamp(value.Raw, min.Raw, max.Raw));
 
     /// <summary>Clamp progress to [0, 1] and round the weighted sum once.</summary>

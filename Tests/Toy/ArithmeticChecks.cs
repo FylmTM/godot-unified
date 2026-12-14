@@ -56,6 +56,13 @@ internal static class ArithmeticChecks {
         Check(Fix.One.Raw == 65_536 && Fix.FromRatio(1, 64).Raw == 1024);
         Check(Fix.FromRatio(3, -2).ToInt32() == -1 && Fix.FromRatio(-3, -2).ToSingle() == 1.5f);
         Check(Fix.FromRatio(1, 3).Raw == 21_845 && Fix.FromRatio(2, 3).Raw == 43_691);
+        // Solver floats round to the nearest raw step, ties to even, and refuse what does not fit.
+        Check(Fix.FromSingle(1.5f) == Fix.FromRatio(3, 2) && Fix.FromSingle(-0.25f).Raw == -16_384);
+        Check(Fix.FromSingle(1.5f / 65_536).Raw == 2 && Fix.FromSingle(0.5f / 65_536).Raw == 0);
+        Check(Fix3.FromVector3(new System.Numerics.Vector3(1, -2, 0.5f)) == new Fix3(1, -2, Fix.FromRatio(1, 2)));
+        Throws<ArgumentOutOfRangeException>(() => Fix.FromSingle(float.NaN));
+        Throws<ArgumentOutOfRangeException>(() => Fix.FromSingle(1e30f));
+        Check(Fix.Min(2, -3) == -3 && Fix.Max(2, -3) == 2);
         Check(Fix.FromRatio(long.MinValue, long.MinValue) == 1);
         Fix unit = Fix.FromRaw(1);
         Fix half = Fix.FromRatio(1, 2);

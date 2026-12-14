@@ -214,8 +214,9 @@ public sealed class Scenario<TState, TInput>
         }
         using var input = File.OpenRead(path);
         using var match = _start();
-        var playback = new Playback<TInput>(input, _protocol);
         try {
+            // A changed protocol, such as a new state layout or level, refuses the header.
+            var playback = new Playback<TInput>(input, _protocol);
             while (playback.Step(match.Session)) { }
         } catch (InvalidDataException error) {
             throw new ScenarioException(
