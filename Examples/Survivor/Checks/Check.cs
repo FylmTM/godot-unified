@@ -1,0 +1,401 @@
+using System.Diagnostics;
+using System.Net;
+using Godot;
+using Unified;
+using Unified.Godot;
+using Unified.Net;
+using Unified.Testing;
+using static Survivor.View.Driver;
+
+namespace Survivor.View;
+
+public partial class Main {
+    private const string CheckRecordPath = "user://survivor-check.cfg";
+    private const string ReplayPath = "res://Checks/Survivor.replay";
+    private const int ScenarioTicks = 480;
+    private const int LateJoinTick = 320;
+
+    /// <summary>A quick-dying tuning: crowds from the start, so a solo bot falls in seconds.</summary>
+    private static Tuning Swarming => Tuning.Stress;
+
+    /// <summary>The same crowds in a match that never ends, for respawns, picks and barrels.</summary>
+    private static Tuning Endless => Tuning.Stress with { Endless = true };
+
+    private void Check() {
+        try {
+            var clock = Stopwatch.StartNew();
+            CheckLevel();
+            CheckMatch();
+            CheckPresence();
+            CheckEntries();
+            CheckPicks();
+            CheckBarrels();
+            CheckRespawn();
+            CheckRecord();
+            CheckOnlineEntries();
+            CheckScenarios();
+            GD.Print($"Survivor checks passed in {clock.Elapsed.TotalSeconds:0.0} s.");
+            GetTree().Quit();
+        } catch (Exception error) {
+            GD.PushError(error.ToString());
+            GetTree().Quit(1);
+        }
+    }
+
+    private static void Expect(bool condition, string failure) {
+        if (!condition) {
+            throw new InvalidOperationException(failure);
+        }
+    }
+
+    /// <summary>Within one tick of the spot: the rest of the tick moves the body, at most a dash step.</summary>
+    private static bool Near(Fix3 position, Fix3 spot) => position.IsWithin(spot, Fix.FromRatio(1, 2));
+
+    private static string Describe(in Character c) =>
+        $"[L{c.Level} xp {c.Xp} pending {c.Pending} {c.Role} fire {c.FireInterval} +{c.DamageBonus} speed {c.Speed} " +
+        $"alive {c.Alive} {c.Health} HP at {c.Position} body {c.Body}]";
+
+    private void CheckLevel() {
+        int barrels = Enumerable.Range(0, _level.ItemCount).Count(spot => _level.KindAt(spot) == ItemKind.Barrel);
+        Expect(
+            _level.Spawns.Length == Game.Slots && _level.ItemCount == 40 && barrels == 8 && _level.Pillars.Length == 8 &&
+            _level.Inner == 30,
+            $"The arena baked {_level.ItemCount} items, {barrels} barrels, {_level.Pillars.Length} pillars, inner {_level.Inner}."
+        );
+        var decoded = new ArenaLevel(StaticLevel.Decode(_level.Source.Encode()));
+        Expect(Game.Protocol(decoded).Rules == _protocol.Rules, "A decoded arena changed the protocol.");
+        GD.Print("Level passed. 4 spawns, 32 crates, 8 barrels, 8 pillars.");
+    }
+
+    /// <summary>A solo bot leaves the start circle, falls to the crowd, and the arena resets to the lobby.</summary>
+    private void CheckMatch() {
+        using var run = new Driver(Game.Start(_level, new Setup(Difficulty.Normal, 2), [P1, default, default, default], Swarming), P1);
+        var phases = new List<Phase> { run.State.Phase };
+        MatchOver? over = null;
+        int started = 0;
+        run.Session.Events<MatchStarted>().Confirmed += _ => started++;
+        run.Session.Events<MatchOver>().Confirmed += notice => over = notice.Value;
+        Expect(run.State.BestWave == 2 && run.State.Setup.Difficulty == Difficulty.Normal, "The setup was not stored in state.");
+        for (int tick = 0; tick < 30_000 && phases.Count < 4; tick++) {
+            run.Step();
+            if (run.State.Phase != phases[^1]) {
+                phases.Add(run.State.Phase);
+            }
+        }
+        Expect(
+            phases.SequenceEqual([Phase.Lobby, Phase.Match, Phase.Over, Phase.Lobby]),
+            $"Phases went {string.Join(", ", phases)}."
+        );
+        Expect(started == 1 && over is { Waves: > 0 } ended && ended.BestWave == Math.Max(2, ended.Waves), $"Unexpected {over}.");
+        var result = over!.Value;
+        ref readonly var arena = ref run.State;
+        var hero = run.Character(P1);
+        Expect(
+            run.Frame.Read(arena.Items).Count == _level.ItemCount && run.Frame.Read(arena.Enemies).Count == 0 &&
+            run.Frame.Read(arena.Gems).Count == 0 && run.Frame.Read(arena.Projectiles).Count == 0 &&
+            run.Frame.Read(arena.Wrecks).Count == 0 && arena.BestWave == result.BestWave,
+            "The reset left the last match behind."
+        );
+        Expect(
+            hero.Alive && hero.Level == 1 && hero.Xp == 0 && hero.Pending == 0 && hero.Health == Tuning.PlayerHealth &&
+            Near(hero.Position, _level.Spawns[0]),
+            "The reset did not refresh the player at their start spot."
+        );
+        GD.Print($"Match passed. Over at wave {result.Waves} after {result.Ticks} ticks, reset by tick {run.Tick}.");
+    }
+
+    /// <summary>A player who leaves loses their body and keeps their progress for when they return, in any seat.</summary>
+    private void CheckPresence() {
+        using var run = new Driver(Game.Start(_level, roster: [P1, P2, default, default], tuning: Endless), P1, P2);
+        run.Until(() => run.Character(P2).Level >= 2, 6000, "level-up for P2");
+        var before = run.Character(P2);
+        var left = new List<PlayerLeft>();
+        var joined = new List<PlayerJoined>();
+        run.Session.Events<PlayerLeft>().Confirmed += notice => left.Add(notice.Value);
+        run.Session.Events<PlayerJoined>().Confirmed += notice => joined.Add(notice.Value);
+        run.Seats[1] = default;
+        run.Step();
+        Expect(
+            left.SequenceEqual([new PlayerLeft(P2)]) && !run.Frame.Exists(before.Body) && run.Frame.SlotOf(P2) < 0 &&
+            run.Frame.Read(run.State.Characters).Contains(P2),
+            "A leaving player kept their body or lost their progress."
+        );
+        run.Step(100);
+        run.Seats[2] = P2;
+        run.Seats[1] = P3;
+        run.Step();
+        var back = run.Character(P2);
+        var fresh = run.Character(P3);
+        Expect(
+            joined.SequenceEqual([new PlayerJoined(P3, false), new PlayerJoined(P2, true)]),
+            $"Expected P2 back and P3 new, saw {string.Join(", ", joined)}."
+        );
+        Expect(
+            // The rest of the join tick runs too, so the crowd may already have hit them or dropped a gem.
+            back.Level == before.Level && back.Xp >= before.Xp && back.Pending >= before.Pending && back.Role == before.Role &&
+            back.FireInterval == before.FireInterval && back.DamageBonus == before.DamageBonus && back.Speed == before.Speed &&
+            back.Alive && Near(back.Position, _level.Spawns[2]) && back.Body != before.Body,
+            $"The returning player did not get their progress back at their new seat. {Describe(before)} then {Describe(back)}"
+        );
+        Expect(fresh.Level == 1 && fresh.Xp == 0 && fresh.Role == Role.Gunner, "A new player did not start fresh.");
+        GD.Print($"Presence passed. P2 left at level {before.Level} and came back to it in slot 3.");
+    }
+
+    /// <summary>The role chosen before joining is the player's input on their first tick, locally and in a session.</summary>
+    private void CheckEntries() {
+        using var run = new Driver(Game.Start(_level, roster: [P1, default, default, default]), P1);
+        const int joinTick = 40;
+        // P2 picks Runner before joining and sends Gunner afterwards. P1 plays the bot's Bruiser.
+        run.Play = (tick, player) => player != P2 ? Game.Bot(tick, player)
+            : tick == joinTick ? new Controls(Role: Role.Runner)
+            : Game.Bot(tick, player) with { Role = Role.Gunner };
+        run.Step(joinTick - 1);
+        run.Seats[1] = P2;
+        run.Step();
+        var runner = run.Character(P2);
+        var first = run.Character(P1);
+        Expect(
+            runner.Role == Role.Runner && runner.Speed == Tuning.PlayerSpeed + Tuning.RoleSpeed && first.Role == Role.Bruiser &&
+            first.DamageBonus == Tuning.RoleDamage,
+            "The role in the first tick's input was not applied."
+        );
+        run.Step(10);
+        Expect(run.Character(P2).Role == Role.Runner, "A later input changed the role.");
+
+        using var host = Game.Start(_level).Local(Game.Hz, (_, _) => new Controls(Role: Role.Gunner));
+        var couch = host.AddPlayer(new Controls(Role: Role.Bruiser));
+        host.Tick();
+        var characters = host.Frames(0).Verified.Read(host.Verified.Characters);
+        Expect(
+            host.VerifiedTick == 1 && characters.Contains(couch) && characters.Read(couch).Role == Role.Bruiser,
+            "A couch player's entry was not their role on the first tick."
+        );
+        GD.Print("Entries passed. Roles come from the first tick's input, in a session and from AddPlayer.");
+    }
+
+    /// <summary>A pick names the level it is for. A repeated or mistaken pick is refused rather than spent on the next level.</summary>
+    private void CheckPicks() {
+        var fast = Endless with { XpFirst = 2, XpStep = 1 };
+        using var run = new Driver(Game.Start(_level, roster: [P1, default, default, default], tuning: fast), P1);
+        var bot = run.Play;
+        run.Play = (tick, player) => bot(tick, player) with { Pick = Upgrade.None };
+        run.Until(() => run.Character(P1).Pending >= 2, 8000, "two pending level-ups");
+        var hero = run.Character(P1);
+        int level = hero.OldestPending;
+        int Taken() => run.Character(P1).Level - run.Character(P1).Pending;
+        var first = Offer(level).First;
+        void Press(Upgrade pick, int named) {
+            run.Play = (tick, player) => bot(tick, player) with { Pick = pick, PickLevel = (ushort)named };
+            run.Step();
+            run.Play = (tick, player) => bot(tick, player) with { Pick = Upgrade.None };
+        }
+        int taken = Taken();
+        Press(first, level);
+        Expect(Taken() == taken + 1 && run.Character(P1).OldestPending == level + 1, "An offered pick for the oldest level was refused.");
+        Press(first, level);
+        Expect(Taken() == taken + 1, "A repeated pick for a taken level was spent on the next one.");
+        Press(Offer(level + 1).First, level + 5);
+        Expect(Taken() == taken + 1, "A pick naming a future level was accepted.");
+        var next = Offer(level + 1);
+        var absent = Enum.GetValues<Upgrade>().First(upgrade => upgrade != Upgrade.None && upgrade != next.First && upgrade != next.Second);
+        Press(absent, level + 1);
+        Expect(Taken() == taken + 1, "A card that was not offered was accepted.");
+        Press(next.Second, 0);
+        Expect(Taken() == taken + 2, "A pick naming no level was refused.");
+        GD.Print($"Picks passed. Stale, future and unoffered picks refused at level {level + 1}.");
+
+        (Upgrade First, Upgrade Second) Offer(int at) => Players.Offers(run.State.Seed, P1, at);
+    }
+
+    /// <summary>Shots break a barrel. It blasts the items around it away, then comes back at its spot as a new row.</summary>
+    private void CheckBarrels() {
+        // Four players hold the centre while a thin crowd streams in. Shots at enemies behind a barrel break it.
+        using var run = new Driver(Game.Start(_level, roster: [P1, P2, P3, P4], population: 60), P1, P2, P3, P4) {
+            Play = (_, player) => new Controls(Role: (Role)(player.Id % 3))
+        };
+        BarrelExploded? blast = null;
+        int at = 0;
+        run.Session.Events<BarrelExploded>().Confirmed += notice => {
+            if (blast == null) {
+                (blast, at) = (notice.Value, notice.Tick);
+            }
+        };
+        var before = new Dictionary<int, (Handle<Item> Id, Fix3 Position)>();
+        while (blast == null && run.Tick < 4000) {
+            before.Clear();
+            var rows = run.Frame.Read(run.State.Items);
+            foreach (var id in rows) {
+                before[rows.Read(id).Spot] = (id, rows.Read(id).Position);
+            }
+            run.Step();
+        }
+        Expect(blast != null, $"No barrel exploded in {run.Tick} ticks.");
+        int spot = blast!.Value.Spot;
+        bool Present(int at) {
+            var rows = run.Frame.Read(run.State.Items);
+            foreach (var id in rows) {
+                if (rows.Read(id).Spot == at) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        Expect(!Present(spot) && run.Frame.Read(run.State.Wrecks).Count >= 1, "The barrel row remained after the blast.");
+        run.Step(16);
+        int pushed = 0;
+        var items = run.Frame.Read(run.State.Items);
+        foreach (var id in items) {
+            ref readonly var item = ref items.Read(id);
+            if (before.TryGetValue(item.Spot, out var old) && old.Id == id &&
+                old.Position.IsWithin(blast.Value.Position, Tuning.BlastRadius - Fix.FromRatio(1, 2)) &&
+                !item.Position.IsWithin(old.Position, Fix.FromRatio(1, 10))) {
+                pushed++;
+            }
+        }
+        Expect(pushed > 0, $"The blast at {blast.Value.Position} moved no nearby item.");
+        run.Step(at + Tuning.BarrelRespawnTicks - run.Tick);
+        Expect(Present(spot), "The barrel did not come back.");
+        items = run.Frame.Read(run.State.Items);
+        foreach (var id in items) {
+            if (items.Read(id).Spot == spot) {
+                Expect(id != before[spot].Id && items.Read(id).Health == Tuning.BarrelHealth, "The barrel came back as its old row.");
+            }
+        }
+        GD.Print($"Barrels passed. Spot {spot} blew at tick {at}, pushed {pushed} items and came back as a new row.");
+    }
+
+    /// <summary>A fallen player waits, then warps back to their start spot, and the view snaps rather than slides.</summary>
+    private void CheckRespawn() {
+        using var run = new Driver(Game.Start(_level, roster: [P1, P2, default, default], tuning: Endless), P1, P2);
+        PlayerDied? died = null;
+        int diedAt = 0, backAt = 0;
+        run.Session.Events<PlayerDied>().Confirmed += notice => {
+            if (died == null) {
+                (died, diedAt) = (notice.Value, notice.Tick);
+            }
+        };
+        run.Session.Events<PlayerRespawned>().Confirmed += notice => {
+            if (died is { } fallen && notice.Value.Player == fallen.Player && backAt == 0) {
+                backAt = notice.Tick;
+            }
+        };
+        run.Until(() => died != null, 8000, "death");
+        var player = died!.Value.Player;
+        var down = run.Character(player);
+        var track = new ViewTrack<Entity>();
+        var weights = new List<float>();
+        Expect(!down.Alive && down.Respawn.Running(run.Tick), "The fallen player is still up.");
+        while (backAt == 0 && run.Tick < diedAt + Tuning.RespawnTicks + 4) {
+            var character = run.Character(player);
+            weights.Add(track.BlendWeight(new ViewFrames(run.Frame, run.Frame, 1.0 / 60, Game.Hz), character.Body, 1, character.Pose.Warp));
+            run.Step();
+        }
+        var up = run.Character(player);
+        float snap = track.BlendWeight(new ViewFrames(run.Frame, run.Frame, 1.0 / 60, Game.Hz), up.Body, 1, up.Pose.Warp);
+        Expect(
+            backAt == diedAt + Tuning.RespawnTicks && up.Alive && up.Body == down.Body &&
+            Near(up.Position, _level.Spawns[run.Frame.SlotOf(player)]) && up.Pose.Warp > down.Pose.Warp,
+            $"P{player.Id} fell at {diedAt} and came back at {backAt}: {Describe(down)} to {Describe(up)}."
+        );
+        Expect(snap == 1 && weights.Skip(1).All(weight => weight < 1), "The view did not snap exactly on the respawn.");
+        GD.Print($"Respawn passed. P{player.Id} fell at tick {diedAt} and warped back at {backAt}.");
+    }
+
+    /// <summary>
+    /// The record is written when the match that raised it is verified, never on a prediction. A repeat of the same
+    /// match does not raise it again.
+    /// </summary>
+    private void CheckRecord() {
+        _record = new Record(CheckRecordPath);
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(CheckRecordPath));
+        int best = 0;
+        for (int round = 0; round < 2; round++) {
+            var setup = new Setup(Difficulty.Normal, _record.Best(Difficulty.Normal));
+            var match = Game.Start(_level, setup, [P1, default, default, default], Swarming);
+            Host(match.Local(Game.Hz, Game.Bot, delayTicks: 8, delayedSlot: 0), setup);
+            int early = 0;
+            MatchOver? over = null;
+            _game.Events<MatchOver>().Emitted += notice => {
+                if (notice.Tick > _game.VerifiedTick) {
+                    early++;
+                    Expect(_record.Best(Difficulty.Normal) == setup.BestWave, "A predicted match over changed the record.");
+                }
+            };
+            _game.Events<MatchOver>().Confirmed += notice => over = notice.Value;
+            for (int tick = 0; tick < 30_000 && over == null; tick++) {
+                _game.Tick();
+                Present(1.0 / Game.Hz);
+            }
+            Expect(over != null && early > 0, $"Round {round + 1} ended {over} after {early} predicted announcements.");
+            int saved = _record.Best(Difficulty.Normal);
+            if (round == 0) {
+                best = over!.Value.BestWave;
+                Expect(saved == best && best > 0, $"The record {saved} was not raised to {best}.");
+            } else {
+                Expect(saved == best && over!.Value.BestWave == best, "Repeating the same match changed the record.");
+            }
+        }
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(CheckRecordPath));
+        GD.Print($"Record passed. Wave {best} saved once verified, kept on a repeat.");
+    }
+
+    /// <summary>Roles chosen before hosting and joining reach every peer on the players' first tick.</summary>
+    private void CheckOnlineEntries() {
+        var setup = new Setup(Difficulty.Hard, 3);
+        static Controls Idle(int tick, PlayerRef player) => default;
+        using var host = Game.Start(_level, setup).Listen(
+            _protocol,
+            Idle,
+            new IPEndPoint(IPAddress.Loopback, 0),
+            options: new RoomOptions { MinimumPlayers = 2 },
+            entry: new Controls(Role: Role.Bruiser)
+        );
+        using var guest = Game.Start(_level, setup).Join(
+            _protocol,
+            Idle,
+            "127.0.0.1",
+            host.ListeningPort,
+            entry: new Controls(Role: Role.Runner)
+        );
+        long deadline = System.Environment.TickCount64 + 5000;
+        bool Seated(GameHost<ArenaState, Controls> peer) {
+            var frame = peer.Frames(0).Verified;
+            var characters = frame.Read(frame.State<ArenaState>().Characters);
+            return characters.Contains(host.LocalPlayer) && characters.Contains(guest.LocalPlayer);
+        }
+        while ((!Seated(host) || !Seated(guest) || guest.VerifiedTick < host.VerifiedTick - 2) && System.Environment.TickCount64 < deadline) {
+            host.Tick();
+            guest.Tick();
+            guest.Tick();
+        }
+        foreach (var peer in new[] { host, guest }) {
+            var frame = peer.Frames(0).Verified;
+            var characters = frame.Read(frame.State<ArenaState>().Characters);
+            Expect(
+                Seated(peer) && characters.Read(host.LocalPlayer).Role == Role.Bruiser &&
+                characters.Read(guest.LocalPlayer).Role == Role.Runner && frame.State<ArenaState>().BestWave == 3,
+                $"A peer at tick {frame.Tick} did not see both chosen roles. {peer.DisconnectReason}"
+            );
+        }
+        GD.Print("Online entries passed. The host's and the guest's roles reached both peers.");
+    }
+
+    private void CheckScenarios() {
+        var scenario = new Scenario<ArenaState, Controls>(
+            () => Game.Start(_level, roster: [P1, P2, P3, default], tuning: Swarming),
+            _protocol,
+            Game.Bot
+        ) {
+            Ticks = ScenarioTicks
+        };
+        var rollback = scenario.Rollback();
+        Expect(rollback.Replayed > 0, "Rollback replayed nothing.");
+        GD.Print(rollback);
+        GD.Print(scenario.Online(3));
+        GD.Print(scenario.Churn(3));
+        GD.Print(scenario.LateJoin(3, at: LateJoinTick));
+        var replay = scenario.Replay(ProjectSettings.GlobalizePath(ReplayPath));
+        Expect(replay.Digest == rollback.Digest, "The replay reached another state than the rollback run.");
+        GD.Print(replay);
+    }
+}

@@ -1,0 +1,13 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="ExportDebug" />
+    <BuildType Name="ExportRelease" />
+  </Configurations>
+  <Project Path="Survivor.csproj" />
+  <Project Path="../../Packages/Unified/Unified.csproj" />
+  <Project Path="../../Packages/Unified.Analyzers/Unified.Analyzers.csproj" />
+  <Project Path="../../Packages/Unified.Physics/Unified.Physics.csproj" />
+  <Project Path="../../Packages/Unified.Physics.Godot/Unified.Physics.Godot.csproj" />
+  <Project Path="../../Packages/Unified.Godot/Unified.Godot.csproj" />
+</Solution>

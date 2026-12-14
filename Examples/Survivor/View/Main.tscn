@@ -1,0 +1,13 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://View/Main.cs" id="1"]
+[ext_resource type="PackedScene" path="res://View/Arena.tscn" id="2"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Arena" parent="." instance=ExtResource("2")]
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.5939, 0.8045, 0, -0.8045, 0.5939, 0, 22, 15)
+fov = 50.0

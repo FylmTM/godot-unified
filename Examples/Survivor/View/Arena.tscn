@@ -1,0 +1,463 @@
+[gd_scene format=3]
+
+[sub_resource type="Environment" id="Sky"]
+background_mode = 1
+background_color = Color(0.082, 0.094, 0.129, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.56, 0.62, 0.78, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="StandardMaterial3D" id="FloorMaterial"]
+albedo_color = Color(0.13, 0.15, 0.2, 1)
+roughness = 0.95
+
+[sub_resource type="PlaneMesh" id="FloorMesh"]
+material = SubResource("FloorMaterial")
+size = Vector2(60, 60)
+
+[sub_resource type="StandardMaterial3D" id="OuterMaterial"]
+albedo_color = Color(0.06, 0.07, 0.095, 1)
+roughness = 1.0
+
+[sub_resource type="PlaneMesh" id="OuterMesh"]
+material = SubResource("OuterMaterial")
+size = Vector2(260, 260)
+
+[sub_resource type="StandardMaterial3D" id="StartMaterial"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.36, 0.88, 1, 0.18)
+
+[sub_resource type="CylinderMesh" id="StartMesh"]
+material = SubResource("StartMaterial")
+top_radius = 3.5
+bottom_radius = 3.5
+height = 0.02
+
+[sub_resource type="StandardMaterial3D" id="WallMaterial"]
+albedo_color = Color(0.24, 0.27, 0.34, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="WallX"]
+material = SubResource("WallMaterial")
+size = Vector3(62, 1.2, 1)
+
+[sub_resource type="BoxMesh" id="WallZ"]
+material = SubResource("WallMaterial")
+size = Vector3(1, 1.2, 60)
+
+[sub_resource type="StandardMaterial3D" id="PillarMaterial"]
+albedo_color = Color(0.22, 0.25, 0.33, 1)
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="PillarMesh"]
+material = SubResource("PillarMaterial")
+size = Vector3(2, 3, 2)
+
+[sub_resource type="StandardMaterial3D" id="CapMaterial"]
+shading_mode = 0
+albedo_color = Color(0.36, 0.88, 1, 1)
+
+[sub_resource type="BoxMesh" id="CapMesh"]
+material = SubResource("CapMaterial")
+size = Vector3(2.08, 0.12, 2.08)
+
+[sub_resource type="BoxShape3D" id="GroundShape"]
+size = Vector3(64, 1, 64)
+
+[sub_resource type="BoxShape3D" id="WallXShape"]
+size = Vector3(62, 3, 1)
+
+[sub_resource type="BoxShape3D" id="WallZShape"]
+size = Vector3(1, 3, 62)
+
+[sub_resource type="BoxShape3D" id="PillarShape"]
+size = Vector3(2, 3, 2)
+
+[node name="Arena" type="Node3D"]
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Sky")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.95, 0.55, 0)
+light_color = Color(1, 0.95, 0.88, 1)
+light_energy = 1.25
+shadow_enabled = true
+directional_shadow_max_distance = 80.0
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.6, 2.6, 0)
+light_color = Color(0.55, 0.65, 1, 1)
+light_energy = 0.3
+
+[node name="Outer" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, 0)
+mesh = SubResource("OuterMesh")
+
+[node name="StartCircle" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.01, 0)
+mesh = SubResource("StartMesh")
+
+[node name="Ground" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("GroundShape")
+
+[node name="Floor" type="MeshInstance3D" parent="Ground"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("FloorMesh")
+
+[node name="WallN" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -30.5)
+collision_layer = 32
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="WallN"]
+shape = SubResource("WallXShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="WallN"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+mesh = SubResource("WallX")
+
+[node name="WallS" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 30.5)
+collision_layer = 32
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="WallS"]
+shape = SubResource("WallXShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="WallS"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+mesh = SubResource("WallX")
+
+[node name="WallW" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30.5, 1.5, 0)
+collision_layer = 32
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="WallW"]
+shape = SubResource("WallZShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="WallW"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+mesh = SubResource("WallZ")
+
+[node name="WallE" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30.5, 1.5, 0)
+collision_layer = 32
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="WallE"]
+shape = SubResource("WallZShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="WallE"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.9, 0)
+mesh = SubResource("WallZ")
+
+[node name="Pillar0" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 1.5, 0)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar0"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar0"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar0/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar1" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.899495, 1.5, 9.899495)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar1"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar1"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar1/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar2" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 14)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar2"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar2"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar2/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar3" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.899495, 1.5, 9.899495)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar3"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar3"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar3/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar4" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 1.5, 0)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar4"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar4"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar4/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar5" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.899495, 1.5, -9.899495)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar5"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar5"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar5/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar6" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -14)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar6"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar6"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar6/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Pillar7" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.899495, 1.5, -9.899495)
+collision_layer = 16
+collision_mask = 63
+
+[node name="Shape" type="CollisionShape3D" parent="Pillar7"]
+shape = SubResource("PillarShape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Pillar7"]
+mesh = SubResource("PillarMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="Pillar7/Mesh"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Spawns" type="Node3D" parent="."]
+
+[node name="Spawn0" type="Marker3D" parent="Spawns"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.9, 1.5)
+metadata/unified_kind = "spawn"
+metadata/unified_slot = 0
+
+[node name="Spawn1" type="Marker3D" parent="Spawns"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.9, 1.5)
+metadata/unified_kind = "spawn"
+metadata/unified_slot = 1
+
+[node name="Spawn2" type="Marker3D" parent="Spawns"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.9, -1.5)
+metadata/unified_kind = "spawn"
+metadata/unified_slot = 2
+
+[node name="Spawn3" type="Marker3D" parent="Spawns"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.9, -1.5)
+metadata/unified_kind = "spawn"
+metadata/unified_slot = 3
+
+[node name="Items" type="Node3D" parent="."]
+
+[node name="Item00" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item01" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item02" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.7, -8)
+metadata/unified_kind = "barrel"
+
+[node name="Item03" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item04" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item05" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item06" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.5, -8)
+metadata/unified_kind = "crate"
+
+[node name="Item07" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.7, -8)
+metadata/unified_kind = "barrel"
+
+[node name="Item08" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item09" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item10" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item11" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item12" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.7, -4)
+metadata/unified_kind = "barrel"
+
+[node name="Item13" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item14" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item15" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.5, -4)
+metadata/unified_kind = "crate"
+
+[node name="Item16" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.5, 0)
+metadata/unified_kind = "crate"
+
+[node name="Item17" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0.7, 0)
+metadata/unified_kind = "barrel"
+
+[node name="Item18" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.5, 0)
+metadata/unified_kind = "crate"
+
+[node name="Item19" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.5, 12)
+metadata/unified_kind = "crate"
+
+[node name="Item20" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.5, -12)
+metadata/unified_kind = "crate"
+
+[node name="Item21" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.5, 0)
+metadata/unified_kind = "crate"
+
+[node name="Item22" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.7, 0)
+metadata/unified_kind = "barrel"
+
+[node name="Item23" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.5, 0)
+metadata/unified_kind = "crate"
+
+[node name="Item24" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item25" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item26" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item27" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.7, 4)
+metadata/unified_kind = "barrel"
+
+[node name="Item28" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item29" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item30" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item31" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.5, 4)
+metadata/unified_kind = "crate"
+
+[node name="Item32" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0.7, 8)
+metadata/unified_kind = "barrel"
+
+[node name="Item33" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0.5, 8)
+metadata/unified_kind = "crate"
+
+[node name="Item34" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.5, 8)
+metadata/unified_kind = "crate"
+
+[node name="Item35" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.5, 8)
+metadata/unified_kind = "crate"
+
+[node name="Item36" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.5, 8)
+metadata/unified_kind = "crate"
+
+[node name="Item37" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.7, 8)
+metadata/unified_kind = "barrel"
+
+[node name="Item38" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0.5, 8)
+metadata/unified_kind = "crate"
+
+[node name="Item39" type="Marker3D" parent="Items"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.5, 8)
+metadata/unified_kind = "crate"
